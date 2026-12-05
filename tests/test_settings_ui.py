@@ -32,3 +32,13 @@ class UiSettingsTests(unittest.TestCase):
                     'theme': 'light', 'sidebar_compact': True, 'copilot_bubble': True})
                 self.assertTrue(response.json()['copilot_bubble'])
                 self.assertFalse(response.json()['notifications_bubble'])
+
+    def test_theme_defaults_to_system_and_rejects_unknown_values(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+                portal, 'CONTROLPILOT_SETTINGS_PATH', Path(temporary) / 'settings.json'):
+            with TestClient(portal.app) as client:
+                self.assertEqual(client.get('/api/settings').json()['theme'], 'system')
+                for value, expected in (('dark', 'dark'), ('system', 'system'), ('blue', 'system')):
+                    response = client.post('/api/settings/ui', json={'theme': value, 'sidebar_compact': False})
+                    self.assertEqual(response.json()['theme'], expected)
+                    self.assertEqual(client.get('/api/settings').json()['theme'], expected)

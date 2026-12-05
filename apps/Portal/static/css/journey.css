@@ -1,6 +1,4 @@
 /* Shared workspace journey: navigation, dashboard, datasets and guided training. */
-:root { --journey-accent:#b8381a; --journey-selected:#fff3ee; }
-:root[data-theme="dark"] { --journey-accent:#ff926f; --journey-selected:#2b1c19; --bg:#15181e; --card:#1b2028; --border:#343b47; --text:#f1f3f7; --muted:#a8b2c3; --status:#c7cfda; }
 [hidden] { display:none !important; }
 .sidebar { padding:24px 18px 18px; gap:12px; }
 .sidebar .logo { margin:0 0 14px; }

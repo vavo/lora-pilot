@@ -17,7 +17,7 @@ const viewMap = {
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
   dpipe: { view: "/views/dpipe.html", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },
-  settings: { view: "/views/settings.html?v=20260916a", init: screen => window.initSettings && window.initSettings(screen) },
+  settings: { view: "/views/settings.html?v=20261204a", init: screen => window.initSettings && window.initSettings(screen) },
   support: { view: "/views/support.html", init: screen => window.initSupport && window.initSupport(screen) },
 };
 
@@ -46,13 +46,23 @@ function closeSidebar() {
   burger?.setAttribute("aria-expanded", "false");
 }
 
-function setTheme(mode) {
+const systemDark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+let themePreference = "system";
+
+// preference is "light", "dark" or "system"; the page shows the resolved light or dark mode.
+function setTheme(preference) {
+  themePreference = preference === "light" || preference === "dark" ? preference : "system";
+  const mode = themePreference === "system" ? (systemDark?.matches ? "dark" : "light") : themePreference;
   const root = document.documentElement;
   root.setAttribute("data-theme", mode);
+  // TagPilot and MediaPilot read this key too, so it holds only an explicit light or dark choice.
+  try {
+    if (themePreference === "system") localStorage.removeItem("theme");
+    else localStorage.setItem("theme", themePreference);
+  } catch (e) {}
   document.querySelectorAll('input[name="settings-theme"]').forEach(input => {
-    input.checked = input.value === mode;
+    input.checked = input.value === themePreference;
   });
-  const dark = mode === "dark";
   if (logoImg) logoImg.src = "/logo.svg";
   if (topLogo) topLogo.src = "/logo.svg";
   if (themeToggle) {
@@ -93,8 +103,7 @@ function setSidebarCompact(compact) {
   const compactSetting = document.getElementById("settings-sidebar-compact");
   if (compactSetting) compactSetting.checked = compact;
   // Refresh theme toggle label text for compact vs full.
-  const mode = document.documentElement.getAttribute("data-theme") || "light";
-  setTheme(mode);
+  setTheme(themePreference);
   updateSidebarNavTooltips();
   if (sidebarCompactToggle) {
     sidebarCompactToggle.title = compact ? "Expand sidebar" : "Collapse sidebar";
@@ -109,8 +118,7 @@ window.applyControlPilotUiSettings = function (settings = {}) {
       ...settings,
     };
   }
-  const theme = settings && settings.theme === "dark" ? "dark" : "light";
-  setTheme(theme);
+  setTheme(settings && settings.theme);
   if (typeof settings.sidebar_compact === "boolean" && isDesktopLayout()) {
     setSidebarCompact(!!settings.sidebar_compact);
   }
@@ -131,7 +139,7 @@ window.refreshControlPilotSettings = async function () {
 async function persistUiSettings() {
   try {
     const payload = {
-      theme: document.documentElement.getAttribute("data-theme") || "light",
+      theme: themePreference,
       sidebar_compact: !!sidebar?.classList.contains("compact"),
     };
     const res = await fetchJson("/api/settings/ui", {
@@ -441,10 +449,15 @@ if (authPassword && !authPassword.dataset.bound) {
   });
 }
 window.addEventListener("resize", updateSidebarNavTooltips);
+systemDark?.addEventListener?.("change", () => {
+  if (themePreference === "system") setTheme("system");
+});
 
 // Init theme & default section
 (async function init() {
-  setTheme("light");
+  let savedTheme = null;
+  try { savedTheme = localStorage.getItem("theme"); } catch (e) {}
+  setTheme(savedTheme);
   updateSidebarNavTooltips();
   const unlocked = await initControlPilotAuth();
   if (!unlocked) return;

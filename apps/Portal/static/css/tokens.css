@@ -1,0 +1,42 @@
+/* LoRA Pilot design tokens (v6). Light and dark themes on html[data-theme].
+   Load this file before every other stylesheet. The second block in each theme
+   maps the older variable names to the new tokens, so existing pages follow the theme. */
+:root {
+  color-scheme: light;
+  --bg:#faf9f7; --card:#fff; --side:#f6f4f1; --text:#1a1d24; --muted:#5f6876; --faint:#8a929e;
+  --line:#e8e4de; --line2:#d9d4cc; --pill:#efece7;
+  --primary:#cf4222; --primary-h:#b8381a; --accent:#b8381a; --tint:#fcece7; --tint2:#f9d9d0; --coral:#f06a4d;
+  --ok:#15803d; --ok-bg:#e3f4e8; --warn:#a15c07; --warn-bg:#fdf1dc; --bad:#c62828; --bad-bg:#fdeaea;
+  --ok-ink:#14532d; --warn-ink:#6e4106; --bad-ink:#7d1c1c; --bad-line:#e9b8a9;
+  --hover:#f3f0ec; --soft:#f4f1ec; --soft2:#fcfbf9; --sel:#fffaf8; --segon:#fff; --good:#2f9e5b;
+  --headbg:rgba(255,255,255,.92); --scrim:rgba(26,20,14,.38); --shadow:0 12px 36px rgba(30,20,10,.14); --imgedge:rgba(0,0,0,.08);
+  --cat-train:#6d4fc2; --cat-train-bg:#efeafa; --cat-infer:#0f7a78; --cat-infer-bg:#e0f3f1; --cat-tool:#4f6377; --cat-tool-bg:#e9eef3;
+  --r:8px; --rc:12px;
+
+  /* Older names, mapped to the tokens above. */
+  --border:var(--line);
+  --pill-ok:var(--ok-bg);
+  --pill-miss:var(--bad-bg);
+  --nav-active-bg:var(--tint);
+  --alert-bg:var(--warn-bg);
+  --alert-text:var(--warn-ink);
+  --status:var(--text);
+  --danger:var(--bad);
+  --journey-accent:var(--accent);
+  --journey-selected:var(--tint);
+  --accent-orange:var(--primary);
+  --accent-orange-2:var(--primary);
+  --accent-gradient:var(--primary);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#121418; --card:#1b1e24; --side:#16181d; --text:#e9ebef; --muted:#a3abb8; --faint:#7d8594;
+  --line:#2a2e36; --line2:#3a3f4a; --pill:#2a2e37;
+  --primary:#d4492a; --primary-h:#e0583a; --accent:#ff8f74; --tint:#35211c; --tint2:#5c3025; --coral:#f06a4d;
+  --ok:#52c883; --ok-bg:#15301f; --warn:#e9a93b; --warn-bg:#33270f; --bad:#f27373; --bad-bg:#3a1b1b;
+  --ok-ink:#a9e8c1; --warn-ink:#f2d8a2; --bad-ink:#f6b8b8; --bad-line:#6a3030;
+  --hover:#262a33; --soft:#22262e; --soft2:#1f2228; --sel:#2a1e1b; --segon:#3a3f4a; --good:#34b96b;
+  --headbg:rgba(22,24,29,.92); --scrim:rgba(0,0,0,.6); --shadow:0 12px 36px rgba(0,0,0,.5); --imgedge:rgba(255,255,255,.14);
+  --cat-train:#b7a2f5; --cat-train-bg:#2b2542; --cat-infer:#5fd0cb; --cat-infer-bg:#17332f; --cat-tool:#a5b6c8; --cat-tool-bg:#252d37;
+}

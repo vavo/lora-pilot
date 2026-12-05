@@ -152,7 +152,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     window.controlPilotSettings = settings || {};
     if (updates('comfy')) renderComfy(settings.comfy_access || {}, settings.password_enabled);
     if (updates('password') && els.passwordEnabled) els.passwordEnabled.checked = !!(settings && settings.password_enabled);
-    if (updates('general')) els.themes.forEach(input => { input.checked = input.value === (settings.theme === "dark" ? "dark" : "light"); });
+    if (updates('general')) els.themes.forEach(input => { input.checked = input.value === (["light", "dark"].includes(settings.theme) ? settings.theme : "system"); });
     if (updates('general') && els.sidebarCompact) els.sidebarCompact.checked = !!(settings && settings.sidebar_compact);
     if (updates('general')) {
       els.notificationsBubble.checked = settings.notifications_bubble !== false;
@@ -278,7 +278,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     let appearanceSaved = false;
     // Capture both groups before awaiting, so one click saves one consistent snapshot.
     const ui = {
-      theme: [...els.themes].find(input => input.checked)?.value || "light",
+      theme: [...els.themes].find(input => input.checked)?.value || "system",
       sidebar_compact: !!els.sidebarCompact?.checked,
       notifications_bubble: els.notificationsBubble.checked,
       copilot_bubble: els.copilotBubble.checked,

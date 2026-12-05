@@ -373,12 +373,20 @@ class Telemetry(BaseModel):
     workspace_data_used_bytes: Optional[int] = None
 
 
+THEME_CHOICES = {"light", "dark", "system"}
+
+
+def _normalize_theme(value) -> str:
+    theme = str(value or "").strip()
+    return theme if theme in THEME_CHOICES else "system"
+
+
 def _default_controlpilot_settings() -> dict:
     return {
         "password_enabled": False,
         "password_hash": "",
         "session_secret": secrets.token_hex(32),
-        "theme": "light",
+        "theme": "system",
         "sidebar_compact": False,
         "notifications_bubble": True,
         "copilot_bubble": True,
@@ -402,7 +410,7 @@ def _read_controlpilot_settings() -> dict:
                     settings["password_hash"] = data["password_hash"].strip()
                 if isinstance(data.get("session_secret"), str) and data["session_secret"].strip():
                     settings["session_secret"] = data["session_secret"].strip()
-                if str(data.get("theme", "")).strip() in {"light", "dark"}:
+                if str(data.get("theme", "")).strip() in THEME_CHOICES:
                     settings["theme"] = str(data.get("theme")).strip()
                 if isinstance(data.get("sidebar_compact"), bool):
                     settings["sidebar_compact"] = data["sidebar_compact"]
@@ -459,7 +467,7 @@ def _write_controlpilot_settings(settings: dict) -> None:
     payload["password_enabled"] = bool(settings.get("password_enabled", False))
     payload["password_hash"] = str(settings.get("password_hash", "") or "").strip()
     payload["session_secret"] = str(settings.get("session_secret", "") or "").strip() or secrets.token_hex(32)
-    payload["theme"] = "dark" if str(settings.get("theme", "")).strip() == "dark" else "light"
+    payload["theme"] = _normalize_theme(settings.get("theme"))
     payload["sidebar_compact"] = bool(settings.get("sidebar_compact", False))
     for key in ("notifications_bubble", "copilot_bubble"):
         payload[key] = bool(settings.get(key, True))
@@ -1980,7 +1988,7 @@ def get_controlpilot_settings(request: Request):
         "hf_token_set": bool(_read_secret_env_var("HF_TOKEN")),
         "copilot_token_set": bool(_read_secret_env_var("COPILOT_GITHUB_TOKEN")),
         "mediapilot_password_set": bool(_read_mediapilot_password()),
-        "theme": settings.get("theme", "light"),
+        "theme": settings.get("theme", "system"),
         "sidebar_compact": bool(settings.get("sidebar_compact", False)),
         "notifications_bubble": settings["notifications_bubble"],
         "copilot_bubble": settings["copilot_bubble"],
@@ -2108,7 +2116,7 @@ def revoke_comfy_token(request: Request):
 
 @app.post("/api/settings/ui")
 def set_controlpilot_ui_settings(payload: ControlPilotUiSettingsRequest):
-    theme = "dark" if str(payload.theme).strip() == "dark" else "light"
+    theme = _normalize_theme(payload.theme)
     updates = {
         "theme": theme,
         "sidebar_compact": bool(payload.sidebar_compact),
