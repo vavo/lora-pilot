@@ -126,10 +126,20 @@ window.workspaceStatus = (() => {
     }
     return el;
   }
+  // One running job, as the tray and the Dashboard's "Running now" show it.
+  function runningRow(item) {
+    const progress = Number.isFinite(item.progress) ? item.progress : null;
+    return row(item, {lead: icon(item.kind), side: progress === null ? '' : `${Math.round(progress)}%`,
+      meta: `${stateLabel[item.state] || item.state} · safe to leave`, progress});
+  }
+  // Other screens read the same feed: no second poll.
+  let activeItems = [];
   function render(items, message = '') {
     statusMessage = message;
     const notices = tracker.notifications;
     const active = items.filter(item => tracker.active.has(item.state));
+    activeItems = active;
+    window.dispatchEvent?.(new CustomEvent('workspace-activity', {detail: {items: active}}));
     window.statusBar?.setJobs(active, flashText || message);
     const unread = notices.filter(item => item.unread).length;
     $('statusbar-unread').textContent = String(unread);
@@ -144,11 +154,7 @@ window.workspaceStatus = (() => {
     $('jobs-tray-message').hidden = !message;
     const running = $('jobs-tray-running'); running.replaceChildren();
     if (!active.length) running.append(text('p', 'Nothing running. Training, downloads and dataset creation show up here.', 'jobs-tray-empty'));
-    for (const item of active) {
-      const progress = Number.isFinite(item.progress) ? item.progress : null;
-      running.append(row(item, {lead: icon(item.kind), side: progress === null ? '' : `${Math.round(progress)}%`,
-        meta: `${stateLabel[item.state] || item.state} · safe to leave`, progress}));
-    }
+    for (const item of active) running.append(runningRow(item));
     const list = $('jobs-tray-notes'); list.replaceChildren();
     $('jobs-tray-clear').hidden = !notices.length;
     if (!notices.length) list.append(text('p', 'No notifications yet.', 'jobs-tray-empty'));
@@ -239,5 +245,5 @@ window.workspaceStatus = (() => {
     document.removeEventListener('keydown', escapeTray);
     if ($('workspace-diagnostics')?.open) $('workspace-diagnostics').close();
   }
-  return {start, stop, applySettings};
+  return {start, stop, applySettings, runningRow, activeItems: () => activeItems};
 })();
