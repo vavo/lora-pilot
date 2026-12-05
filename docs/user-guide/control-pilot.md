@@ -10,7 +10,9 @@ Open ControlPilot through your pod's exposed port `7878`, or visit `http://local
 
 The Dashboard puts four starting points ahead of the hardware details: prepare a dataset, train a LoRA, generate with ComfyUI, or explore your outputs. Its compact status strip shows the detected GPU, free workspace storage, and service availability. Expand **Hardware details** when you need resource readings, or **Scheduled shutdown** when you want to configure the existing timer.
 
-The sidebar follows the same journey. **Prepare** contains Datasets, Caption images, and Models. **Train** contains Guided training and Advanced training. **Create** opens ComfyUI and the Gallery, while **Manage** holds Services, Storage, and Settings. Docs and Support sit below these groups. The Light and Dark controls remain at the bottom of the menu, including on mobile. The collapsed desktop menu uses sun and moon icons for these choices.
+The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens MediaPilot. Below them are Caption images, Advanced training and Storage, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
+
+A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The Light, Dark and System buttons at its right end set the theme.
 
 The blue notification bell sits beside Copilot at the bottom right on every screen. Its badge counts unread notifications. New completion and failure notices appear for five seconds, then disappear; hovering or focusing a notice pauses that timeout. Click the bell to reopen recent notifications and current activity. Opening the panel marks its notifications as read. The last 20 notifications and their read state survive page reloads within the same browser tab; dismissing a preview does not erase its history.
 
@@ -100,7 +102,7 @@ ControlPilot rechecks files and workload status before removal. Active or queued
 
 ## Set workspace defaults and access
 
-Settings groups preferences into **General**, **Access & security**, **Connections**, **Shutdown**, and **MCP**. Save General preferences with its save action. The sidebar Light and Dark controls apply the theme when you choose it. Theme **System**, the default, follows your device setting. Connection settings use their own save controls; leaving a credential field blank keeps the saved value unless you choose Clear.
+Settings groups preferences into **General**, **Access & security**, **Connections**, **Shutdown**, and **MCP**. Save General preferences with its save action. The Light, Dark and System buttons in the top bar apply the theme when you choose it. Theme **System**, the default, follows your device setting. Connection settings use their own save controls; leaving a credential field blank keeps the saved value unless you choose Clear.
 
 Access & security contains ControlPilot password protection and optional ComfyUI protection. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod. Shutdown preferences set the timer's defaults; configure an actual schedule from the Dashboard's **Scheduled shutdown** section.
 
