@@ -53,9 +53,8 @@ let themePreference = "system";
 // preference is "light", "dark" or "system"; the page shows the resolved light or dark mode.
 function setTheme(preference) {
   themePreference = preference === "light" || preference === "dark" ? preference : "system";
-  const mode = themePreference === "system" ? (systemDark?.matches ? "dark" : "light") : themePreference;
-  const root = document.documentElement;
-  root.setAttribute("data-theme", mode);
+  // Render first: embedded pages read the parent's data-theme when the storage key changes.
+  renderTheme();
   // TagPilot and MediaPilot read this key too, so it holds only an explicit light or dark choice.
   try {
     if (themePreference === "system") localStorage.removeItem("theme");
@@ -69,6 +68,12 @@ function setTheme(preference) {
       button.setAttribute("aria-pressed", String(button.dataset.themeChoice === themePreference));
     });
   }
+}
+
+// Shows the saved preference without touching the Settings form, so an unsaved choice there stays.
+function renderTheme() {
+  const mode = themePreference === "system" ? (systemDark?.matches ? "dark" : "light") : themePreference;
+  document.documentElement.setAttribute("data-theme", mode);
 }
 
 function isDesktopLayout() {
@@ -451,7 +456,7 @@ if (authPassword && !authPassword.dataset.bound) {
 }
 window.addEventListener("resize", updateSidebarNavTooltips);
 systemDark?.addEventListener?.("change", () => {
-  if (themePreference === "system") setTheme("system");
+  if (themePreference === "system") renderTheme();
 });
 
 // Init theme & default section

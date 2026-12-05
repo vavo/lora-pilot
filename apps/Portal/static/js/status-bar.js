@@ -51,12 +51,22 @@ window.statusBar = (() => {
     const volume = telemetry.disks?.at(-1);
     const sized = Number(volume?.total) > 0;
     const free = sized && Number.isFinite(volume?.free), used = sized && !free && Number.isFinite(volume?.used);
+    // Estimated free space subtracts only the files under /workspace; other volume writers can use more.
+    const estimated = free && volume.estimated === true;
     disk.hidden = !free && !used;
-    if (free) $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
+    if (free) $('statusbar-disk-value').textContent = `${estimated ? '~' : ''}${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
     // A RunPod network volume knows its size and this workspace's files, not its free space.
     if (used) $('statusbar-disk-value').textContent = `${formatBarGB(volume.used)} / ${formatBarGB(volume.total)} GB used`;
-    disk.title = used ? 'Workspace files on /workspace' : 'Free space on /workspace';
+    disk.title = used ? 'Workspace files on /workspace'
+      : estimated ? 'Estimated free space on /workspace: other writers to the volume are not counted' : 'Free space on /workspace';
     disk.classList.toggle('is-low', free && volume.free / volume.total < 0.1);
+  }
+
+  function setStale(stale) {
+    const readiness = $('statusbar-readiness'), note = $('statusbar-stale');
+    if (!readiness || !note) return;
+    readiness.classList.toggle('is-stale', stale);
+    note.hidden = !stale;
   }
 
   async function poll(generation) {
@@ -68,10 +78,14 @@ window.statusBar = (() => {
           if (generation !== epoch) return;
         }
         const telemetry = await fetchJson('/api/telemetry');
-        if (generation === epoch) render(telemetry);
+        if (generation === epoch) {
+          render(telemetry);
+          setStale(false);
+        }
       }
     } catch {
-      // Keep the last values; the next poll retries.
+      // Keep the last values but mark them out of date; the next poll retries.
+      if (generation === epoch && $('statusbar-up')?.hidden === false) setStale(true);
     } finally {
       if (generation === epoch) timer = setTimeout(() => poll(generation), 15000);
     }
