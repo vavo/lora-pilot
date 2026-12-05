@@ -421,3 +421,19 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* ---------- Info tip: small (i) button with a floating explanation (js/info-tip.js) ---------- */
+.tipw { display:inline-flex; vertical-align:middle; margin-left:4px; position:relative; }
+.tip { width:18px; height:18px; padding:0; border:0; background:none; color:var(--faint); border-radius:50%; display:inline-grid; place-items:center; cursor:help; }
+.tip::before { content:""; width:14px; height:14px; background:currentColor; -webkit-mask:var(--tip-icon) center/contain no-repeat; mask:var(--tip-icon) center/contain no-repeat; --tip-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9.5'/%3E%3Cpath d='M12 11v5.5M12 7.6h.01'/%3E%3C/svg%3E"); }
+.tip:hover, .tip:focus-visible, .tipw[data-open] .tip { color:var(--accent); }
+.tip:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+@media (pointer:coarse) { .tip { width:26px; height:26px; margin:-4px -2px; } .tip::before { width:16px; height:16px; } }
+.tipp { position:fixed; z-index:95; display:none; background:var(--card); color:var(--text); border:1px solid var(--line2); border-radius:10px; padding:9px 12px; font-size:12.5px; line-height:1.45; font-weight:400; box-shadow:var(--shadow); width:268px; max-width:calc(100vw - 24px); box-sizing:border-box; text-align:left; letter-spacing:0; text-transform:none; pointer-events:none; white-space:normal; }
+.tipp::before { content:""; position:absolute; left:var(--ax,20px); width:9px; height:9px; background:var(--card); border:1px solid var(--line2); transform:translateX(-50%) rotate(45deg); }
+.tipp[data-dir="down"]::before { top:-5px; border-right:0; border-bottom:0; }
+.tipp[data-dir="up"]::before { bottom:-5px; border-left:0; border-top:0; }
+@media (hover:hover) { .tipw:hover .tipp { display:block; } }
+.tipw:focus-within .tipp, .tipw[data-open] .tipp { display:block; }
+.tipw[data-open] .tipp { pointer-events:auto; }
+.tipw[data-dismissed] .tipp { display:none; }
