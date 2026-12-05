@@ -1,114 +1,51 @@
-<style>
-  .dash-pills { display:flex; gap:16px; flex-wrap:wrap; margin-bottom:12px; }
-  .dash-section { margin-bottom:12px; }
-  .dash-telemetry-grid { display:grid; grid-template-columns:minmax(340px, 1.1fr) minmax(320px, 1fr); gap:14px; }
-  .dash-metric-stack { display:flex; flex-direction:column; gap:10px; }
-  .dash-metric-box {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface-soft);
-    padding: 10px 12px;
-  }
-  .dash-metric-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
-  .dash-metric-title { font-weight:700; }
-  .dash-metric-value { font-size: 12px; color: var(--muted); margin-top:6px; }
-  .dash-metric-box .bar-wrap { height: 10px; background: rgba(148, 163, 184, 0.22); border: none; }
-  .dash-metric-box .bar-fill { background: linear-gradient(90deg, #f97316, #ff5a3e); }
-  .dash-gpus-stack { display:flex; flex-direction:column; gap:10px; }
-  .dash-gpu-item {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface-soft);
-    padding: 10px 12px;
-  }
-  .dash-gpu-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px; }
-  .dash-gpu-title { font-weight: 700; min-width: 0; overflow-wrap:anywhere; }
-  .dash-gpu-pill {
-    font-size: 11px;
-    font-weight: 700;
-    border-radius: 999px;
-    padding: 3px 8px;
-    border: 1px solid rgba(249,115,22,0.35);
-    background: rgba(249,115,22,0.14);
-    color: #ea580c;
-    white-space: nowrap;
-  }
-  :root[data-theme="dark"] .dash-gpu-pill { color: #fdba74; border-color: rgba(251,146,60,0.45); background: rgba(251,146,60,0.18); }
-  .dash-gpu-row { display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr)); gap: 12px; }
-  .dash-gpu-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
-  .dash-gpu-value { font-size: 12px; color: var(--muted); margin-top: 5px; }
-  .dash-gpu-util .bar-fill { background: linear-gradient(90deg, #f97316, #ff5a3e); }
-  .dash-gpu-mem .bar-fill { background: var(--coral); }
-  .dash-history-stack { display:flex; flex-direction:column; gap:10px; }
-  .dash-history-card {
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    background: var(--surface-soft);
-    padding: 10px 12px;
-  }
-  .dash-history-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; }
-  .dash-history-title { font-weight:700; }
-  .dash-history-window { font-size: 11px; color: var(--muted); }
-  .dash-chart {
-    width: 100%;
-    height: 112px;
-    display: block;
-    border-radius: 10px;
-    background: linear-gradient(180deg, rgba(148, 163, 184, 0.10), rgba(148, 163, 184, 0.02));
-  }
-  .dash-chart-empty {
-    font-size: 12px;
-    color: var(--muted);
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    height: 112px;
-  }
-  .dash-disk-meta { color: var(--muted); font-size: 12px; }
-  @media (max-width: 980px) {
-    .dash-telemetry-grid { grid-template-columns: 1fr; }
-  }
-  @media (max-width: 720px) {
-    .dash-gpu-row { grid-template-columns: 1fr; }
-  }
-  .shutdown-card-wrap {
-    width: 33.333%;
-    min-width: 360px;
-  }
-  @media (max-width: 1200px) {
-    .shutdown-card-wrap {
-      width: 50%;
-    }
-  }
-  @media (max-width: 900px) {
-    .shutdown-card-wrap {
-      width: 100%;
-      min-width: 0;
-    }
-  }
-</style>
+<div class="dash-page">
+<div class="dash-ph"><h1>Dashboard</h1><p id="dash-intro">Your GPU box at a glance, and where to go next.</p></div>
 
-<div class="journey-page">
-<header class="journey-heading"><h2>Your workspace</h2><p>From your first images to a LoRA you can use.</p></header>
-<div class="journey-surface journey-summary dash-overview">
-  <div><strong>GPU</strong><span id="dash-summary-gpu">Loading…</span></div>
-  <div><strong>Workspace storage</strong><span id="dash-summary-storage">Loading…</span><div id="dash-storage-meter" class="storage-meter" data-state="unknown" role="img" aria-label="Storage usage unavailable"><i></i></div></div>
-  <div><strong>Services</strong><span id="dash-summary-services">Loading…</span><a class="journey-link" href="#services" data-open-section="services">View services</a></div>
-  <div id="dash-runpod" hidden>
-    <strong>Pod spending</strong><span id="dash-runpod-rate">Unavailable</span>
-    <small><span id="dash-runpod-session">—</span> est. session</small>
-    <small><span id="dash-runpod-billed">—</span> today (UTC)</small>
+<div class="dash-hw" aria-label="This box">
+  <div><span class="k">GPU</span><span class="v" id="dash-hw-gpu">Loading…</span><span class="s" id="dash-hw-gpu-sub"></span></div>
+  <div><span class="k">VRAM in use</span><span class="v" id="dash-hw-vram">Loading…</span><div class="dash-mbar" id="dash-hw-vram-bar" hidden><i></i></div></div>
+  <div><span class="k">GPU use</span><span class="v" id="dash-hw-use">Loading…</span><div class="dash-mbar" id="dash-hw-use-bar" hidden><i></i></div></div>
+  <div><span class="k">Storage</span><span class="v" id="dash-hw-disk">Loading…</span><div class="dash-mbar is-storage" id="dash-hw-disk-bar" hidden><i></i></div></div>
+  <div><span class="k">This session</span><span class="v" id="dash-hw-session">Loading…</span><span class="s" id="dash-hw-session-sub"></span></div>
+</div>
+
+<div class="dash-sec"><h2>What do you want to do?</h2></div>
+<div class="dash-wfs">
+  <div class="dash-wf" id="dash-card-generate" data-kicker="Create">
+    <div class="dash-wf-top"><span class="ico" data-nav-icon="generate" aria-hidden="true"></span><div><div class="n">Create</div><h3>Generate images</h3></div></div>
+    <p>Type what you want, pick a model and a LoRA, press Generate.</p>
+    <div class="st"></div>
+    <a class="btn" href="#generate" data-open-section="generate">Open Generate</a>
+    <a class="go" href="#generate" data-open-section="generate" aria-label="Generate images" tabindex="-1"></a>
+  </div>
+  <div class="dash-wf" id="dash-card-train" data-kicker="Train">
+    <div class="dash-wf-top"><span class="ico" data-nav-icon="trainpilot" aria-hidden="true"></span><div><div class="n">Train</div><h3>Train a LoRA</h3></div></div>
+    <p>Teach a model one subject: a person, a character or a style. Three questions, then watch it happen.</p>
+    <div class="st"></div>
+    <a class="btn" href="#trainpilot" data-open-section="trainpilot">Open LoRAs</a>
+    <a class="go" href="#trainpilot" data-open-section="trainpilot" aria-label="Train a LoRA" tabindex="-1"></a>
+  </div>
+  <div class="dash-wf" id="dash-card-gallery" data-kicker="Browse">
+    <div class="dash-wf-top"><span class="ico" data-nav-icon="mediapilot" aria-hidden="true"></span><div><div class="n">Browse</div><h3>Gallery</h3></div></div>
+    <p>Every image and video your box has made, in one place.</p>
+    <div class="st"></div>
+    <a class="btn" href="#mediapilot" data-open-section="mediapilot">Open gallery</a>
+    <a class="go" href="#mediapilot" data-open-section="mediapilot" aria-label="Gallery" tabindex="-1"></a>
+  </div>
+  <div class="dash-wf" id="dash-card-models" data-kicker="Get">
+    <div class="dash-wf-top"><span class="ico" data-nav-icon="models" aria-hidden="true"></span><div><div class="n">Get</div><h3>Models</h3></div></div>
+    <p>Base models are the starting point for everything. Downloaded once, kept on your box.</p>
+    <div class="st"></div>
+    <a class="btn" href="#models" data-open-section="models">Open models</a>
+    <a class="go" href="#models" data-open-section="models" aria-label="Models" tabindex="-1"></a>
   </div>
 </div>
-<section class="journey-surface dash-launcher"><h3>What would you like to do?</h3>
-<div class="dash-launch-row"><div class="journey-icon" data-nav-icon="datasets" aria-hidden="true"></div><div><h4>Prepare a dataset</h4><p>Generate training images or bring your own.</p></div><a class="btn primary" href="#datasets" data-open-section="datasets" data-open-builder>Create dataset</a></div>
-<div class="dash-launch-row"><div class="journey-icon" data-nav-icon="trainpilot" aria-hidden="true"></div><div><h4>Train a LoRA</h4><p>Choose a prepared dataset and a training profile.</p></div><a class="journey-link" href="#trainpilot" data-open-section="trainpilot">Open training</a></div>
-<div class="dash-launch-row"><div class="journey-icon" data-nav-icon="comfyui" aria-hidden="true"></div><div><h4>Generate with ComfyUI</h4><p>Use your models in an image or video workflow.</p></div><a class="journey-link" href="#comfyui" data-open-section="comfyui">Open ComfyUI</a></div>
-<div class="dash-launch-row"><div class="journey-icon" data-nav-icon="mediapilot" aria-hidden="true"></div><div><h4>Explore your outputs</h4><p>Browse images and videos saved in your workspace.</p></div><a class="journey-link" href="#mediapilot" data-open-section="mediapilot">Open gallery</a></div>
-</section>
-<details class="journey-details"><summary>Hardware details</summary><div class="details-body">
 
-<div class="card" id="telemetry-card">
+<div class="dash-sec"><h2 id="dash-running-title">Nothing running</h2><span class="dash-count" id="dash-running-count" hidden></span></div>
+<div class="dash-card dash-running" id="dash-running" aria-live="polite"><p class="dash-empty">Downloads, dataset creation and training show up here and in the bar above.</p></div>
+
+<details class="dash-quiet"><summary>Hardware details</summary><div class="details-body">
+<div id="telemetry-card">
   <div id="telemetry-status" class="status">Loading telemetry...</div>
   <div id="telemetry-content" class="is-hidden">
     <div class="dash-pills">
@@ -163,100 +100,10 @@
   </div>
 </div>
 
-</div></details>
-<details class="journey-details" id="shutdown-details"><summary>Scheduled shutdown <span id="dash-shutdown-summary" class="journey-note">Checking schedule…</span></summary><div class="details-body">
-<div id="shutdown-card" class="mt-12 shutdown-card-wrap">
-  <style>
-    .shutdown-widget {
-      position: relative;
-      border-radius: 18px;
-      padding: 16px;
-      color: #fff;
-      background:
-        radial-gradient(120% 120% at 20% 10%, rgba(255,255,255,0.22), rgba(255,255,255,0) 55%),
-        radial-gradient(120% 120% at 90% 70%, rgba(0,0,0,0.18), rgba(0,0,0,0) 60%),
-        linear-gradient(180deg, #ff6b4a, #f35a3c);
-      box-shadow: 0 18px 50px rgba(0,0,0,0.35);
-      overflow: hidden;
-    }
-    .shutdown-widget::after {
-      content: "";
-      position: absolute;
-      inset: -60px -80px;
-      background:
-        radial-gradient(circle at 20% 35%, rgba(255,255,255,0.10), rgba(255,255,255,0) 55%),
-        radial-gradient(circle at 85% 40%, rgba(255,255,255,0.10), rgba(255,255,255,0) 55%);
-      transform: rotate(-8deg);
-      pointer-events: none;
-    }
-    .shutdown-header { position: relative; z-index: 1; display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
-    .shutdown-title { font-size:18px; font-weight:800; letter-spacing:0.2px; margin:0; }
-    .shutdown-subtitle { margin:2px 0 0; font-size:12px; opacity:0.85; }
-    .shutdown-icon {
-      width: 30px; height: 30px;
-      border-radius: 999px;
-      background: rgba(0,0,0,0.14);
-      display:flex; align-items:center; justify-content:center;
-      flex: 0 0 auto;
-    }
-    .shutdown-timebox {
-      position: relative;
-      z-index: 1;
-      margin-top: 14px;
-      background: rgba(0,0,0,0.12);
-      border: 1px solid rgba(255,255,255,0.16);
-      border-radius: 16px;
-      padding: 12px 10px;
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap: 8px;
-    }
-    .shutdown-seg { flex: 1 1 0; text-align:center; min-width: 0; }
-    .shutdown-num {
-      font-variant-numeric: tabular-nums;
-      font-size: 26px;
-      font-weight: 900;
-      letter-spacing: 1px;
-      line-height: 1;
-    }
-    .shutdown-lbl { margin-top: 6px; font-size: 10px; opacity: 0.9; letter-spacing: 0.12em; }
-    .shutdown-sep { opacity: 0.45; font-weight: 800; padding: 0 2px; }
-    .shutdown-input {
-      width: 3ch;
-      border: none;
-      outline: none;
-      background: transparent;
-      color: #fff;
-      font: inherit;
-      text-align: center;
-      font-variant-numeric: tabular-nums;
-      padding: 0;
-    }
-    .shutdown-input::-webkit-outer-spin-button,
-    .shutdown-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-    .shutdown-actions { position: relative; z-index: 1; margin-top: 12px; display:flex; gap: 10px; }
-    .shutdown-btn {
-      flex: 1 1 auto;
-      border: none;
-      border-radius: 14px;
-      padding: 12px 14px;
-      font-weight: 800;
-      cursor: pointer;
-      background: rgba(255,255,255,0.96);
-      color: #ff5a3e;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.22);
-    }
-    .shutdown-btn.secondary {
-      background: rgba(0,0,0,0.18);
-      color: rgba(255,255,255,0.92);
-      box-shadow: none;
-      border: 1px solid rgba(255,255,255,0.18);
-    }
-    .shutdown-timebox.is-hidden { display: none; }
-    .shutdown-meta { position: relative; z-index: 1; margin-top: 10px; font-size: 12px; opacity: 0.85; }
-  </style>
 
+</div></details>
+<details class="dash-quiet" id="shutdown-details"><summary>Scheduled shutdown <span id="dash-shutdown-summary" class="dash-note">Checking schedule…</span></summary><div class="details-body">
+<div id="shutdown-card" class="mt-12 shutdown-card-wrap">
   <div class="shutdown-widget" id="shutdown-widget">
     <div class="shutdown-header">
       <div>
@@ -319,4 +166,6 @@
   </div>
 </div>
 
-</div></details></div>
+
+</div></details>
+</div>

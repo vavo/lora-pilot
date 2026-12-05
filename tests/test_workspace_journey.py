@@ -123,3 +123,14 @@ class WorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), b'new')
         self.assertEqual(destination.read_bytes(), b'existing')
         self.assertFalse(portal.trainpilot_logs()['moved'])
+
+
+class DashboardViewTests(unittest.TestCase):
+    def test_four_workflow_cards_link_to_the_sections_the_shell_links(self):
+        view = (Path(__file__).resolve().parents[1] / 'apps/Portal/static/views/dashboard.html').read_text(encoding='utf-8')
+        for name, section in (('generate', 'generate'), ('train', 'trainpilot'), ('gallery', 'mediapilot'), ('models', 'models')):
+            card = view[view.index(f'id="dash-card-{name}"'):]
+            card = card[:card.index('</a>\n  </div>')]
+            self.assertIn(f'<a class="btn" href="#{section}" data-open-section="{section}">', card)
+            self.assertIn(f'<a class="go" href="#{section}" data-open-section="{section}"', card)
+        self.assertEqual(view.count('class="dash-wf"'), 4)

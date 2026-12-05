@@ -1,5 +1,8 @@
 let dashboardScreen = null;
 const DASHBOARD_POLL_MS = 8000;
+const DASHBOARD_HUB_POLL_MS = 15000;
+// What the hub shows now: the last answer of each API (null: not known) and the tray's running jobs.
+const dashboardData = {telemetry: null, runpod: null, models: null, runs: null, gallery: null, jobs: []};
 
 window.stopDashboard = function () {
   dashboardScreen?.dispose();
@@ -14,36 +17,178 @@ window.initDashboard = async function (screen = window.createScreenLifecycle()) 
   const status = document.getElementById("telemetry-status");
   const content = document.getElementById("telemetry-content");
   if (!status || !content) return;
+  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, runs: null, gallery: null, jobs: []});
 
   applyShutdownDefaults();
   bindShutdownInputs();
 
   status.textContent = "Loading telemetry...";
   content.classList.add("is-hidden");
-  screen.poll(() => Promise.all([refreshDashboardTelemetry(), refreshDashboardServices()]), DASHBOARD_POLL_MS);
+
+  // "Running now" shares the jobs tray's feed: no second /api/activity poll.
+  const onActivity = event => { dashboardData.jobs = event.detail?.items || []; renderDashboardRunning(); };
+  dashboardData.jobs = window.workspaceStatus?.activeItems?.() || [];
+  window.addEventListener?.("workspace-activity", onActivity);
+  screen.onCleanup(() => window.removeEventListener?.("workspace-activity", onActivity));
+  renderDashboardHub();
+
+  screen.poll(refreshDashboardTelemetry, DASHBOARD_POLL_MS);
   screen.poll(() => refreshRunpod(screen), 60000);
+  screen.poll(() => refreshDashboardHub(screen), DASHBOARD_HUB_POLL_MS);
 };
 
+/* ---------- Pure derivations (no DOM): the hub's wording and the Start here rule ---------- */
+function dashboardGB(bytes) {
+  const gb = bytes / 1024 ** 3;
+  return gb >= 100 ? String(Math.round(gb)) : gb.toFixed(1);
+}
+
+function dashboardUptime(seconds) {
+  const minutes = Math.max(0, Math.floor(seconds / 60));
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60), rest = minutes % 60;
+  if (days) return `${days} d ${hours} h`;
+  return hours ? `${hours} h ${rest} min` : `${rest} min`;
+}
+
+// The five hardware cells. A missing value reads "Unavailable"; nothing is invented.
+function dashboardHardware(telemetry, runpod) {
+  const num = value => typeof value === "number" && Number.isFinite(value);
+  const none = {v: "Unavailable", u: "", s: "", pct: null};
+  const cells = {gpu: {...none}, vram: {...none}, use: {...none}, disk: {...none}, session: {...none}};
+  if (!telemetry) return cells;
+  const onPod = !!runpod?.enabled;
+  const gpu = telemetry.gpus?.[0];
+  if (!telemetry.gpus?.length) cells.gpu = {...none, v: "No GPU detected"};
+  else if (gpu.name) cells.gpu = {v: gpu.name.replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, ""), title: gpu.name, u: "", pct: null,
+    s: num(gpu.mem_total) && gpu.mem_total > 0 ? `${Math.round(gpu.mem_total / 1024 ** 3)} GB · ${onPod ? "Runpod pod" : "this machine"}` : ""};
+  if (gpu && num(gpu.mem_used) && num(gpu.mem_total) && gpu.mem_total > 0)
+    cells.vram = {v: dashboardGB(gpu.mem_used), u: `/ ${Math.round(gpu.mem_total / 1024 ** 3)} GB`, s: "", pct: Math.min(100, gpu.mem_used / gpu.mem_total * 100)};
+  if (gpu && num(gpu.util)) {
+    const use = Math.min(100, Math.max(0, Math.round(gpu.util)));
+    cells.use = {v: String(use), u: "%", s: "", pct: use};
+  }
+  const disk = telemetry.disks?.at(-1);
+  // A configured capacity gives an estimate from the files under /workspace, as the status bar marks it.
+  if (num(disk?.total) && disk.total > 0 && num(disk?.free))
+    cells.disk = {v: `${disk.estimated === true ? "~" : ""}${dashboardGB(disk.free)}`, u: `/ ${dashboardGB(disk.total)} GB free`, s: "",
+      title: disk.estimated === true ? "Estimated free space on /workspace: other writers to the volume are not counted" : "",
+      pct: Math.min(100, Math.max(0, 100 - disk.free / disk.total * 100)), low: disk.free / disk.total < 0.1};
+  if (num(telemetry.uptime_seconds)) {
+    const up = dashboardUptime(telemetry.uptime_seconds);
+    const rate = onPod && runpod.available && num(runpod.hourly_usd) ? ` · $${runpod.hourly_usd.toFixed(2)}/h` : "";
+    cells.session = onPod && num(runpod.session_estimate_usd)
+      ? {v: `$${runpod.session_estimate_usd.toFixed(2)}`, u: "", s: `Up ${up}${rate}`, pct: null}
+      : {v: `Up ${up}`, u: "", s: "", pct: null};
+  }
+  return cells;
+}
+
+// The four workflow cards. `start` names the one that gets "Start here": a base model first, then a first LoRA.
+function dashboardHub({models, runs, gallery, jobs = []}) {
+  const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
+  const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
+  const total = Number.isFinite(runs?.total) ? runs.total : null;
+  const start = fresh ? "models" : total === 0 ? "train" : "";
+  const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
+
+  const download = jobs.find(job => job.kind === "download" && job.state === "running");
+  const suggested = Array.isArray(models) ? models.find(m => m.name === "realvisxl-v5" && m.expected_size_bytes) : null;
+  const modelState = download ? `Downloading${Number.isFinite(download.progress) ? ` · ${Math.round(download.progress)}%` : ""}`
+    : !Array.isArray(models) ? "Status unavailable"
+    : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
+    : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
+
+  // Counts over the whole history from the API, never from the one page of runs it sent.
+  const succeeded = Number.isFinite(runs?.succeeded_count) ? runs.succeeded_count : 0;
+  const trainState = total === null ? "Status unavailable" : total === 0 ? "No training runs yet"
+    : `${total} run${total > 1 ? "s" : ""}${runs.active_id ? " · 1 training" : ""}${succeeded ? ` · ${succeeded} succeeded` : ""}`;
+
+  return {
+    intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",
+    start,
+    generate: {state: "Coming soon · use ComfyUI meanwhile", cta: "Open Generate", primary: false},
+    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: start !== "models"},
+    gallery: {state: gallery?.available === true ? "Images and videos from this box" : gallery ? "Gallery unavailable" : "Status unavailable", cta: "Open gallery", primary: false},
+    models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: start === "models"},
+  };
+}
+
+/* ---------- Hub rendering ---------- */
+function renderDashboardHardware() {
+  const cells = dashboardHardware(dashboardData.telemetry, dashboardData.runpod);
+  for (const [name, cell] of Object.entries(cells)) {
+    const value = document.getElementById(`dash-hw-${name}`);
+    if (!value) continue;
+    value.textContent = cell.v;
+    if (cell.title) value.title = cell.title; else value.removeAttribute?.("title");
+    if (cell.u) { const unit = document.createElement("small"); unit.textContent = ` ${cell.u}`; value.append(unit); }
+    const sub = document.getElementById(`dash-hw-${name}-sub`);
+    if (sub) sub.textContent = cell.s;
+    const meter = document.getElementById(`dash-hw-${name}-bar`);
+    if (!meter) continue;
+    meter.hidden = cell.pct === null;
+    meter.classList.toggle("low", !!cell.low);
+    if (cell.pct !== null) meter.querySelector("i").style.width = `${cell.pct}%`;
+  }
+}
+
+function renderDashboardHub() {
+  const hub = dashboardHub(dashboardData);
+  const intro = document.getElementById("dash-intro");
+  if (intro) intro.textContent = hub.intro;
+  for (const name of ["generate", "train", "gallery", "models"]) {
+    const card = document.getElementById(`dash-card-${name}`);
+    if (!card) continue;
+    const start = hub.start === (name === "train" ? "train" : name);
+    card.classList.toggle("rec", start);
+    card.querySelector(".n").textContent = start ? "Start here" : card.dataset.kicker;
+    card.querySelector(".st").textContent = hub[name].state;
+    const button = card.querySelector(".btn");
+    button.textContent = hub[name].cta;
+    button.classList.toggle("primary", hub[name].primary);
+  }
+}
+
+function renderDashboardRunning() {
+  const list = document.getElementById("dash-running");
+  if (!list) return;
+  const jobs = dashboardData.jobs;
+  // The tray sends its jobs every poll; rebuild only on a change so focus and the live region stay calm.
+  const signature = JSON.stringify(jobs);
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
+  const title = document.getElementById("dash-running-title");
+  if (title) title.textContent = jobs.length ? "Running now" : "Nothing running";
+  const count = document.getElementById("dash-running-count");
+  if (count) { count.hidden = !jobs.length; count.textContent = `${jobs.length} job${jobs.length === 1 ? "" : "s"}`; }
+  if (jobs.length && window.workspaceStatus?.runningRow) list.replaceChildren(...jobs.map(job => window.workspaceStatus.runningRow(job)));
+  else {
+    const empty = document.createElement("p");
+    empty.className = "dash-empty";
+    empty.textContent = "Downloads, dataset creation and training show up here and in the bar above.";
+    list.replaceChildren(empty);
+  }
+  renderDashboardHub();
+}
+
+async function refreshDashboardHub(screen) {
+  const read = url => screen.json(url).catch(error => { screen.check(); return null; });
+  const [models, runs, gallery] = await Promise.all([read("/api/models"), read("/api/training/runs?limit=100"), read("/api/mediapilot/status")]);
+  screen.check();
+  Object.assign(dashboardData, {models: Array.isArray(models) ? models : null, runs, gallery});
+  renderDashboardHub();
+}
+
 async function refreshRunpod(screen) {
-  const panel = document.getElementById("dash-runpod");
-  if (!panel) return;
-  const text = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
-  const money = value => typeof value === "number" && Number.isFinite(value)
-    ? new Intl.NumberFormat("en-US", {style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 3}).format(value) : "Unavailable";
   try {
     const data = await screen.json("/api/runpod/status");
     screen.check();
-    panel.hidden = !data.enabled;
-    if (!data.enabled) return;
-    text("dash-runpod-rate", data.available ? money(data.hourly_usd) + " / hour" : "Unavailable");
-    text("dash-runpod-session", money(data.session_estimate_usd));
-    text("dash-runpod-billed", data.billing?.available ? money(data.billing.total_usd) : "Unavailable");
+    dashboardData.runpod = data.enabled ? data : null;
   } catch (error) {
     if (!screen.active) return;
-    if (!panel.hidden) {
-      for (const id of ["dash-runpod-rate", "dash-runpod-session", "dash-runpod-billed"]) text(id, "Unavailable");
-    }
+    dashboardData.runpod = null;
   }
+  renderDashboardHardware();
 }
 
 function applyShutdownDefaults() {
@@ -70,12 +215,8 @@ async function refreshDashboardTelemetry() {
     ]);
     screen.check();
 
-    const gpuSummary = document.getElementById("dash-summary-gpu");
-    const storageSummary = document.getElementById("dash-summary-storage");
-    if (gpuSummary) gpuSummary.textContent = data.gpus?.length
-      ? data.gpus.map(g => `${g.name}${g.mem_total ? ` · ${formatBytes(g.mem_total)}` : ""}`).join(", ") : "No GPU detected";
-    const disk = data.disks?.at(-1);
-    renderStorageUsage(storageSummary, document.getElementById("dash-storage-meter"), disk);
+    dashboardData.telemetry = data;
+    renderDashboardHardware();
     const hostEl = document.getElementById("t-host");
     const uptimeEl = document.getElementById("t-uptime");
     if (hostEl) hostEl.textContent = data.host || "n/a";
@@ -102,29 +243,12 @@ async function refreshDashboardTelemetry() {
   } catch (e) {
     if (!screen.active) return;
     status.textContent = `Telemetry unavailable: ${e.message || e}`;
-    for (const id of ["dash-summary-gpu", "dash-summary-storage"]) {
-      const el = document.getElementById(id);
-      if (el) el.textContent = "Unavailable";
-    }
+    dashboardData.telemetry = null;
+    renderDashboardHardware();
     renderTelemetryFallback();
-    renderStorageUsage(document.getElementById("dash-summary-storage"), document.getElementById("dash-storage-meter"), null);
     content.classList.remove("is-hidden");
   }
   await updateShutdownStatus();
-}
-
-async function refreshDashboardServices() {
-  const screen = dashboardScreen;
-  if (!screen?.active) return;
-  try {
-    const services = await screen.json("/api/services");
-    const el = document.getElementById("dash-summary-services");
-    if (el) el.textContent = `${services.filter(s => s.running).length} running`;
-  } catch {
-    if (!screen.active) return;
-    const el = document.getElementById("dash-summary-services");
-    if (el) el.textContent = "Status unavailable";
-  }
 }
 
 function renderGpuCards(gpus) {
@@ -147,7 +271,7 @@ function renderGpuCards(gpus) {
     div.className = "dash-gpu-item";
     div.innerHTML = `
       <div class="dash-gpu-head">
-        <div class="dash-gpu-title">GPU ${g.index}: ${g.name}</div>
+        <div class="dash-gpu-title"></div>
         <div class="dash-gpu-pill">${util}% util</div>
       </div>
       <div class="dash-gpu-row">
@@ -163,6 +287,7 @@ function renderGpuCards(gpus) {
         </div>
       </div>
     `;
+    div.querySelector(".dash-gpu-title").textContent = `GPU ${g.index}: ${g.name}`;
     const utilBar = div.querySelector(".gpu-util-bar");
     const memBar = div.querySelector(".gpu-mem-bar");
     if (utilBar) utilBar.style.width = `${util}%`;
