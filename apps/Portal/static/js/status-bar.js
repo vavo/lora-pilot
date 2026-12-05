@@ -49,12 +49,14 @@ window.statusBar = (() => {
     }
 
     const volume = telemetry.disks?.at(-1);
-    const known = Number(volume?.total) > 0 && Number.isFinite(volume?.free);
-    disk.hidden = !known;
-    if (known) {
-      $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
-      disk.classList.toggle('is-low', volume.free / volume.total < 0.1);
-    }
+    const sized = Number(volume?.total) > 0;
+    const free = sized && Number.isFinite(volume?.free), used = sized && !free && Number.isFinite(volume?.used);
+    disk.hidden = !free && !used;
+    if (free) $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
+    // A RunPod network volume knows its size and this workspace's files, not its free space.
+    if (used) $('statusbar-disk-value').textContent = `${formatBarGB(volume.used)} / ${formatBarGB(volume.total)} GB used`;
+    disk.title = used ? 'Workspace files on /workspace' : 'Free space on /workspace';
+    disk.classList.toggle('is-low', free && volume.free / volume.total < 0.1);
   }
 
   async function poll(generation) {

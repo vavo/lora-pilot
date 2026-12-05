@@ -44,8 +44,6 @@
     if (!node) return;
     node.className = error ? "models-error" : "models-note";
     node.textContent = text;
-    const detail = $("models-detail-message");
-    if (detail) { detail.textContent = text; detail.className = error ? "models-error" : "models-note"; detail.hidden = !text; }
   }
   function workflowFor(family) {
     return workflows.find(w => w.id === (selectedWorkflows.get(family.id) || family.workflow?.replace(".json", "")));

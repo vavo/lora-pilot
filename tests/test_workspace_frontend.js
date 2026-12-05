@@ -327,6 +327,13 @@ test('status bar hides spend outside RunPod and the GPU without one', async()=>{
   assert.equal(ui.get('statusbar-disk').hidden,true);
 });
 
+test('status bar shows used of total when only a RunPod network volume size is known', async()=>{
+  const gb=1024**3, ui=statusBarPage({'/api/runpod/status':{enabled:true},'/api/telemetry':{uptime_seconds:59,gpus:[],disks:[{total:100*gb,used:25*gb,free:null,capacity_source:'runpod'}]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-disk').hidden,false);
+  assert.equal(ui.get('statusbar-disk-value').textContent,'25.0 / 100 GB used');
+});
+
 test('status bar summarises active jobs from the activity feed', ()=>{
   const ui=statusBarPage({});
   ui.bar.setJobs([]);

@@ -86,9 +86,21 @@ class RunpodTests(unittest.TestCase):
         self.assertEqual(result['total'], 50 * 1024**3)
         self.assertEqual(result['capacity_source'], 'runpod')
         self.assertEqual(result['used'], 10)
-        self.assertIsNone(result['free'])
-        self.assertIsNone(result['pct'])
+        self.assertEqual(result['free'], 50 * 1024**3 - 10)
+        self.assertEqual(result['pct'], 0)
+        self.assertTrue(result['estimated'])
         self.assertEqual(len(self.seen), 1)
+
+    def test_pod_volume_free_space_reaches_the_storage_api(self):
+        # The Runpod check of 2026-12-05: a 10 GB pod volume reported free None, so the dashboard said "Unavailable".
+        self.pod['mounts'] = {'persistent': {'size': 10, 'path': '/workspace'}}
+        from apps.Portal.app import DiskUsage
+        used = 8741765820
+        result = DiskUsage(**workspace_capacity('/workspace', {'mount': '/workspace', 'total': 999999999999}, used)).model_dump()
+        self.assertEqual((result['total'], result['used'], result['free']), (10 * 1024**3, used, 10 * 1024**3 - used))
+        self.assertEqual((result['pct'], result['alert'], result['capacity_source']), (81, True, 'runpod'))
+        # Files outside a subfolder workspace still use the volume, so free space stays unknown there.
+        self.assertIsNone(workspace_capacity('/workspace/sub', {'mount': '/workspace/sub'}, used)['free'])
 
     def test_volume_is_matched_to_workspace_and_unknown_free_is_not_fabricated(self):
         data = runpod.workspace_allocation('/workspace/subdir')
