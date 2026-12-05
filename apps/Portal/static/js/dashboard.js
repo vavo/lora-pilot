@@ -73,6 +73,10 @@ function dashboardHardware(telemetry, runpod) {
     cells.disk = {v: `${disk.estimated === true ? "~" : ""}${dashboardGB(disk.free)}`, u: `/ ${dashboardGB(disk.total)} GB free`, s: "",
       title: disk.estimated === true ? "Estimated free space on /workspace: other writers to the volume are not counted" : "",
       pct: Math.min(100, Math.max(0, 100 - disk.free / disk.total * 100)), low: disk.free / disk.total < 0.1};
+  // A RunPod network volume knows its size and this workspace's files, not its free space.
+  else if (num(disk?.total) && disk.total > 0 && num(disk?.used))
+    cells.disk = {v: dashboardGB(disk.used), u: `/ ${dashboardGB(disk.total)} GB used`, s: "",
+      pct: Math.min(100, Math.max(0, disk.used / disk.total * 100))};
   if (num(telemetry.uptime_seconds)) {
     const up = dashboardUptime(telemetry.uptime_seconds);
     const rate = onPod && runpod.available && num(runpod.hourly_usd) ? ` · $${runpod.hourly_usd.toFixed(2)}/h` : "";
