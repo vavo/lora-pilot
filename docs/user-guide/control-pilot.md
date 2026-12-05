@@ -100,7 +100,7 @@ ControlPilot rechecks files and workload status before removal. Active or queued
 
 ## Set workspace defaults and access
 
-Settings groups preferences into **General**, **Access & security**, **Connections**, **Shutdown**, and **MCP**. Save General preferences with its save action. The sidebar Light and Dark controls apply the theme when you choose it. Connection settings use their own save controls; leaving a credential field blank keeps the saved value unless you choose Clear.
+Settings groups preferences into **General**, **Access & security**, **Connections**, **Shutdown**, and **MCP**. Save General preferences with its save action. The sidebar Light and Dark controls apply the theme when you choose it. Theme **System**, the default, follows your device setting. Connection settings use their own save controls; leaving a credential field blank keeps the saved value unless you choose Clear.
 
 Access & security contains ControlPilot password protection and optional ComfyUI protection. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod. Shutdown preferences set the timer's defaults; configure an actual schedule from the Dashboard's **Scheduled shutdown** section.
 

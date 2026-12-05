@@ -8,7 +8,7 @@
 .workspace-job { display:flex; justify-content:space-between; gap:16px; border-bottom:1px solid var(--border); padding:12px 0; }
 .workspace-job button { text-align:left; overflow-wrap:anywhere; min-width:0; }
 .workspace-job span { flex-shrink:0; color:var(--muted); }
-.workspace-notice { display:grid; gap:12px; border-left:4px solid #2563eb; }
+.workspace-notice { display:grid; gap:12px; border-left:4px solid var(--primary); }
 .workspace-notice span { overflow-wrap:anywhere; }
 .workspace-notice button { font-size:13px; }
 .workspace-diagnostics { width:650px; max-width:calc(100vw - 40px); max-height:85vh; overflow:auto; box-sizing:border-box; padding:24px; border:1px solid var(--border); border-radius:14px; background:var(--card); color:var(--text); }
@@ -32,10 +32,10 @@
 .task-error details { margin-top:10px; }
 #storage-page .input, #storage-page .select, #tp-history-search { max-width:100%; box-sizing:border-box; }
 
-.workspace-fab { position:fixed; right:78px; bottom:18px; z-index:60; display:flex; align-items:center; justify-content:center; width:46px; height:46px; padding:0; border:0; border-radius:50%; background:#2563eb; color:#fff; box-shadow:0 10px 25px #0003; }
+.workspace-fab { position:fixed; right:78px; bottom:18px; z-index:60; display:flex; align-items:center; justify-content:center; width:46px; height:46px; padding:0; border:0; border-radius:50%; background:var(--primary); color:#fff; box-shadow:0 10px 25px #0003; }
 .workspace-fab svg { width:22px; height:22px; }
-.workspace-fab:hover { background:#1d4ed8; }
-.workspace-unread { position:absolute; top:-5px; right:-5px; min-width:20px; height:20px; padding:0 4px; box-sizing:border-box; border:2px solid var(--card); border-radius:12px; background:#dc2626; color:#fff; font:700 11px/16px system-ui,sans-serif; }
+.workspace-fab:hover { background:var(--primary-h); }
+.workspace-unread { position:absolute; top:-5px; right:-5px; min-width:20px; height:20px; padding:0 4px; box-sizing:border-box; border:2px solid var(--card); border-radius:12px; background:var(--bad); color:#fff; font:700 11px/16px system-ui,sans-serif; }
 .workspace-fab:focus-visible { outline:2px solid var(--journey-accent); outline-offset:3px; }
 @media(max-width:768px) {
   .navigation-open :is(.workspace-fab, .workspace-notifications, .workspace-notice, #copilot-fab, .drawer-wrap) { visibility:hidden; }

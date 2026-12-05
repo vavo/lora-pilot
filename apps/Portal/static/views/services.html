@@ -1,9 +1,7 @@
 <style>
-  .services-page { --svc-accent:#c13f1c; --svc-selected:#fff2ec; --svc-green:#15803d; --svc-warning:#a35c00; --svc-error:#b42318; max-width:1440px; margin:0 auto; padding:16px 8px 32px; }
-  :root[data-theme="dark"] .services-page { --svc-accent:#ff926f; --svc-selected:#2b1c19; --svc-green:#6cdb98; --svc-warning:#ffc16b; --svc-error:#fda29b; }
-  .nav a[data-section="services"].active { background:#fff2ec; color:#c13f1c; }
+  .services-page { --svc-accent:var(--accent); --svc-selected:var(--tint); --svc-green:var(--ok); --svc-warning:var(--warn); --svc-error:var(--bad); max-width:1440px; margin:0 auto; padding:16px 8px 32px; }
+  .nav a[data-section="services"].active { background:var(--tint); color:var(--accent); }
   .nav a[data-section="services"].active .nav-icon { color:inherit; }
-  :root[data-theme="dark"] .nav a[data-section="services"].active { background:#2b1c19; color:#ff926f; }
   .services-page :focus-visible { outline:2px solid var(--svc-accent); outline-offset:3px; }
   .svc-heading { margin-bottom:22px; }
   .svc-heading h2 { margin:0 0 6px; font-size:44px; letter-spacing:-1.2px; line-height:1.2; }

@@ -1,8 +1,4 @@
 :root {
-  --accent-orange: #ff5a3e;
-  --accent-orange-2: #ff7a3d;
-  --accent-gradient: linear-gradient(180deg, var(--accent-orange-2), var(--accent-orange));
-
   --surface-0: var(--bg);
   --surface-1: var(--card);
   --surface-2: var(--pill);

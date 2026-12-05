@@ -1,9 +1,7 @@
 <style>
-  .models-page { --accent:#dc4215; --models-selected:#fff6f2; --models-green:#16805b; --models-green-bg:#edf8f2; max-width:1480px; margin:0 auto; padding-bottom:32px; }
-  :root[data-theme="dark"] .models-page { --accent:#ff855f; --models-selected:#2b1c19; --models-green:#75d5a9; --models-green-bg:#152c24; }
-  .nav a[data-section="models"].active { background:#fff2ec; color:#dc4215; }
+  .models-page { --models-selected:var(--tint); --models-green:var(--ok); --models-green-bg:var(--ok-bg); max-width:1480px; margin:0 auto; padding-bottom:32px; }
+  .nav a[data-section="models"].active { background:var(--tint); color:var(--accent); }
   .nav a[data-section="models"].active .nav-icon { color:inherit; }
-  :root[data-theme="dark"] .nav a[data-section="models"].active { background:#2b1c19; color:#ff855f; }
   .models-tabs { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:24px; }
   .models-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); padding:12px 10px 15px; cursor:pointer; font:inherit; font-size:14px; }
   .models-tabs button[aria-pressed="true"] { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }

@@ -4,41 +4,21 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LoRA Pilot ControlPilot</title>
-  <link rel="stylesheet" href="/css/ui.css?v=20260204d" />
-  <link rel="stylesheet" href="/css/workspace-status.css?v=20261108b" />
+  <script>
+    // Apply the saved theme before the first paint; without one, follow the system.
+    (function () {
+      var mode;
+      try { mode = localStorage.getItem("theme"); } catch (e) {}
+      if (mode !== "light" && mode !== "dark") {
+        mode = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.setAttribute("data-theme", mode);
+    })();
+  </script>
+  <link rel="stylesheet" href="/css/tokens.css?v=20261204a" />
+  <link rel="stylesheet" href="/css/ui.css?v=20261204a" />
+  <link rel="stylesheet" href="/css/workspace-status.css?v=20261204a" />
   <style>
-    :root {
-      color-scheme: light;
-      --bg: #f8fafc;
-      --text: #0f172a;
-      --card: #ffffff;
-      --border: #e2e8f0;
-      --pill: #e2e8f0;
-      --pill-ok: #dcfce7;
-      --pill-miss: #fee2e2;
-      --accent: #2563eb;
-      --nav-active-bg: rgba(37, 99, 235, 0.12);
-      --alert-bg: #fff7ed;
-      --alert-text: #9a3412;
-      --muted: #475569;
-      --status: #334155;
-    }
-    :root[data-theme="dark"] {
-      color-scheme: dark;
-      --bg: #0b1220;
-      --text: #e2e8f0;
-      --card: #111827;
-      --border: #1f2937;
-      --pill: #1f2937;
-      --pill-ok: #14532d;
-      --pill-miss: #7f1d1d;
-      --accent: #3b82f6;
-      --nav-active-bg: rgba(59, 130, 246, 0.18);
-      --alert-bg: #312e81;
-      --alert-text: #e0e7ff;
-      --muted: #94a3b8;
-      --status: #cbd5e1;
-    }
     body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
     .layout { display:flex; min-height:100vh; align-items:flex-start; }
     .topbar { display:none; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--card); border-bottom:1px solid var(--border); position:fixed; top:0; left:0; right:0; z-index:50; }
@@ -92,18 +72,18 @@
     th, td { padding:10px; text-align:left; border-bottom:1px solid var(--border); }
     th { color:var(--muted); font-weight:600; }
     .pill { display:inline-block; padding:4px 8px; border-radius:999px; font-size:12px; background:var(--pill); color:var(--text); }
-    .pill.ok { background:var(--pill-ok); color:#16a34a; }
-    .pill.miss { background:var(--pill-miss); color:#ffffff; }
-    .pill.danger { background:#dc2626; color:#ffffff; }
-    button.danger { background:#dc2626; color:#ffffff; }
+    .pill.ok { background:var(--ok-bg); color:var(--ok); }
+    .pill.miss { background:var(--bad-bg); color:var(--bad); }
+    .pill.danger { background:var(--bad); color:#ffffff; }
+    button.danger { background:var(--bad); color:#ffffff; }
     .bar-wrap { background:var(--pill); border-radius:8px; height:12px; width:220px; overflow:hidden; }
-    .bar-fill { height:100%; background:var(--accent); transition:width 0.2s ease; }
+    .bar-fill { height:100%; background:var(--primary); transition:width 0.2s ease; }
     .status { font-size:14px; color:var(--status); }
     .dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:6px; }
     .dot.green { background:#16a34a; }
     .dot.orange { background:#f97316; }
     .dot.red { background:#dc2626; }
-    button { background:var(--accent); color:#fff; border:none; border-radius:8px; padding:8px 12px; cursor:pointer; }
+    button { background:var(--primary); color:#fff; border:none; border-radius:8px; padding:8px 12px; cursor:pointer; }
     button[disabled] { opacity:0.5; cursor:not-allowed; }
     .hf-box { margin-bottom:12px; }
     .hf-box input { width: 320px; max-width:100%; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--card); color:var(--text); }
@@ -111,7 +91,7 @@
     .tip { font-size:13px; color:var(--muted); margin-top:4px; }
     .filter { margin:10px 0 8px; }
     .filter button { margin-right:6px; background:var(--pill); color:var(--text); border:1px solid var(--border); }
-    .filter button.active { background:var(--accent); color:#fff; }
+    .filter button.active { background:var(--primary); color:#fff; }
     .theme-toggle-btn {
       background: transparent;
       border: 1px solid var(--border);
@@ -225,7 +205,7 @@
       .shutdown-notice { justify-content: space-between; }
     }
   </style>
-  <link rel="stylesheet" href="/css/journey.css?v=20261009b" />
+  <link rel="stylesheet" href="/css/journey.css?v=20261204a" />
   <link rel="stylesheet" href="/css/dataset-builder.css?v=20261108c" />
   <link rel="stylesheet" href="/css/preparation-steps.css" />
 </head>
@@ -448,12 +428,12 @@
   <script src="/js/training-workspace.js?v=20261009b"></script>
   <script src="/js/dpipe.js?v=20261001a"></script>
   <script src="/js/copilot-global.js?v=20260905a"></script>
-  <script src="/js/settings.js?v=20261123a"></script>
+  <script src="/js/settings.js?v=20261204a"></script>
   <script src="/vendor/marked.min.js?v=20260211a"></script>
   <script src="/js/docs.js?v=20260921c"></script>
   <script src="/js/support.js?v=20260204d"></script>
   <script src="/js/tagpilot.js?v=20261030a"></script>
   <script src="/js/mediapilot.js?v=20260921c"></script>
-  <script src="/js/main.js?v=20261123a"></script>
+  <script src="/js/main.js?v=20261204a"></script>
 </body>
 </html>
