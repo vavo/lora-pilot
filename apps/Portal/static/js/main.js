@@ -1,13 +1,15 @@
-const sections = ["dashboard", "generate", "services", "storage", "models", "datasets", "mediapilot", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
+const sections = ["dashboard", "generate", "services", "models", "datasets", "mediapilot", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
 const viewCache = {};
 let currentSection = null;
 let activeScreen = null;
-const initialSection = new URLSearchParams(window.location.search).get("open") === "comfyui" ? "comfyui" : (sections.includes(location.hash.slice(1)) ? location.hash.slice(1) : "dashboard");
+// "#settings/<tab>" opens Settings on that tab; "#storage" is the Storage tab of Settings.
+const hashSection = location.hash.slice(1).split("/")[0];
+const initialSection = new URLSearchParams(window.location.search).get("open") === "comfyui" ? "comfyui" : (hashSection === "storage" ? "settings" : sections.includes(hashSection) ? hashSection : "dashboard");
+if (hashSection === "storage") window.pendingSettingsTab = "storage";
 let controlPilotUnlocked = false;
 window.controlPilotSettings = window.controlPilotSettings || null;
 const viewMap = {
   dashboard: { view: "/views/dashboard.html", init: screen => window.initDashboard && window.initDashboard(screen), stop: () => window.stopDashboard?.() },
-  storage: { view: "/views/storage.html", init: screen => window.storagePage.init(screen), stop: () => window.storagePage.stop() },
   generate: { view: "/views/generate.html", init: () => {} },
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261123a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
@@ -18,7 +20,7 @@ const viewMap = {
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
   dpipe: { view: "/views/dpipe.html", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },
-  settings: { view: "/views/settings.html?v=20261205c", init: screen => window.initSettings && window.initSettings(screen) },
+  settings: { view: "/views/settings.html?v=20261205d", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
   support: { view: "/views/support.html", init: screen => window.initSupport && window.initSupport(screen) },
 };
 
@@ -154,6 +156,7 @@ async function persistUiSettings() {
 async function loadSection(section) {
   if (!controlPilotUnlocked) return;
   if (!contentEl) return;
+  if (section === "storage") { window.pendingSettingsTab = "storage"; section = "settings"; }
   if (typeof section !== "string" || !Object.hasOwn(viewMap, section)) section = "dashboard";
   activeScreen?.dispose();
   const screen = window.createScreenLifecycle();
@@ -183,7 +186,8 @@ async function loadSection(section) {
   contentEl.innerHTML = viewCache[section];
   // run initializer
   currentSection = section;
-  history.replaceState(null, "", `#${section}`);
+  // Keep a "#settings/<tab>" deep link until Settings picks its tab.
+  history.replaceState(null, "", section === "settings" && location.hash.startsWith("#settings/") ? location.hash : `#${section}`);
   window.scrollTo(0, 0);
   try {
     await viewMap[section].init(screen);

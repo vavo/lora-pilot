@@ -29,7 +29,7 @@ async function page(state = ready(), mutation = async () => ({token: 'lp_fixture
     element.hidden = /\bhidden\b/.test(match[0]); nodes.set(element.id, element);
   }
   const get = id => nodes.get(id), mcp = name => get('settings-mcp-' + name);
-  const tabs = ['general', 'access', 'connections', 'mcp', 'shutdown'].map(name => {
+  const tabs = ['general', 'storage', 'keys', 'spending', 'access', 'mcp'].map(name => {
     const el = get('settings-tab-' + name); el.setAttribute('aria-controls', 'settings-panel-' + name); return el;
   });
   const requests = [], copied = [];

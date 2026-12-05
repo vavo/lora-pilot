@@ -36,15 +36,29 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   };
 
   const tabs = [...document.querySelectorAll('.settings-tabs [role="tab"]')];
+  const tabName = tab => tab.id.slice("settings-tab-".length);
+  const shown = new Set();
   let onMcpTabChange = () => {};
-  function selectTab(selected) {
-    onMcpTabChange(selected.id === "settings-tab-mcp");
+  // Data for a tab loads the first time the tab is shown, not on every Settings open.
+  function firstShown(name) {
+    if (shown.has(name)) return;
+    shown.add(name);
+    if (name === "storage") window.storagePage?.init(screen.latest("storage"));
+    if (name === "keys") loadProviders();
+    if (name === "spending") loadSpending();
+  }
+  function selectTab(selected, { focus = false } = {}) {
+    const name = tabName(selected);
+    onMcpTabChange(name === "mcp");
     tabs.forEach(tab => {
       const active = tab === selected;
       tab.setAttribute("aria-selected", String(active));
       tab.tabIndex = active ? 0 : -1;
       document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
     });
+    window.history?.replaceState(null, "", `#settings/${name}`);
+    if (focus) selected.focus();
+    firstShown(name);
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => selectTab(tab));
@@ -56,16 +70,13 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       if (event.key === "End") next = tabs.length - 1;
       if (next === undefined) return;
       event.preventDefault();
-      selectTab(tabs[next]);
-      tabs[next].focus();
+      selectTab(tabs[next], { focus: true });
     });
   });
-  const requestedTab = window.pendingSettingsTab;
+  // Route: a pending tab (set by another page) wins, then #settings/<tab>, then General.
+  const requestedTab = window.pendingSettingsTab || ((location.hash || "").match(/^#settings\/([a-z-]+)/) || [])[1];
   window.pendingSettingsTab = null;
-  if (requestedTab) {
-    const selected = tabs.find(tab => tab.id === `settings-tab-${requestedTab}`);
-    if (selected) selectTab(selected);
-  }
+  const initialTab = tabs.find(tab => tabName(tab) === requestedTab) || tabs[0];
   const back = document.getElementById("settings-back-models");
   back.hidden = window.settingsReturnSection !== "models";
   back.onclick = event => {
@@ -205,6 +216,68 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       if (els.jupyterStatus) els.jupyterStatus.textContent = settings && settings.jupyter_token_set
         ? "•••••••• saved. Enter a new token to replace it."
         : "Not configured; Jupyter will generate one on restart.";
+    }
+  }
+
+
+  const providerNames = ["openai", "gemini", "grok"];
+  const prov = (id, part) => document.getElementById(`settings-prov-${id}-${part}`);
+  function renderProvider(id, configured) {
+    const state = prov(id, "state");
+    state.textContent = configured ? "Set" : "Not set";
+    state.className = configured ? "pill ok" : "pill";
+    prov(id, "input").value = "";
+    prov(id, "input").placeholder = configured ? "Key saved. Paste a new key to replace it" : "Paste a new key";
+    prov(id, "remove").disabled = !configured;
+  }
+  async function loadProviders() {
+    try {
+      const result = await screen.json("/api/tagpilot/providers");
+      const configured = Object.fromEntries((result.providers || []).map(item => [item.id, !!item.configured]));
+      providerNames.forEach(id => renderProvider(id, configured[id]));
+    } catch (error) {
+      if (!screen.active) return;
+      providerNames.forEach(id => { prov(id, "state").textContent = "Unknown"; prov(id, "status").textContent = `Could not read key status: ${settingsError(error)}`; });
+    }
+  }
+  async function saveProviderKey(id, clear) {
+    const key = clear ? "" : prov(id, "input").value.trim();
+    const status = prov(id, "status");
+    if (!clear && !key) { status.textContent = "Enter a key."; prov(id, "input").focus(); return; }
+    status.textContent = clear ? "Removing…" : "Saving…";
+    try {
+      const result = await screen.json(`/api/tagpilot/providers/${id}/key`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: key }),
+      });
+      renderProvider(id, !!result.configured);
+      status.textContent = clear ? "Key removed." : "Key saved.";
+    } catch (error) {
+      if (screen.active) status.textContent = settingsError(error);
+    }
+  }
+  providerNames.forEach(id => {
+    prov(id, "save").addEventListener("click", () => saveProviderKey(id, false));
+    prov(id, "remove").addEventListener("click", () => saveProviderKey(id, true));
+  });
+
+  const usd = value => (Number.isFinite(value) ? `$${value.toFixed(2)}` : "Not available");
+  async function loadSpending() {
+    const empty = document.getElementById("settings-spend-empty"), rows = document.getElementById("settings-spend-rows");
+    const status = document.getElementById("settings-spend-status");
+    const calm = message => { empty.textContent = message; empty.hidden = false; rows.hidden = true; status.textContent = ""; };
+    try {
+      const run = await screen.json("/api/runpod/status");
+      if (!run.enabled) return calm("This workspace is not running on RunPod, so there is no hourly rate to show. If you use another host, check its billing page.");
+      if (!run.available) return calm("RunPod did not return spending details right now. Try again later, or check your RunPod billing page.");
+      document.getElementById("settings-spend-rate").textContent = Number.isFinite(run.hourly_usd) ? `${usd(run.hourly_usd)} per hour` : "Not available";
+      document.getElementById("settings-spend-session").textContent = usd(run.session_estimate_usd);
+      document.getElementById("settings-spend-today").textContent = run.billing?.available ? usd(run.billing.total_usd) : "Not available";
+      empty.hidden = true; rows.hidden = false;
+      status.textContent = "The session figure is an estimate: hours on times the hourly rate.";
+    } catch (error) {
+      if (screen.active) calm("Could not load spending details. Check that the pod service is running.");
     }
   }
 
@@ -696,7 +769,7 @@ List the tools, then call workspace_status if that permission is enabled. Report
     else { mcpView++; clearMcpSecrets(); }
   };
   screen.onCleanup(() => { mcpCsrf = ''; mcpView++; clearMcpSecrets(); });
-  if (requestedTab === 'mcp') refreshMcp();
+  if (initialTab) selectTab(initialTab);
 
   try {
     await refresh();

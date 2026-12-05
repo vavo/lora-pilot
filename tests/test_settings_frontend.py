@@ -32,16 +32,17 @@ class Element {
       return elements.get(id);
     };
     const radios = ['light', 'dark'].map(value => new Element(value));
-    const tabs = ['general', 'access', 'connections', 'shutdown'].map(name => {
+    const tabs = ['general', 'storage', 'keys', 'spending', 'access', 'mcp'].map(name => {
       const el = get('settings-tab-' + name);
       el.id = 'settings-tab-' + name;
       el.setAttribute('aria-controls', 'settings-panel-' + name);
       return el;
     });
-    const requests = [], applied = [];
+    const requests = [], applied = [], replaced = [];
     const context = {
       window: {
-        pendingSettingsTab: 'connections', settingsReturnSection: 'models',
+        pendingSettingsTab: 'keys', settingsReturnSection: 'models',
+        history: {replaceState: (_state, _title, url) => replaced.push(url)},
         applyControlPilotUiSettings: value => applied.push(['ui', value]),
         applyCopilotDrawerDefaults: value => applied.push(['copilot', value]),
       },
@@ -52,9 +53,10 @@ class Element {
             ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1]))
             : tabs,
       },
-      AbortController, URL, location: { origin: 'http://localhost' },
+      AbortController, URL, location: { origin: 'http://localhost', hash: '#settings/access' },
       fetchJson: async (url, options) => {
-        if (!options?.method) return url === '/api/settings' ? {theme: 'light', comfy_access: {}} : {set: true};
+        if (!options?.method) return url === '/api/tagpilot/providers' ? {providers: [{id: 'openai', configured: true}, {id: 'gemini', configured: false}]}
+          : url === '/api/settings' ? {theme: 'light', comfy_access: {}} : {set: true};
         requests.push([url, JSON.parse(options.body)]);
         if (url === failure) throw new Error('{"detail":"Service unavailable"}');
         return JSON.parse(options.body);
@@ -64,23 +66,37 @@ class Element {
     vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/screen-lifecycle.js', 'utf8'), context);
     vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/settings.js', 'utf8'), context);
     await context.window.initSettings();
-    assert.equal(get('settings-panel-connections').hidden, false);
+    // A pending tab from another page wins over the hash, and the hash follows the tab.
+    assert.equal(get('settings-panel-keys').hidden, false);
     assert.equal(get('settings-panel-general').hidden, true);
+    assert.equal(context.window.pendingSettingsTab, null);
+    assert.equal(replaced.at(-1), '#settings/keys');
     assert.equal(get('settings-back-models').hidden, false);
     assert.equal(get('settings-hf-token').value, '');
     assert.equal(get('settings-notifications-bubble').checked, true);
     assert.equal(get('settings-copilot-bubble').checked, true);
     assert.match(get('settings-hf-status').textContent, /saved/i);
-    tabs[1].events.click();
-    assert.equal(get('settings-panel-general').hidden, true);
+    // Captioning key rows show Set / Not set from the providers endpoint.
+    assert.equal(get('settings-prov-openai-state').textContent, 'Set');
+    assert.equal(get('settings-prov-gemini-state').textContent, 'Not set');
+    assert.equal(get('settings-prov-gemini-remove').disabled, true);
+    get('settings-prov-gemini-input').value = 'fixture-key';
+    await get('settings-prov-gemini-save').events.click();
+    assert.deepEqual(requests.at(-1), ['/api/tagpilot/providers/gemini/key', {api_key: 'fixture-key'}]);
+    requests.length = 0;
+    tabs[4].events.click();
+    assert.equal(get('settings-panel-keys').hidden, true);
     assert.equal(get('settings-panel-access').hidden, false);
-    assert.equal(tabs[1].attributes['aria-selected'], 'true');
-    tabs[1].events.keydown({key: 'End', preventDefault() {}});
-    assert.equal(tabs[3].focused, true);
-    assert.equal(tabs[3].tabIndex, 0);
-    assert.equal(get('settings-panel-shutdown').hidden, false);
-    tabs[3].events.keydown({key: 'ArrowRight', preventDefault() {}});
+    assert.equal(tabs[4].attributes['aria-selected'], 'true');
+    assert.equal(replaced.at(-1), '#settings/access');
+    tabs[4].events.keydown({key: 'End', preventDefault() {}});
+    assert.equal(tabs[5].focused, true);
+    assert.equal(tabs[5].tabIndex, 0);
+    assert.equal(get('settings-panel-mcp').hidden, false);
+    assert.equal(replaced.at(-1), '#settings/mcp');
+    tabs[5].events.keydown({key: 'ArrowRight', preventDefault() {}});
     assert.equal(tabs[0].tabIndex, 0);
+    assert.equal(replaced.at(-1), '#settings/general');
     radios[0].checked = false; radios[1].checked = true;
     get('settings-sidebar-compact').checked = true;
     get('settings-copilot-allow-urls').checked = true;
@@ -106,6 +122,25 @@ class Element {
         assert.equal(status, 'Preferences saved.');
       }
     }
+  }
+  // Without a pending tab, #settings/<tab> picks the tab; an unknown tab falls back to General.
+  for (const [hash, panel] of [['#settings/access', 'access'], ['#settings/nothing', 'general']]) {
+    const nodes = new Map(), get = id => { if (!nodes.has(id)) { const el = new Element(); el.id = id; nodes.set(id, el); } return nodes.get(id); };
+    const tabs = ['general', 'storage', 'keys', 'spending', 'access', 'mcp'].map(name => {
+      const el = get('settings-tab-' + name); el.setAttribute('aria-controls', 'settings-panel-' + name); return el;
+    });
+    const context = {
+      window: {settingsReturnSection: null}, AbortController, URL, location: {origin: 'http://localhost', hash},
+      document: {getElementById: get, querySelectorAll: selector => selector.includes('settings-mcp-')
+        ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1])) : selector.includes('settings-theme') ? [] : tabs},
+      fetchJson: async () => ({comfy_access: {}}),
+    };
+    context.window.fetchJson = context.fetchJson;
+    vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/screen-lifecycle.js', 'utf8'), context);
+    vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/settings.js', 'utf8'), context);
+    await context.window.initSettings();
+    assert.equal(get('settings-panel-' + panel).hidden, false);
+    assert.equal(tabs.filter(tab => tab.attributes['aria-selected'] === 'true').length, 1);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''
