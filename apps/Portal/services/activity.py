@@ -20,7 +20,7 @@ def progress(lines):
     return None
 
 
-def create_router(training, downloads, other_training):
+def create_router(training, downloads, other_training, datasets=list):
     router = APIRouter()
 
     @router.get('/api/activity')
@@ -50,6 +50,10 @@ def create_router(training, downloads, other_training):
                     created_at=job['started_at'], progress=job['progress_pct'], section='models'))
         except Exception:
             unavailable.append('Downloads')
+        try:
+            items.extend(datasets())
+        except Exception:
+            unavailable.append('Dataset creation')
         try:
             items.extend(other_training())
         except Exception:

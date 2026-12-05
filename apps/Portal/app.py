@@ -4053,7 +4053,8 @@ _diagnostic_specs.update({
     'code-server': {'kind': 'code-server', 'workspace': str(WORKSPACE_ROOT)},
 })
 app.include_router(create_diagnostics_router(get_gpus, _diagnostic_specs, SUPERVISORCTL))
-app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity))
+app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity,
+                                          _dataset_builder.activity))
 
 
 def _storage_conflicts():

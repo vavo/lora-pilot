@@ -187,7 +187,11 @@ window.initDatasetBuilder = function (screen) {
     el('jobs').replaceChildren(new Option('Choose a job', ''));
     for (const job of jobs) el('jobs').append(new Option(`${job.spec.name} · ${job.status.replaceAll('_', ' ')}`, job.id));
     el('jobs-label').hidden = !jobs.length;
-    if (!selected && jobs.length) { render(jobs[0]); el('jobs').value = jobs[0].id; }
+    // A jobs-tray link asks for one job; otherwise show the newest.
+    const wanted = jobs.find(job => job.id === window.pendingDatasetJob);
+    window.pendingDatasetJob = null;
+    const pick = wanted || (!selected && jobs[0]);
+    if (pick) { render(pick); el('jobs').value = pick.id; }
   }
 
   el('open').onclick = () => {
@@ -268,4 +272,5 @@ window.initDatasetBuilder = function (screen) {
       if (saving && updated.status === 'saved') openTagpilotDataset(updated.dataset);
     }
   }, 3000);
+  if (window.pendingDatasetJob) el('open').click();
 };

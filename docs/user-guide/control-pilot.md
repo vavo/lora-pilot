@@ -1,6 +1,6 @@
 # ControlPilot
 
-_Last updated: 2026-11-08_
+_Last updated: 2026-12-05_
 
 ControlPilot brings the path from a folder of images to a usable LoRA into one workspace. Start with your dataset, prepare captions, choose a training profile, and bring the result into ComfyUI. Models, service controls, and detailed logs remain close when you need them.
 
@@ -12,9 +12,9 @@ The Dashboard puts four starting points ahead of the hardware details: prepare a
 
 The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens MediaPilot. Below them are Caption images, Advanced training and Storage, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
 
-A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The Light, Dark and System buttons at its right end set the theme.
+A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 
-The blue notification bell sits beside Copilot at the bottom right on every screen. Its badge counts unread notifications. New completion and failure notices appear for five seconds, then disappear; hovering or focusing a notice pauses that timeout. Click the bell to reopen recent notifications and current activity. Opening the panel marks its notifications as read. The last 20 notifications and their read state survive page reloads within the same browser tab; dismissing a preview does not erase its history.
+Select the jobs summary at the left of the status bar to open the jobs tray. **Running now** lists every running job with its progress. **Notifications** lists finished, failed and stopped jobs, and dataset jobs that are ready for your review, with the time they happened. A dot marks a new notification, and a badge on the jobs summary counts them. When a job ends, the jobs summary shows a short notice for five seconds. Closing the tray marks its notifications as read. Dismiss one notification with its close button, or all of them with **Clear all**. The last 20 notifications and their read state stay after a page reload in the same browser tab. Press Esc, select outside the tray or select the jobs summary again to close it.
 
 ![ControlPilot dashboard preview with workspace status and workflow shortcuts](../assets/images/home/dashboard.png)
 
@@ -22,9 +22,9 @@ The blue notification bell sits beside Copilot at the bottom right on every scre
 
 ## Know what is running
 
-Open the blue bell and choose **Diagnostics** to view **Build & diagnostics**. It shows the image's source commit and build date, detected GPU and memory, and locally installed service versions and states. The build number is no longer displayed above every screen. Choose **Copy diagnostics** when asking for support. The summary deliberately leaves out credentials, URLs, workspace paths, dataset names and logs, so you can explain which build you are testing without copying your environment. Older images and source checkouts without embedded metadata show **unknown**.
+Open the jobs tray and choose **Diagnostics** to view **Build & diagnostics**. It shows the image's source commit and build date, detected GPU and memory, and locally installed service versions and states. The build number is no longer displayed above every screen. Choose **Copy diagnostics** when asking for support. The summary deliberately leaves out credentials, URLs, workspace paths, dataset names and logs, so you can explain which build you are testing without copying your environment. Older images and source checkouts without embedded metadata show **unknown**.
 
-The activity control stays with you as you move between pages. Open it to inspect guided training, legacy TrainPilot, managed Diffusion Pipe runs and model downloads. A percentage appears when the job reports progress. Completion and failure notices offer **View task**, which returns to the training run or the Downloads view. The page checks every five seconds while ControlPilot is open; it does not send desktop or email notifications. Work launched independently in another tool is outside this indicator's scope.
+The jobs tray stays with you as you move between pages. It shows guided training, legacy TrainPilot, managed Diffusion Pipe runs, model downloads and dataset creation. A percentage and a bar appear when the job reports progress. Select a job or a notification to go to it: the training run, the Downloads view or the dataset job. The page checks every five seconds while ControlPilot is open; it does not send desktop or email notifications. Work launched independently in another tool is outside this indicator's scope.
 
 If a status source becomes unavailable, its last known jobs remain visible with an explicit warning. A paused training queue is identified separately from running work. Guided run history stays in the workspace, while legacy training and download activity follow their existing service lifetimes.
 

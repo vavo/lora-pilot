@@ -29,6 +29,9 @@ from .training_runs import now, write_json
 
 MAX_IMAGE = 32 * 1024 ** 2
 ACTIVE = {'preparing', 'generating_reference', 'generating', 'checking', 'pausing'}
+# Jobs-feed states: work runs, waits for the user, or is done.
+ACTIVITY_STATE = {'reference_review': 'review', 'trial_review': 'review', 'review': 'review',
+                  'paused': 'stopped', 'saved': 'succeeded', 'failed': 'failed'}
 
 
 class BuildSpec(BaseModel):
@@ -148,6 +151,34 @@ class DatasetBuilder:
                 data.pop('finish_slots', None)
                 data['message'] = 'Saving was interrupted. Review your kept images, then save them to TagPilot again.'
         return data
+
+    def recent(self, limit=100):
+        with self.lock:
+            entries = sorted(self.root.glob('*/state.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
+            jobs = []
+            for path in entries:
+                try:
+                    jobs.append(self.read(path.parent.name))
+                except (HTTPException, OSError, ValueError, KeyError):
+                    continue  # One damaged job must not hide the others.
+            return jobs
+
+    def activity(self):
+        """Jobs-feed items: names, states and progress only, never prompts or messages."""
+        items = []
+        for job in self.recent(20):
+            if job['status'] == 'reference_review' and not job['references']:
+                continue  # Nothing made yet: the user is on the page that created it.
+            state = ('stopping' if self.stop.is_set() or job.get('finish_requested') else 'running') if job['status'] in ACTIVE \
+                else ACTIVITY_STATE.get(job['status'], 'stopped')
+            # Progress counts images made in this pass; setup, references and regenerations have no count.
+            total = job['items'][:3 if job.get('trial_approved') is False else None]
+            made = sum(bool(x.get('file')) for x in total)
+            progress = (min(100, round(100 * made / len(total))) if state == 'running' and total
+                        and job['phase'] == 'variations' and not job.get('regenerate_slots') else None)
+            items.append(dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
+                              state=state, created_at=job['created_at'], progress=progress, section='datasets'))
+        return items
 
     def save(self, job):
         with self.lock:
@@ -588,9 +619,7 @@ def create_router(workspace, models, invalidate=lambda: None, *, downloads):
     @router.get('/jobs')
     def jobs():
         with builder.lock:
-            root = safe_path(builder.workspace, 'config', 'dataset-builder')
-            entries = sorted(root.glob('*/state.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:100]
-            return [builder.public(builder.read(p.parent.name)) for p in entries]
+            return [builder.public(job) for job in builder.recent()]
 
     @router.post('/jobs')
     def create(spec: str = Form(...), photo: UploadFile | None = File(None)):

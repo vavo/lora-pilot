@@ -16,9 +16,9 @@
     })();
   </script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261205a" />
-  <link rel="stylesheet" href="/css/ui.css?v=20261205a" />
-  <link rel="stylesheet" href="/css/shell.css?v=20261205b" />
-  <link rel="stylesheet" href="/css/workspace-status.css?v=20261205a" />
+  <link rel="stylesheet" href="/css/ui.css?v=20261205c" />
+  <link rel="stylesheet" href="/css/shell.css?v=20261205rf" />
+  <link rel="stylesheet" href="/css/workspace-status.css?v=20261205d" />
   <link rel="stylesheet" href="/css/journey.css?v=20261205a" />
   <link rel="stylesheet" href="/css/dataset-builder.css?v=20261108c" />
   <link rel="stylesheet" href="/css/preparation-steps.css" />
@@ -61,17 +61,30 @@
     <div class="main">
       <header class="statusbar" id="statusbar">
         <button class="burger" id="burger" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
-        <div class="statusbar-jobs" id="statusbar-jobs" role="status" aria-live="polite">
+        <button class="statusbar-jobs" id="statusbar-jobs" type="button" aria-label="Jobs and notifications" aria-expanded="false" aria-haspopup="dialog" aria-controls="jobs-tray">
           <svg class="statusbar-icon-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><svg class="statusbar-icon-busy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           <span id="statusbar-jobs-label">Checking jobs…</span>
           <span id="statusbar-jobs-bar" class="statusbar-meter" hidden><i></i></span><span id="statusbar-jobs-pct"></span>
-        </div>
+          <span id="statusbar-unread" class="statusbar-unread" aria-hidden="true" hidden></span>
+        </button>
+        <span id="statusbar-jobs-live" class="sr-only" role="status" aria-live="polite"></span>
+        <section id="jobs-tray" class="jobs-tray" role="dialog" aria-label="Jobs and notifications" hidden>
+          <p id="jobs-tray-message" class="jobs-tray-message" hidden></p>
+          <h4>Running now</h4>
+          <div id="jobs-tray-running"></div>
+          <h4>Notifications <button id="jobs-tray-clear" type="button" hidden>Clear all</button></h4>
+          <div id="jobs-tray-notes"></div>
+          <h4 id="jobs-tray-recent-title" hidden>Recent</h4>
+          <div id="jobs-tray-recent"></div>
+          <div class="jobs-tray-foot"><span>Jobs keep running on your GPU if you close this page.</span><button id="workspace-diagnostics-open" type="button">Diagnostics</button></div>
+        </section>
         <div class="statusbar-readiness" id="statusbar-readiness" role="group" aria-label="This box">
           <span id="statusbar-stale" title="Telemetry is not responding; these readings are from the last successful check" hidden>Out of date</span>
           <span id="statusbar-up" hidden>Up <b id="statusbar-up-value"></b><span id="statusbar-cost" hidden>· <b id="statusbar-cost-value"></b></span></span>
           <span id="statusbar-gpu" hidden>GPU <span class="statusbar-meter"><i></i></span><b id="statusbar-gpu-value"></b></span>
           <span id="statusbar-disk" class="statusbar-hide-narrow" title="Free space on /workspace" hidden>Disk <b id="statusbar-disk-value"></b></span>
         </div>
+        <button id="copilot-fab" class="statusbar-copilot" type="button" title="Copilot chat" aria-label="Copilot chat" aria-controls="copilot-drawer" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>Copilot</span></button>
         <div id="theme-toggle" class="theme-segments" role="group" aria-label="Color theme">
           <button type="button" data-theme-choice="light" aria-pressed="false" aria-label="Light theme" title="Light theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
           <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
@@ -88,20 +101,7 @@
     </div>
   </div>
 
-  <section id="workspace-notifications" class="workspace-notifications" aria-labelledby="workspace-notifications-title" hidden>
-    <div class="workspace-status-row"><h3 id="workspace-notifications-title">Notifications</h3><button id="workspace-notifications-close" class="btn ghost" type="button">Close</button></div>
-    <p id="workspace-activity-label" class="journey-note">Checking activity…</p>
-    <div id="workspace-activity-list" class="workspace-activity-list"></div>
-    <button id="workspace-diagnostics-open" class="journey-link" type="button">Diagnostics</button>
-  </section>
-  <div id="workspace-notice" class="workspace-notice" hidden><span id="workspace-notice-text" role="status" aria-live="polite"></span><div class="row gap-8"><button id="workspace-notice-view" type="button">View task</button><button id="workspace-notice-dismiss" class="secondary" type="button">Dismiss</button></div></div>
-  <button id="workspace-bell" class="workspace-fab" type="button" aria-label="Notifications" aria-expanded="false" aria-controls="workspace-notifications" title="Notifications" hidden>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="workspace-unread" class="workspace-unread" aria-hidden="true" hidden></span>
-  </button>
   <!-- Global Copilot drawer (persists across subpages) -->
-  <button id="copilot-fab" class="btn primary fab-btn" title="Copilot chat">
-    🤖
-  </button>
   <div id="copilot-drawer" class="drawer-wrap">
     <div class="card drawer-card">
       <div class="drawer-header">
@@ -174,8 +174,8 @@
     <textarea id="diagnostics-summary" readonly aria-label="Sanitized support summary"></textarea>
     <p id="diagnostics-status" role="status"></p><div class="row gap-12"><button id="diagnostics-copy" type="button" disabled>Copy diagnostics</button><button id="diagnostics-close" class="secondary" type="button">Close</button></div>
   </dialog>
-  <script src="/js/workspace-status.js?v=20261205a"></script>
-  <script src="/js/status-bar.js?v=20261205b"></script>
+  <script src="/js/workspace-status.js?v=20261205d"></script>
+  <script src="/js/status-bar.js?v=20261205rf"></script>
   <script src="/js/utils.js?v=20261003-services"></script>
   <script src="/js/screen-lifecycle.js?v=20260921c"></script>
   <script src="/js/dashboard.js?v=20260925b"></script>
@@ -184,7 +184,7 @@
   <script src="/js/models.js?v=20261123a"></script>
   <script src="/js/dataset-quality.js?v=20261003a"></script>
   <script src="/js/first-lora.js?v=20261106a"></script>
-  <script src="/js/dataset-builder.js?v=20261108a"></script>
+  <script src="/js/dataset-builder.js?v=20261205c"></script>
   <script src="/js/datasets.js?v=20261029a"></script>
   <script src="/js/comfyui.js?v=20261003-services"></script>
   <script src="/js/storage.js?v=20260925b"></script>
@@ -194,13 +194,13 @@
   <script src="/js/training-draft.js?v=20261009b"></script>
   <script src="/js/training-workspace.js?v=20261009b"></script>
   <script src="/js/dpipe.js?v=20261001a"></script>
-  <script src="/js/copilot-global.js?v=20260905a"></script>
+  <script src="/js/copilot-global.js?v=20261205c"></script>
   <script src="/js/settings.js?v=20261204a"></script>
   <script src="/vendor/marked.min.js?v=20260211a"></script>
   <script src="/js/docs.js?v=20260921c"></script>
   <script src="/js/support.js?v=20260204d"></script>
   <script src="/js/tagpilot.js?v=20261030a"></script>
   <script src="/js/mediapilot.js?v=20260921c"></script>
-  <script src="/js/main.js?v=20261205a"></script>
+  <script src="/js/main.js?v=20261205rf"></script>
 </body>
 </html>

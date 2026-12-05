@@ -57,6 +57,7 @@
 
   function setDrawerOpen(open) {
     drawer.classList.toggle("open", open);
+    fab.setAttribute("aria-expanded", String(open));
     if (open) refreshStatus(true);
   }
 
