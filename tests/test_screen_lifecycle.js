@@ -77,7 +77,7 @@ function nodes() {
   const all=new Map();
   const get=id=>{
     if(!all.has(id))all.set(id,{id,textContent:'',innerHTML:'',value:'',dataset:{},hidden:false,
-      classList:{add(){},remove(){},toggle(){}},addEventListener(){},setAttribute(){},querySelectorAll:()=>[]});
+      classList:{add(){},remove(){},toggle(){}},addEventListener(){},setAttribute(){},append(){},replaceChildren(){},querySelector:()=>({style:{},textContent:'',classList:{toggle(){}}}),querySelectorAll:()=>[]});
     return all.get(id);
   };
   return {get,document:{getElementById:get,querySelectorAll:()=>[]}};
@@ -114,6 +114,7 @@ test('leaving Dashboard during its initial refresh cannot resurrect a polling lo
   const {context,timers}=page({document:dom.document,fetchJson:()=>{const pending=deferred();requests.push(pending);return pending.promise;}});
   vm.runInContext(read('dashboard'),context);context.bindShutdownInputs=()=>{};
   const screen=context.createScreenLifecycle();await context.initDashboard(screen);
-  assert.equal(requests.length,4);screen.dispose();requests.forEach(request=>request.resolve({}));await flush();
-  assert.equal(timers.size,0);assert.equal(requests.length,4);
+  // telemetry + history, RunPod, models + training runs + gallery status
+  assert.equal(requests.length,6);screen.dispose();requests.forEach(request=>request.resolve({}));await flush();
+  assert.equal(timers.size,0);assert.equal(requests.length,6);
 });
