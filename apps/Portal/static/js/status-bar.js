@@ -1,0 +1,90 @@
+/* The 44 px status bar: jobs summary, uptime with spend, GPU use and free disk. */
+function formatBarUptime(seconds) {
+  const minutes = Math.max(0, Math.floor((Number(seconds) || 0) / 60));
+  const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60), rest = minutes % 60;
+  if (days) return `${days} d ${hours} h`;
+  return hours ? `${hours} h ${rest} min` : `${rest} min`;
+}
+
+function formatBarGB(bytes) {
+  const gb = (Number(bytes) || 0) / 1024 ** 3;
+  return gb >= 100 ? String(Math.round(gb)) : gb.toFixed(1);
+}
+
+window.statusBar = (() => {
+  const $ = id => document.getElementById(id);
+  let timer = null, epoch = 0, lastRunpod = 0, runpod = null;
+
+  function setJobs(active, message = '') {
+    const label = $('statusbar-jobs-label'), bar = $('statusbar-jobs-bar');
+    if (!label || !bar) return;
+    const running = active.filter(item => item.state !== 'queued');
+    const lead = running[0] || active[0];
+    const progress = active.length === 1 && Number.isFinite(lead?.progress) ? lead.progress : null;
+    label.textContent = message || (!active.length ? 'No jobs running'
+      : active.length === 1 ? lead.label : `${active.length} jobs · ${lead.label}`);
+    $('statusbar-jobs').classList.toggle('is-busy', !!active.length);
+    bar.hidden = progress === null;
+    if (progress !== null) bar.querySelector('i').style.width = `${Math.min(100, Math.max(0, progress))}%`;
+    $('statusbar-jobs-pct').textContent = progress === null ? '' : `${Math.round(progress)}%`;
+  }
+
+  function render(telemetry) {
+    const up = $('statusbar-up'), gpu = $('statusbar-gpu'), disk = $('statusbar-disk');
+    if (!up || !gpu || !disk) return;
+    const spent = Number.isFinite(runpod?.session_estimate_usd) ? runpod.session_estimate_usd : null;
+    $('statusbar-up-value').textContent = formatBarUptime(telemetry.uptime_seconds);
+    $('statusbar-cost').hidden = spent === null;
+    if (spent !== null) $('statusbar-cost-value').textContent = `$${spent.toFixed(2)}`;
+    up.hidden = false;
+    up.title = spent === null ? 'Time since the box started' : 'Time since the pod started, and what it cost so far';
+
+    const card = telemetry.gpus?.[0];
+    gpu.hidden = !card;
+    if (card) {
+      const use = Math.min(100, Math.max(0, Math.round(Number(card.util) || 0)));
+      $('statusbar-gpu-value').textContent = `${use}%`;
+      gpu.querySelector('.statusbar-meter i').style.width = `${use}%`;
+      gpu.title = `GPU use · ${card.name || 'GPU'}`;
+    }
+
+    const volume = telemetry.disks?.at(-1);
+    const known = Number(volume?.total) > 0 && Number.isFinite(Number(volume?.free));
+    disk.hidden = !known;
+    if (known) {
+      $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
+      disk.classList.toggle('is-low', volume.free / volume.total < 0.1);
+    }
+  }
+
+  async function poll(generation) {
+    try {
+      if (!document.hidden) {
+        if (Date.now() - lastRunpod > 60000) {
+          lastRunpod = Date.now();
+          runpod = await fetchJson('/api/runpod/status').catch(() => null);
+          if (generation !== epoch) return;
+        }
+        const telemetry = await fetchJson('/api/telemetry');
+        if (generation === epoch) render(telemetry);
+      }
+    } catch {
+      // Keep the last values; the next poll retries.
+    } finally {
+      if (generation === epoch) timer = setTimeout(() => poll(generation), 15000);
+    }
+  }
+
+  function start() {
+    stop();
+    lastRunpod = 0;
+    poll(epoch);
+  }
+
+  function stop() {
+    epoch++;
+    clearTimeout(timer);
+  }
+
+  return {start, stop, setJobs};
+})();

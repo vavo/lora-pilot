@@ -1,4 +1,4 @@
-const sections = ["dashboard", "services", "storage", "models", "datasets", "mediapilot", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
+const sections = ["dashboard", "generate", "services", "storage", "models", "datasets", "mediapilot", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
 const viewCache = {};
 let currentSection = null;
 let activeScreen = null;
@@ -8,6 +8,7 @@ window.controlPilotSettings = window.controlPilotSettings || null;
 const viewMap = {
   dashboard: { view: "/views/dashboard.html", init: screen => window.initDashboard && window.initDashboard(screen), stop: () => window.stopDashboard?.() },
   storage: { view: "/views/storage.html", init: screen => window.storagePage.init(screen), stop: () => window.storagePage.stop() },
+  generate: { view: "/views/generate.html", init: () => {} },
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261123a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
   datasets: { view: "/views/datasets.html", init: screen => window.initDatasets && window.initDatasets(screen) },
@@ -28,8 +29,6 @@ const overlay = document.getElementById("overlay");
 const burger = document.getElementById("burger");
 const nav = document.getElementById("nav");
 const themeToggle = document.getElementById("theme-toggle");
-const logoImg = document.getElementById("logo-img");
-const topLogo = document.getElementById("top-logo");
 const sidebarCompactToggle = document.getElementById("sidebar-compact-toggle");
 const authGate = document.getElementById("auth-gate");
 const authPassword = document.getElementById("auth-password");
@@ -63,11 +62,9 @@ function setTheme(preference) {
   document.querySelectorAll('input[name="settings-theme"]').forEach(input => {
     input.checked = input.value === themePreference;
   });
-  if (logoImg) logoImg.src = "/logo.svg";
-  if (topLogo) topLogo.src = "/logo.svg";
   if (themeToggle) {
     themeToggle.querySelectorAll("[data-theme-choice]").forEach(button => {
-      button.setAttribute("aria-pressed", String(button.dataset.themeChoice === mode));
+      button.setAttribute("aria-pressed", String(button.dataset.themeChoice === themePreference));
     });
   }
 }
@@ -102,8 +99,6 @@ function setSidebarCompact(compact) {
   sidebar.classList.toggle("compact", compact);
   const compactSetting = document.getElementById("settings-sidebar-compact");
   if (compactSetting) compactSetting.checked = compact;
-  // Refresh theme toggle label text for compact vs full.
-  setTheme(themePreference);
   updateSidebarNavTooltips();
   if (sidebarCompactToggle) {
     sidebarCompactToggle.title = compact ? "Expand sidebar" : "Collapse sidebar";
@@ -251,6 +246,7 @@ window.showControlPilotLogin = function (message = "ControlPilot password requir
   controlPilotUnlocked = false;
   activeScreen?.dispose();
   window.workspaceStatus.stop();
+  window.statusBar.stop();
   setAuthGateVisible(true, message);
 };
 
@@ -385,8 +381,8 @@ if (burger) {
   });
 }
 if (overlay) overlay.addEventListener("click", closeSidebar);
-if (nav) {
-  nav.querySelectorAll("a").forEach(a => {
+if (sidebar) {
+  sidebar.querySelectorAll("a[data-section]").forEach(a => {
     a.addEventListener("click", (e) => {
       e.preventDefault();
       const target = a.dataset.section;
@@ -430,6 +426,7 @@ if (authLoginBtn && !authLoginBtn.dataset.bound) {
       controlPilotUnlocked = true;
       setAuthGateVisible(false);
       window.workspaceStatus.start();
+      window.statusBar.start();
       initShutdownNotice();
       loadSection(currentSection || initialSection);
     } catch (e) {
@@ -463,6 +460,7 @@ systemDark?.addEventListener?.("change", () => {
   if (!unlocked) return;
   await window.refreshControlPilotSettings();
   window.workspaceStatus.start();
+  window.statusBar.start();
   initShutdownNotice();
   loadSection(initialSection);
 })();

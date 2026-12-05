@@ -241,3 +241,57 @@ test('base model choices survive drafts without accepting paths or unrelated fie
   draft.save(spec);
   assert.equal(draft.read().base_model, '');
 });
+
+function statusBarPage(responses) {
+  const nodes=new Map(), timers=[];
+  const get=id=>{
+    if(!nodes.has(id)){const meter={style:{}};nodes.set(id,{hidden:false,textContent:'',title:'',style:{},classes:new Set(),
+      classList:{toggle(name,on){on?this.owner.classes.add(name):this.owner.classes.delete(name);}},querySelector:()=>meter,meter});
+      nodes.get(id).classList.owner=nodes.get(id);}
+    return nodes.get(id);
+  };
+  const page=vm.createContext({window:{},document:{getElementById:get,hidden:false},Date,Math,Number,
+    setTimeout:fn=>timers.push(fn),clearTimeout(){},fetchJson:async path=>{if(responses[path] instanceof Error)throw responses[path];return responses[path];}});
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/status-bar.js','utf8'),page);
+  return {bar:page.window.statusBar,get,timers,page};
+}
+
+test('status bar shows uptime with spend, GPU use and free disk from existing APIs', async()=>{
+  const gb=1024**3, ui=statusBarPage({
+    '/api/runpod/status':{enabled:true,available:true,session_estimate_usd:1.184},
+    '/api/telemetry':{uptime_seconds:9240,gpus:[{name:'RTX 3090',util:96.4}],disks:[{total:500*gb,free:198*gb},{total:400*gb,free:20*gb}]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-up-value').textContent,'2 h 34 min');
+  assert.equal(ui.get('statusbar-cost').hidden,false);
+  assert.equal(ui.get('statusbar-cost-value').textContent,'$1.18');
+  assert.equal(ui.get('statusbar-gpu-value').textContent,'96%');
+  assert.equal(ui.get('statusbar-gpu').meter.style.width,'96%');
+  assert.equal(ui.get('statusbar-disk-value').textContent,'20.0 / 400 GB');
+  assert.ok(ui.get('statusbar-disk').classes.has('is-low'));
+  assert.equal(ui.timers.length,1);
+});
+
+test('status bar hides spend outside RunPod and the GPU without one', async()=>{
+  const ui=statusBarPage({'/api/runpod/status':{enabled:false},'/api/telemetry':{uptime_seconds:59,gpus:[],disks:[]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-up-value').textContent,'0 min');
+  assert.equal(ui.get('statusbar-cost').hidden,true);
+  assert.equal(ui.get('statusbar-gpu').hidden,true);
+  assert.equal(ui.get('statusbar-disk').hidden,true);
+});
+
+test('status bar summarises active jobs from the activity feed', ()=>{
+  const ui=statusBarPage({});
+  ui.bar.setJobs([]);
+  assert.equal(ui.get('statusbar-jobs-label').textContent,'No jobs running');
+  assert.equal(ui.get('statusbar-jobs-bar').hidden,true);
+  ui.bar.setJobs([{label:'Maya portrait',state:'running',progress:68}]);
+  assert.equal(ui.get('statusbar-jobs-label').textContent,'Maya portrait');
+  assert.equal(ui.get('statusbar-jobs-pct').textContent,'68%');
+  assert.ok(ui.get('statusbar-jobs').classes.has('is-busy'));
+  ui.bar.setJobs([{label:'Queued run',state:'queued'},{label:'Model download',state:'running',progress:10}]);
+  assert.equal(ui.get('statusbar-jobs-label').textContent,'2 jobs · Model download');
+  assert.equal(ui.get('statusbar-jobs-bar').hidden,true);
+  ui.bar.setJobs([],'Activity unavailable · retrying');
+  assert.equal(ui.get('statusbar-jobs-label').textContent,'Activity unavailable · retrying');
+});

@@ -41,7 +41,7 @@ test('the latest navigation wins even when older fetches finish later',async()=>
 test('login loads saved settings before unlocking and opening a screen',async()=>{
   const calls=[];const page=vm.createContext({authPassword:{value:'fixture'},authLoginBtn:{},authStatus:{},currentSection:null,initialSection:'dashboard',controlPilotUnlocked:false,
     fetchJson:async()=>{calls.push('login');return{};},setAuthGateVisible:()=>calls.push('unlock'),initShutdownNotice(){},loadSection:()=>calls.push('screen'),
-    window:{workspaceStatus:{start(){}},refreshControlPilotSettings:async()=>calls.push('settings')}});
+    window:{workspaceStatus:{start(){}},statusBar:{start(){}},refreshControlPilotSettings:async()=>calls.push('settings')}});
   const body=extract('main','  authLoginBtn.addEventListener("click", async () => {','\n  });').replace('  authLoginBtn.addEventListener("click", async () => {','async function loginProbe(){')+'\n}';
   vm.runInContext(body,page);await page.loginProbe();assert.deepEqual(calls,['login','settings','unlock','screen']);
   page.window.refreshControlPilotSettings=async()=>{throw Error('Settings unavailable');};calls.length=0;

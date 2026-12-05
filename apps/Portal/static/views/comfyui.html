@@ -8,7 +8,7 @@
     grid-template-columns: minmax(0, 1fr) 320px;
     gap: 16px;
     align-items: stretch;
-    min-height: calc(100vh - 48px);
+    min-height: calc(100vh - var(--bar-h) - 48px);
   }
 
   .comfy-shell.panel-collapsed .comfy-container {
@@ -17,13 +17,13 @@
 
   .comfy-main {
     min-width: 0;
-    min-height: calc(100vh - 48px);
+    min-height: calc(100vh - var(--bar-h) - 48px);
   }
 
   .comfy-iframe {
     display: block;
     width: 100%;
-    height: calc(100vh - 48px);
+    height: calc(100vh - var(--bar-h) - 48px);
     border: none;
     border-radius: 0;
     background: transparent;
@@ -83,7 +83,7 @@
   .preview-panel-rail {
     display: none;
     height: 100%;
-    min-height: calc(100vh - 48px);
+    min-height: calc(100vh - var(--bar-h) - 48px);
     border: 1px solid var(--border);
     border-radius: 14px;
     background: var(--card);
