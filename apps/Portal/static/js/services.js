@@ -107,6 +107,7 @@ function updateServiceCount() {
 function renderServices() {
   const root = document.getElementById("svc-groups");
   if (!root) return;
+  // Only another training process blocks a guided run; a running ComfyUI shares the GPU (gpu_guard warnings).
   const comfyRunning = servicesData.some(svc => svc.name === "comfy" && stateBadge(svc).raw === "RUNNING");
   const panel = servicesData.find(svc => !svc.definition?.category);
   const sections = SERVICE_GROUPS.map(group => {
@@ -114,7 +115,7 @@ function renderServices() {
     if (!rows.length) return "";
     return `<div class="svc-sec ${group.cls}"><h2><span class="cico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg></span>${group.title}</h2><p>${group.text}</p></div><div class="svc-card">${rows.map(svc => serviceRowHTML(svc, group)).join("")}</div>`;
   }).join("");
-  root.innerHTML = `${comfyRunning ? '<div class="svc-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg><div><b>ComfyUI is running and holds part of the GPU.</b> A training run can\'t start until it\'s stopped.</div></div>' : ""}${panel ? `<div class="svc-card">${serviceRowHTML(panel, null)}</div>` : ""}${sections}`;
+  root.innerHTML = `${comfyRunning ? '<div class="svc-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg><div><b>ComfyUI is running and holds part of the GPU.</b> Training still starts and shares the GPU with it. If a run stops for lack of GPU memory, stop ComfyUI and repeat the run.</div></div>' : ""}${panel ? `<div class="svc-card">${serviceRowHTML(panel, null)}</div>` : ""}${sections}`;
   root.querySelectorAll("[data-service]").forEach(row => {
     const name = row.dataset.service;
     row.querySelectorAll("[data-action]").forEach(button => button.onclick = () => serviceAction(name, button.dataset.action));

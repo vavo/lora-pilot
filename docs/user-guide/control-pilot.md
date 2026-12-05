@@ -52,7 +52,7 @@ The Models catalog's **Access settings** action opens Settings directly on **Con
 
 Open **Services** to see the tools in three groups: Training (Kohya, AI Toolkit, Diffusion Pipe), Inference (ComfyUI, InvokeAI) and Tools (JupyterLab, code-server, Copilot). Each group has its own colour and icon. ControlPilot, this panel, sits alone on top. Each row shows the state, the installed version, a **Start after reboot** switch, and Start, Stop and Restart buttons. A small (i) button next to a name explains the tool. Open **Log** on a row to read its last lines, or choose **Open the full log**. A failed tool opens its log by itself.
 
-When a newer version exists and the tool can update, the row shows **Update available** and an **Update to** button. Today only InvokeAI can update. The other tools say "Comes with the image". If ComfyUI is running, a note tells you that it holds part of the GPU, so a training run waits until you stop it.
+When a newer version exists and the tool can update, the row shows **Update available** and an **Update to** button. Today only InvokeAI can update. The other tools say "Comes with the image". If ComfyUI is running, a note tells you that it holds part of the GPU. Training still starts and shares the GPU with it. Stop ComfyUI only if a run stops for lack of GPU memory.
 
 For a running tool with a browser interface, choose **Open full tool** on its row. The link uses the configured service port, including RunPod proxy addresses. Protected ComfyUI opens through the ControlPilot gateway. Copilot Sidecar runs behind ControlPilot and has no direct application link.
 

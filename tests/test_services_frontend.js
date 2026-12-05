@@ -143,6 +143,18 @@ test('groups render with category colours, a tip and an autostart switch per row
   assert.match(html, /Stopped with an error/);
 });
 
+test('a running ComfyUI is a GPU-sharing note, never a block on training', () => {
+  const { context, root, run } = rendered();
+  context.renderServices();
+  assert.doesNotMatch(root.innerHTML, /svc-note/, 'no note while ComfyUI is stopped');
+  // Running but idle: training must not wait for the user to stop it.
+  run('servicesData = ' + JSON.stringify([...sample, { name: 'comfy', state_raw: 'RUNNING', autostart: true,
+    definition: { label: 'ComfyUI', category: 'inference', description: 'Graphs', capabilities: { open: true } } }]));
+  context.renderServices();
+  assert.match(root.innerHTML, /<b>ComfyUI is running and holds part of the GPU\.<\/b> Training still starts and shares the GPU/);
+  assert.doesNotMatch(root.innerHTML, /can\\?'t start|until it\\?'s stopped/);
+});
+
 test('optional editor shows missing state and install progress, failure and retry', () => {
   const { context, nodes, run } = page(async () => ({}));
   const install = element(), status = element();
