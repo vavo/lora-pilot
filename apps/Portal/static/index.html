@@ -17,7 +17,7 @@
   </script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261205a" />
   <link rel="stylesheet" href="/css/ui.css?v=20261205c" />
-  <link rel="stylesheet" href="/css/shell.css?v=20261205d" />
+  <link rel="stylesheet" href="/css/shell.css?v=20261205rf" />
   <link rel="stylesheet" href="/css/workspace-status.css?v=20261205d" />
   <link rel="stylesheet" href="/css/journey.css?v=20261205a" />
   <link rel="stylesheet" href="/css/dataset-builder.css?v=20261108c" />
@@ -78,7 +78,8 @@
           <div id="jobs-tray-recent"></div>
           <div class="jobs-tray-foot"><span>Jobs keep running on your GPU if you close this page.</span><button id="workspace-diagnostics-open" type="button">Diagnostics</button></div>
         </section>
-        <div class="statusbar-readiness" role="group" aria-label="This box">
+        <div class="statusbar-readiness" id="statusbar-readiness" role="group" aria-label="This box">
+          <span id="statusbar-stale" title="Telemetry is not responding; these readings are from the last successful check" hidden>Out of date</span>
           <span id="statusbar-up" hidden>Up <b id="statusbar-up-value"></b><span id="statusbar-cost" hidden>· <b id="statusbar-cost-value"></b></span></span>
           <span id="statusbar-gpu" hidden>GPU <span class="statusbar-meter"><i></i></span><b id="statusbar-gpu-value"></b></span>
           <span id="statusbar-disk" class="statusbar-hide-narrow" title="Free space on /workspace" hidden>Disk <b id="statusbar-disk-value"></b></span>
@@ -174,7 +175,7 @@
     <p id="diagnostics-status" role="status"></p><div class="row gap-12"><button id="diagnostics-copy" type="button" disabled>Copy diagnostics</button><button id="diagnostics-close" class="secondary" type="button">Close</button></div>
   </dialog>
   <script src="/js/workspace-status.js?v=20261205d"></script>
-  <script src="/js/status-bar.js?v=20261205a"></script>
+  <script src="/js/status-bar.js?v=20261205rf"></script>
   <script src="/js/utils.js?v=20261003-services"></script>
   <script src="/js/screen-lifecycle.js?v=20260921c"></script>
   <script src="/js/dashboard.js?v=20260925b"></script>
@@ -200,6 +201,6 @@
   <script src="/js/support.js?v=20260204d"></script>
   <script src="/js/tagpilot.js?v=20261030a"></script>
   <script src="/js/mediapilot.js?v=20260921c"></script>
-  <script src="/js/main.js?v=20261205c"></script>
+  <script src="/js/main.js?v=20261205rf"></script>
 </body>
 </html>
