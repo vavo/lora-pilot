@@ -343,23 +343,13 @@
   text-decoration: underline;
 }
 
-.fab-btn {
-  position: fixed;
-  right: 18px;
-  bottom: 18px;
-  z-index: 60;
-  border-radius: 999px;
-  padding: 12px 14px;
-  box-shadow: 0 10px 25px rgba(0,0,0,0.18);
-}
-
 .drawer-wrap {
   display: none;
   position: fixed;
-  right: 18px;
-  bottom: 74px;
-  width: min(520px, calc(100vw - 36px));
-  height: min(72vh, 760px);
+  right: 12px;
+  top: calc(var(--bar-h) + 6px);
+  width: min(520px, calc(100vw - 24px));
+  height: min(72vh, 760px, calc(100dvh - var(--bar-h) - 18px));
   z-index: 60;
 }
 .drawer-wrap.open { display: block; }

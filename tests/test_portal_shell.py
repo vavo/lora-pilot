@@ -27,7 +27,7 @@ class PortalShellTests(unittest.TestCase):
 
     def test_status_bar_and_theme_choices(self):
         index = (STATIC / "index.html").read_text(encoding="utf-8")
-        for element in ("statusbar-jobs", "statusbar-up", "statusbar-gpu", "statusbar-disk", "workspace-bell"):
+        for element in ("statusbar-jobs", "statusbar-up", "statusbar-gpu", "statusbar-disk", "jobs-tray", "copilot-fab"):
             self.assertIn(f'id="{element}"', index)
         self.assertEqual(re.findall(r'data-theme-choice="([a-z]+)"', index), ["light", "dark", "system"])
         self.assertIn("--bar-h:44px", (STATIC / "css" / "shell.css").read_text(encoding="utf-8"))

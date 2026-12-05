@@ -1,16 +1,36 @@
-.workspace-notifications, .workspace-notice { position:fixed; right:18px; bottom:80px; z-index:65; width:min(400px, calc(100vw - 36px)); box-sizing:border-box; padding:18px; background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:14px; box-shadow:0 12px 32px #0003; font-size:14px; }
-.workspace-notifications { max-height:calc(100dvh - 110px); overflow:auto; }
-.workspace-notifications[hidden], .workspace-notice[hidden], .workspace-fab[hidden], .workspace-unread[hidden] { display:none; }
-.workspace-status-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-.workspace-status-row h3 { margin:0; }
-#workspace-activity-label { overflow-wrap:anywhere; }
-.workspace-activity-list { margin-bottom:16px; }
-.workspace-job { display:flex; justify-content:space-between; gap:16px; border-bottom:1px solid var(--border); padding:12px 0; }
-.workspace-job button { text-align:left; overflow-wrap:anywhere; min-width:0; }
-.workspace-job span { flex-shrink:0; color:var(--muted); }
-.workspace-notice { display:grid; gap:12px; border-left:4px solid var(--primary); }
-.workspace-notice span { overflow-wrap:anywhere; }
-.workspace-notice button { font-size:13px; }
+/* Jobs tray: opens from the status bar's jobs summary, under the bar. */
+.jobs-tray { position:absolute; top:calc(100% + 2px); left:20px; width:440px; max-width:calc(100vw - 16px); max-height:calc(100dvh - var(--bar-h) - 72px); overflow:auto; box-sizing:border-box; padding:6px; background:var(--card); color:var(--text); border:1px solid var(--line2); border-radius:var(--rc); box-shadow:var(--shadow); z-index:40; font-size:13px; }
+.jobs-tray[hidden], .statusbar-unread[hidden], .job-bar[hidden] { display:none; }
+.jobs-tray h4 { display:flex; align-items:center; margin:0; padding:8px 10px 4px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); font-weight:600; }
+.jobs-tray h4 button, .jobs-tray-foot button { margin-left:auto; padding:0 2px; border:0; background:none; color:var(--muted); font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; cursor:pointer; }
+.jobs-tray h4 button:hover, .jobs-tray-foot button:hover { color:var(--text); }
+.jobs-tray-message { margin:4px 6px; padding:8px 10px; border-radius:var(--r); background:var(--warn-bg); color:var(--warn-ink); font-size:12px; }
+.jobs-tray-empty { margin:0; padding:14px 10px; color:var(--muted); text-align:center; }
+.job { position:relative; border-radius:var(--r); }
+.job:hover { background:var(--hover); }
+.job-open { display:grid; grid-template-columns:28px 1fr auto; gap:2px 10px; align-items:center; width:100%; padding:8px 10px; border:0; border-radius:var(--r); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.job:has(.job-dismiss) .job-open { padding-right:38px; }
+.job-ico { grid-row:span 3; display:grid; place-items:center; width:28px; height:28px; border-radius:8px; background:var(--tint); color:var(--accent); }
+.job-ico svg { width:15px; height:15px; }
+.job-ico.ok { background:var(--ok-bg); color:var(--ok); }
+.job-ico.bad { background:var(--bad-bg); color:var(--bad); }
+.job-ico.warn { background:var(--warn-bg); color:var(--warn); }
+.job-name { display:flex; align-items:center; min-width:0; overflow:hidden; font-weight:600; white-space:nowrap; text-overflow:ellipsis; }
+.job-unread { flex:none; width:7px; height:7px; margin-left:6px; border-radius:50%; background:var(--coral); }
+.job-side { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.job-meta { grid-column:2 / 4; color:var(--muted); font-size:12px; }
+.job-bar { grid-column:2 / 4; height:4px; margin-top:4px; border-radius:99px; background:var(--pill); overflow:hidden; }
+.job-bar i { display:block; height:100%; border-radius:99px; background:var(--coral); transition:width .3s; }
+.job-dismiss { position:absolute; top:8px; right:6px; display:grid; place-items:center; width:26px; height:26px; padding:0; border:0; border-radius:6px; background:none; color:var(--faint); cursor:pointer; opacity:0; }
+.job:hover .job-dismiss, .job-dismiss:focus-visible { opacity:1; }
+.job-dismiss:hover { background:var(--pill); color:var(--text); }
+.job-dismiss svg { width:14px; height:14px; }
+.jobs-tray-foot { display:flex; align-items:center; gap:8px; margin-top:4px; padding:8px 10px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+.jobs-tray :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (hover:none) { .job-dismiss { opacity:1; } }
+@media (max-width:768px) {
+  .jobs-tray { left:8px; right:8px; width:auto; }
+}
 .workspace-diagnostics { width:650px; max-width:calc(100vw - 40px); max-height:85vh; overflow:auto; box-sizing:border-box; padding:24px; border:1px solid var(--border); border-radius:14px; background:var(--card); color:var(--text); }
 .workspace-diagnostics::backdrop { background:#0007; }
 .workspace-diagnostics textarea { width:100%; min-height:300px; box-sizing:border-box; color:var(--text); background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; font:13px/1.6 monospace; resize:vertical; }
@@ -31,12 +51,3 @@
 .task-error p { margin:8px 0; }
 .task-error details { margin-top:10px; }
 #storage-page .input, #storage-page .select, #tp-history-search { max-width:100%; box-sizing:border-box; }
-
-.workspace-fab { position:fixed; right:78px; bottom:18px; z-index:60; display:flex; align-items:center; justify-content:center; width:46px; height:46px; padding:0; border:0; border-radius:50%; background:var(--primary); color:#fff; box-shadow:0 10px 25px #0003; }
-.workspace-fab svg { width:22px; height:22px; }
-.workspace-fab:hover { background:var(--primary-h); }
-.workspace-unread { position:absolute; top:-5px; right:-5px; min-width:20px; height:20px; padding:0 4px; box-sizing:border-box; border:2px solid var(--card); border-radius:12px; background:var(--bad); color:#fff; font:700 11px/16px system-ui,sans-serif; }
-.workspace-fab:focus-visible { outline:2px solid var(--journey-accent); outline-offset:3px; }
-@media(max-width:768px) {
-  .navigation-open :is(.workspace-fab, .workspace-notifications, .workspace-notice, #copilot-fab, .drawer-wrap) { visibility:hidden; }
-}
