@@ -2506,7 +2506,7 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
                 display=display,
                 source="git",
                 update_supported=False,
-                detail=f"Repo not found: {repo_dir}",
+                detail="Comes with the image",
             )
         branch = _git_current_branch(repo_dir) or "main"
         local_sha = _git_local_sha(repo_dir)
