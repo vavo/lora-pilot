@@ -124,7 +124,7 @@ function trayPage(session=storage()) {
   const make=(tag='')=>{
     const el={tag,hidden:false,children:[],dataset:{},style:{},textContent:'',className:'',innerHTML:'',attributes:{},classes:new Set(),
       replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},
-      get firstChild(){return this.children[0];},focus(){this.focused=true;},
+      get firstChild(){return this.children[0];},focus(){this.focused=true;doc.activeElement=this;},
       querySelector(tag){const find=el=>el.children?.find(child=>child.tag===tag)||el.children?.map(find).find(Boolean);return find(this);},
       contains(target){return this===target||this.children.some(child=>child.contains?.(target));},
       setAttribute(key,value){this.attributes[key]=value;}};
@@ -134,15 +134,16 @@ function trayPage(session=storage()) {
   const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
   get('jobs-tray').hidden=true;
   get('jobs-tray').children=['jobs-tray-running','jobs-tray-notes','jobs-tray-recent'].map(get);
+  const doc={activeElement:null,getElementById:get,createElement:make,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
   const page=vm.createContext({window:{sessionStorage:session,loadSection:section=>opened.push(section)},Date,Math,Number,JSON,
-    document:{getElementById:get,createElement:make,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
+    document:doc,
     setTimeout:(callback,delay)=>{timers.set(++timerId,{callback,delay});return timerId;},clearTimeout:id=>timers.delete(id),
     fetchJson:async path=>{paths.push(path);return {items:activity};},
   });
   vm.runInContext(fs.readFileSync('apps/Portal/static/js/workspace-status.js','utf8'),page);
   const flat=el=>[el,...el.children.flatMap(child=>child.children?flat(child):[])];
   const rows=id=>get(id).children.filter(child=>child.className==='job');
-  return {page,get,timers,listeners,paths,opened,rows,setItems:items=>activity=items,
+  return {page,get,timers,listeners,paths,opened,rows,doc,setItems:items=>activity=items,
     texts:id=>flat(get(id)).map(el=>el.textContent).filter(Boolean),
     button:(row,cls)=>flat(row).find(el=>el.className===cls),
     transition:state=>{activity=[{...activity[0],state}];},
@@ -237,6 +238,33 @@ test('open tray takes new notices without a flash; stop hides the tray and clear
   ui.page.window.workspaceStatus.stop();
   assert.equal(ui.get('jobs-tray').hidden,true);
   assert.equal(ui.timers.size,0);assert.equal(ui.listeners.size,0);
+});
+
+test('a tray refresh keeps keyboard focus on the same job and action, with a fallback when the row goes', async()=>{
+  const ui=trayPage();await ui.start();
+  const job=(id,state,progress)=>({id,kind:'download',state,section:'models',label:'Model '+id,created_at:1,progress});
+  ui.setItems([job('a','running',10),job('b','running',20),job('c','running',30)]);await ui.poll();
+  ui.setItems([job('a','running',10),job('b','succeeded'),job('c','failed')]);await ui.poll();
+  ui.get('statusbar-jobs').onclick();
+  const running=ui.button(ui.rows('jobs-tray-running')[0],'job-open');running.focus();
+  ui.setItems([job('a','running',55),job('b','succeeded'),job('c','failed')]);await ui.poll();
+  const [refreshed]=ui.rows('jobs-tray-running');
+  assert.notEqual(ui.button(refreshed,'job-open'),running,'the progress change rebuilt the row');
+  assert.ok(ui.texts('jobs-tray-running').includes('55%'));
+  assert.equal(ui.doc.activeElement,ui.button(refreshed,'job-open'),'focus stays on the running job');
+  const [,second]=ui.rows('jobs-tray-notes');
+  assert.match(ui.button(second,'job-dismiss').attributes['aria-label'],/Model b/);
+  ui.button(second,'job-dismiss').focus();
+  const realNow=Date.now;ui.page.Date.now=()=>realNow()+60000;
+  try{await ui.poll();}finally{ui.page.Date.now=realNow;}
+  assert.equal(ui.doc.activeElement,ui.button(ui.rows('jobs-tray-notes')[1],'job-dismiss'),'a minute boundary keeps the dismiss focus');
+  ui.button(ui.rows('jobs-tray-notes')[0],'job-dismiss').focus();ui.doc.activeElement.onclick();
+  assert.equal(ui.rows('jobs-tray-notes').length,1);
+  assert.match(ui.doc.activeElement.attributes['aria-label'],/Dismiss Model b/,'focus moves to the next dismiss button');
+  ui.setItems([job('a','succeeded'),job('b','succeeded'),job('c','failed')]);ui.button(ui.rows('jobs-tray-running')[0],'job-open').focus();
+  await ui.poll();
+  assert.equal(ui.doc.activeElement.className,'job-open');
+  assert.match(ui.doc.activeElement.attributes['aria-label'],/Model a, Completed/,'a finished job keeps focus in its notification');
 });
 
 test('notification history is bounded, keeps one row per job and ignores corrupt stored entries',()=>{
