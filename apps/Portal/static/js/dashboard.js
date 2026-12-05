@@ -68,8 +68,10 @@ function dashboardHardware(telemetry, runpod) {
     cells.use = {v: String(use), u: "%", s: "", pct: use};
   }
   const disk = telemetry.disks?.at(-1);
+  // A configured capacity gives an estimate from the files under /workspace, as the status bar marks it.
   if (num(disk?.total) && disk.total > 0 && num(disk?.free))
-    cells.disk = {v: dashboardGB(disk.free), u: `/ ${dashboardGB(disk.total)} GB free`, s: "",
+    cells.disk = {v: `${disk.estimated === true ? "~" : ""}${dashboardGB(disk.free)}`, u: `/ ${dashboardGB(disk.total)} GB free`, s: "",
+      title: disk.estimated === true ? "Estimated free space on /workspace: other writers to the volume are not counted" : "",
       pct: Math.min(100, Math.max(0, 100 - disk.free / disk.total * 100)), low: disk.free / disk.total < 0.1};
   // A RunPod network volume knows its size and this workspace's files, not its free space.
   else if (num(disk?.total) && disk.total > 0 && num(disk?.used))
@@ -100,10 +102,10 @@ function dashboardHub({models, runs, gallery, jobs = []}) {
     : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
     : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
 
-  const list = Array.isArray(runs?.runs) ? runs.runs : [];
-  const training = list.filter(run => run.status === "running").length, trained = list.filter(run => run.status === "succeeded").length;
-  const trainState = total === null ? "Status unavailable" : total === 0 ? "No LoRAs yet"
-    : `${total} LoRA${total > 1 ? "s" : ""}${training ? ` · ${training} training` : ""}${trained ? ` · ${trained} trained` : ""}`;
+  // Counts over the whole history from the API, never from the one page of runs it sent.
+  const succeeded = Number.isFinite(runs?.succeeded_count) ? runs.succeeded_count : 0;
+  const trainState = total === null ? "Status unavailable" : total === 0 ? "No training runs yet"
+    : `${total} run${total > 1 ? "s" : ""}${runs.active_id ? " · 1 training" : ""}${succeeded ? ` · ${succeeded} succeeded` : ""}`;
 
   return {
     intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",

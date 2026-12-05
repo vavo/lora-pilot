@@ -113,7 +113,8 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
                         and (not term or term in (run['spec']['output_name'] + ' ' + run['spec']['dataset_name']).casefold())]
             return {'runs': [public(run) for run in matching[offset:offset + limit]], 'paused': queue.paused,
                     'conflicts': queue.reason, 'active_id': queue.current, 'total': len(matching),
-                    'queued_count': sum(run['status'] == 'queued' for run in runs)}
+                    'queued_count': sum(run['status'] == 'queued' for run in runs),
+                    'succeeded_count': sum(run['status'] == 'succeeded' for run in runs)}
 
     @router.get('/runs/{run_id}/artifacts/{filename}')
     def download_artifact(run_id: str, filename: str):

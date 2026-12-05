@@ -40,12 +40,13 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   const shown = new Set();
   let onMcpTabChange = () => {};
   // Data for a tab loads the first time the tab is shown, not on every Settings open.
+  // Spending changes by the hour and its request can fail, so it loads again on every visit.
   function firstShown(name) {
+    if (name === "spending") loadSpending();
     if (shown.has(name)) return;
     shown.add(name);
     if (name === "storage") window.storagePage?.init(screen.latest("storage"));
     if (name === "keys") loadProviders();
-    if (name === "spending") loadSpending();
   }
   function selectTab(selected, { focus = false } = {}) {
     const name = tabName(selected);
@@ -265,12 +266,15 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   });
 
   const usd = value => (Number.isFinite(value) ? `$${value.toFixed(2)}` : "Not available");
+  let spendingRequest = 0;
   async function loadSpending() {
+    const request = ++spendingRequest;
     const empty = document.getElementById("settings-spend-empty"), rows = document.getElementById("settings-spend-rows");
     const status = document.getElementById("settings-spend-status");
     const calm = message => { empty.textContent = message; empty.hidden = false; rows.hidden = true; status.textContent = ""; };
     try {
       const run = await screen.json("/api/runpod/status");
+      if (request !== spendingRequest) return;
       if (!run.enabled) return calm("This workspace is not running on RunPod, so there is no hourly rate to show. If you use another host, check its billing page.");
       if (!run.available) return calm("RunPod did not return spending details right now. Try again later, or check your RunPod billing page.");
       document.getElementById("settings-spend-rate").textContent = Number.isFinite(run.hourly_usd) ? `${usd(run.hourly_usd)} per hour` : "Not available";
@@ -279,7 +283,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       empty.hidden = true; rows.hidden = false;
       status.textContent = "The session figure is an estimate: hours on times the hourly rate.";
     } catch (error) {
-      if (screen.active) calm("Could not load spending details. Check that the pod service is running.");
+      if (screen.active && request === spendingRequest) calm("Could not load spending details. Check that the pod service is running.");
     }
   }
 

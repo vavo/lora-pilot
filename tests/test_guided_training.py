@@ -475,6 +475,12 @@ class GuidedTrainingTests(unittest.TestCase):
             self.assertNotEqual(second['output_dir'], detail['output_dir'])
             self.assertEqual(client.post(f'/api/training/runs/{rid}/cancel').json()['status'], 'cancelled')
             self.assertEqual(len(client.get('/api/training/runs').json()['runs']), 2)
+            done = queue.get(second['id'])
+            done['status'] = 'succeeded'
+            queue.save(done)
+            page = client.get('/api/training/runs?limit=1&status=cancelled').json()
+            self.assertEqual((page['total'], len(page['runs'])), (1, 1))
+            self.assertEqual(page['succeeded_count'], 1, 'counts every run, not the filtered page')
             self.assertEqual(client.post('/api/training/runs', json=dict(self.spec, output_name='../bad')).status_code, 422)
 
 
