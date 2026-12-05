@@ -136,6 +136,17 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(self.comfy.prompts[job['prompt_id']]['prompt'], workflow)
         self.assertEqual(job['status'], 'queued')
 
+    def test_a_workflow_for_comfy_is_checked_but_not_sent(self):
+        result = self.client.post('/api/generate/workflow', json=dict(family='sdxl', base_model='realvisxl-v5', prompt='a portrait',
+                                  seed=7, loras=[dict(name='style.safetensors')])).json()
+        self.assertEqual(result['workflow']['100']['inputs']['lora_name'], 'style.safetensors')
+        self.assertEqual(result['final_prompt'], 'a portrait, ohwx style')
+        self.assertEqual(self.comfy.prompts, {})
+        self.assertEqual(self.generator.list(), [])
+        refused = self.client.post('/api/generate/workflow', json=dict(family='flux1', base_model='flux1-dev', prompt='x',
+                                   loras=[dict(name='style.safetensors')]))
+        self.assertEqual(refused.status_code, 400)
+
     def test_family_defaults_and_flux_ignores_negative_and_cfg(self):
         sd15 = self.submit(family='sd15', base_model='sd15-base').json()
         self.assertEqual((sd15['request']['width'], sd15['request']['steps']), (512, 20))

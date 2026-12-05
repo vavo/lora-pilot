@@ -10,6 +10,13 @@ let comfyProtected = false;
 let comfyStatusFailures = 0;
 const COMFY_STATUS_FAILURE_THRESHOLD = 3;
 const COMFY_PREVIEW_PANEL_STORAGE_KEY = "controlpilot_comfy_preview_collapsed";
+// ComfyPilot's web/comparison.js refuses a larger fragment; it reads the same three parameters.
+const COMFY_HANDOFF_LIMIT = 1000000;
+
+function comfyHandoffFragment(handoff) {
+  return String(new URLSearchParams({'controlpilot-workflow': JSON.stringify(handoff.workflow),
+    'controlpilot-kind': handoff.kind === 'generate' ? 'generate' : 'comparison', 'controlpilot-token': handoff.token}));
+}
 
 function isComfyViewMounted() {
   return !!document.getElementById("comfy-iframe");
@@ -85,23 +92,35 @@ window.initComfyUI = function (screen = window.createScreenLifecycle()) {
   if (handoff) {
     handoffEl.hidden = false;
     const message = document.getElementById('comfy-workflow-message');
-    message.textContent = 'Opening your prepared comparison workflow…';
-    document.getElementById('comfy-workflow-download').href = `/api/training/runs/${handoff.runId}/comparison/workflow`;
+    const name = handoff.kind === 'generate' ? 'image workflow' : 'comparison workflow';
+    message.textContent = `Opening your prepared ${name}…`;
+    // The download link stays as the fallback when ComfyUI cannot load the workflow by itself.
+    const download = document.getElementById('comfy-workflow-download');
+    if (handoff.download) download.href = handoff.download;
+    else {
+      download.href = URL.createObjectURL(new Blob([JSON.stringify(handoff.workflow, null, 2)], {type: 'application/json'}));
+      screen.onCleanup(() => URL.revokeObjectURL(download.href));
+    }
+    download.download = handoff.kind === 'generate' ? 'controlpilot-image.json' : 'lora-comparison.json';
     let acknowledged = false;
     const receive = event => {
       if (event.source !== iframeEl.contentWindow || event.origin !== new URL(iframeEl.src).origin
-          || event.data?.type !== 'controlpilot-comparison' || event.data.token !== handoff.token) return;
+          || event.data?.type !== 'controlpilot-workflow' || event.data.token !== handoff.token) return;
       acknowledged = true;
-      message.textContent = event.data.error ? `Workflow could not open: ${event.data.error}. Download it and open it in ComfyUI.` : 'Comparison workflow loaded. Review it in ComfyUI before running.';
+      message.textContent = event.data.error ? `Workflow could not open: ${event.data.error}. Download it and open it in ComfyUI.` : `The ${name} is loaded. Review it in ComfyUI before you run it.`;
       if (!event.data.error && window.pendingComfyWorkflow === handoff) window.pendingComfyWorkflow = null;
     };
     window.addEventListener('message', receive);
     screen.onCleanup(() => window.removeEventListener('message', receive));
+    if (comfyHandoffFragment(handoff).length > COMFY_HANDOFF_LIMIT) {
+      acknowledged = true;
+      message.textContent = 'This workflow is too large to open automatically. Download it and open it in ComfyUI.';
+      window.pendingComfyWorkflow = null;
+    }
     screen.timeout(() => {
       if (!acknowledged) message.textContent = 'ComfyUI has not confirmed loading the workflow. Download it and open it manually, or restart ComfyUI to load the updated integration.';
     }, 45000);
   }
-
   const toggleBtn = document.getElementById("preview-toggle");
   const clearBtn = document.getElementById("clear-preview");
   const panelToggleBtn = document.getElementById("comfy-preview-toggle");
@@ -165,8 +184,7 @@ async function checkComfyUIStatus() {
       if (iframeEl && (!iframeEl.src || iframeEl.src === "about:blank")) {
         let target = getComfyUIUrl(comfyPort);
         if (window.pendingComfyWorkflow) {
-          const pending = window.pendingComfyWorkflow;
-          target += '#' + new URLSearchParams({'controlpilot-comparison': JSON.stringify(pending.workflow), 'controlpilot-token': pending.token});
+          target += '#' + comfyHandoffFragment(window.pendingComfyWorkflow);
         }
         iframeEl.src = target;
       }
