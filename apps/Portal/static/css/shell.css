@@ -58,6 +58,8 @@ body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; 
 .statusbar-copilot:hover, .statusbar-copilot[aria-expanded="true"] { background:var(--hover); border-color:var(--line); color:var(--text); }
 .statusbar-copilot[hidden] { display:none; }
 .statusbar-copilot svg { width:16px; height:16px; }
+#statusbar-stale { color:var(--warn); font-weight:600; }
+.statusbar-readiness.is-stale > span:not(#statusbar-stale) { opacity:.45; }
 .theme-segments { display:inline-flex; gap:2px; padding:2px; background:var(--pill); border-radius:var(--r); flex:none; }
 .theme-segments button { display:grid; place-items:center; width:28px; height:26px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); cursor:pointer; }
 .theme-segments button:hover { color:var(--text); }

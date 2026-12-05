@@ -327,6 +327,35 @@ test('status bar hides spend outside RunPod and the GPU without one', async()=>{
   assert.equal(ui.get('statusbar-disk').hidden,true);
 });
 
+test('status bar marks configured-capacity free space as estimated', async()=>{
+  const gb=1024**3, ui=statusBarPage({'/api/runpod/status':{enabled:false},
+    '/api/telemetry':{uptime_seconds:60,gpus:[],disks:[{total:50*gb,free:30*gb},{total:200*gb,free:150*gb,used:50*gb,capacity_source:'configured',estimated:true}]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-disk').hidden,false);
+  assert.equal(ui.get('statusbar-disk-value').textContent,'~150 / 200 GB');
+  assert.match(ui.get('statusbar-disk').title,/Estimated free space/);
+});
+
+test('status bar marks readings stale after a failed poll and restores them on recovery', async()=>{
+  const gb=1024**3, responses={'/api/runpod/status':{enabled:true,available:true,session_estimate_usd:2},
+    '/api/telemetry':{uptime_seconds:600,gpus:[{name:'GPU',util:40}],disks:[{total:100*gb,free:60*gb}]}};
+  const ui=statusBarPage(responses), tick=()=>new Promise(resolve=>setImmediate(resolve));
+  ui.bar.start();await tick();
+  assert.equal(ui.get('statusbar-stale').hidden,true);
+  assert.equal(ui.get('statusbar-readiness').classes.has('is-stale'),false);
+  responses['/api/telemetry']=new Error('offline');
+  ui.timers.shift()();await tick();
+  assert.equal(ui.get('statusbar-stale').hidden,false);
+  assert.ok(ui.get('statusbar-readiness').classes.has('is-stale'));
+  assert.equal(ui.get('statusbar-gpu-value').textContent,'40%');
+  responses['/api/telemetry']={uptime_seconds:615,gpus:[{name:'GPU',util:85}],disks:[{total:100*gb,free:55*gb}]};
+  ui.timers.shift()();await tick();
+  assert.equal(ui.get('statusbar-stale').hidden,true);
+  assert.equal(ui.get('statusbar-readiness').classes.has('is-stale'),false);
+  assert.equal(ui.get('statusbar-gpu-value').textContent,'85%');
+  assert.equal(ui.get('statusbar-disk-value').textContent,'55.0 / 100 GB');
+});
+
 test('status bar summarises active jobs from the activity feed', ()=>{
   const ui=statusBarPage({});
   ui.bar.setJobs([]);
