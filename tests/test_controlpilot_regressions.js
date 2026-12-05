@@ -176,3 +176,37 @@ test('Comfy workflow stays pending until its own frame confirms loading and list
   timers[0]();assert.match(node('comfy-workflow-message').textContent,/workflow loaded/);
   cleanups[0]();assert.equal(listeners.message,undefined);
 });
+
+function themePage(systemIsDark) {
+  const listeners=[],storage=new Map(),radios=['system','light','dark'].map(value=>({value,checked:false})),root={attrs:{},setAttribute(k,v){this.attrs[k]=v;},getAttribute(k){return this.attrs[k];}};
+  const page=vm.createContext({window:{},document:{documentElement:root,querySelectorAll:s=>s.includes('settings-theme')?radios:[]},logoImg:null,topLogo:null,themeToggle:null,
+    localStorage:{getItem:k=>storage.has(k)?storage.get(k):null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}});
+  page.window.matchMedia=()=>({matches:systemIsDark,addEventListener:(e,h)=>listeners.push(h)});
+  vm.runInContext(extract('main','const systemDark =','\nfunction isDesktopLayout()'),page);
+  vm.runInContext(extract('main','systemDark?.addEventListener?.("change"','\n\n// Init theme'),page);
+  return {page,root,radios,storage,systemChange(dark){vm.runInContext('systemDark',page).matches=dark;listeners.forEach(h=>h());}};
+}
+
+test('an OS appearance change keeps an unsaved Settings theme choice',()=>{
+  const {page,root,radios,systemChange}=themePage(false);
+  page.setTheme('system');assert.equal(root.attrs['data-theme'],'light');
+  radios.forEach(r=>r.checked=r.value==='light');
+  systemChange(true);
+  assert.equal(root.attrs['data-theme'],'dark');
+  assert.deepEqual(radios.filter(r=>r.checked).map(r=>r.value),['light']);
+});
+
+test('the Gallery iframe follows the dark shell when System removes the theme key',()=>{
+  const shell=themePage(true);shell.page.setTheme('light');assert.equal(shell.storage.get('theme'),'light');
+  const source=fs.readFileSync('apps/MediaPilot/static/main.js','utf8');
+  const code=source.slice(source.indexOf('const THEME_KEY'),source.indexOf('\ninitThemeSync();'));
+  const handlers={},frameRoot={attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
+  const frame=vm.createContext({URLSearchParams,MutationObserver:class{observe(){}},localStorage:shell.page.localStorage,document:{documentElement:frameRoot},
+    window:{parent:{document:{documentElement:shell.root}},location:{search:''},addEventListener:(e,h)=>handlers[e]=h}});
+  frame.window.location=frame.location={search:''};
+  vm.runInContext(code+'\ninitThemeSync();',frame);
+  assert.equal(frameRoot.attrs['data-theme'],'light');
+  shell.page.setTheme('system');assert.equal(shell.storage.has('theme'),false);
+  handlers.storage({key:'theme',newValue:null});
+  assert.equal(shell.root.attrs['data-theme'],'dark');assert.equal(frameRoot.attrs['data-theme'],'dark');
+});
