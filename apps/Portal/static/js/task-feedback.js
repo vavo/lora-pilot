@@ -13,7 +13,7 @@ function taskError(message) {
   const heading=document.createElement('strong'); heading.textContent=advice.title;
   const help=document.createElement('p'); help.textContent=advice.help; box.append(heading,help);
   if(advice.action){const button=document.createElement('button');button.type='button';button.className='journey-link';button.textContent=advice.action;button.onclick=()=>{
-    if(advice.section==='settings') window.pendingSettingsTab='connections';
+    if(advice.section==='settings') window.pendingSettingsTab='keys';
     window.loadSection(advice.section);
   };box.append(button);}
   const details=document.createElement('details'), summary=document.createElement('summary'), text=document.createElement('pre');

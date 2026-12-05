@@ -406,7 +406,7 @@
       case "recheck-workflow": await reviewInstallation(value); break;
       case "settings":
         $("models-install-dialog").close();
-        window.pendingSettingsTab = "connections";
+        window.pendingSettingsTab = "keys";
         window.settingsReturnSection = "models";
         window.loadSection("settings");
         break;
