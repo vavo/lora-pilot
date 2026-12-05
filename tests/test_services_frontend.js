@@ -147,7 +147,6 @@ test('optional editor shows missing state and install progress, failure and retr
   const { context, nodes, run } = page(async () => ({}));
   const install = element(), status = element();
   nodes.set('svc-install-code-server', install);
-  nodes.set('svc-update-code-server', element());
   nodes.set('svc-update-status-code-server', status);
   assert.equal(run('stateBadge({installed:false, state_raw:"FATAL"}).label'), 'Not installed');
   context.renderServiceUpdateStatus('code-server', { operation: 'install', state: 'running', last_line: 'Downloading' });
@@ -165,7 +164,6 @@ test('duplicate install clicks dispatch once and a lost response allows an idemp
   const pending = deferred(); let calls = 0;
   const { context, nodes } = page(() => { calls++; return pending.promise; });
   nodes.set('svc-install-code-server', element());
-  nodes.set('svc-update-code-server', element());
   nodes.set('svc-update-status-code-server', element());
   const request = context.startServiceInstall('code-server');
   await context.startServiceInstall('code-server');

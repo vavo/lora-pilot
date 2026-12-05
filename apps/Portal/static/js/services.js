@@ -8,6 +8,7 @@ window.initServices = async function (screen = window.createScreenLifecycle()) {
   for (const cache of [serviceVersions, serviceUpdateStatuses]) Object.keys(cache).forEach(key => delete cache[key]);
   serviceActions.clear();
   serviceAutostartPending.clear();
+  serviceLogOpen.clear();
   screen.onCleanup(() => {
     for (const name of Object.keys(serviceUpdatePollers)) stopServiceUpdatePolling(name);
   });
@@ -18,6 +19,7 @@ let servicesData = [];
 const serviceUpdateStatuses = {};
 const serviceActions = new Set();
 const serviceAutostartPending = new Set();
+const serviceLogOpen = new Map();
 
 const SERVICE_GROUPS = [
   { key: "training", cls: "cat-train", title: "Training", text: "Tools that teach a model your subject from your images.", icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
@@ -105,7 +107,6 @@ function updateServiceCount() {
 function renderServices() {
   const root = document.getElementById("svc-groups");
   if (!root) return;
-  const wasOpen = new Set([...root.querySelectorAll("details[data-log][open]")].map(d => d.closest("[data-service]").dataset.service));
   const comfyRunning = servicesData.some(svc => svc.name === "comfy" && stateBadge(svc).raw === "RUNNING");
   const panel = servicesData.find(svc => !svc.definition?.category);
   const sections = SERVICE_GROUPS.map(group => {
@@ -130,8 +131,9 @@ function renderServices() {
     const log = row.querySelector("details[data-log]");
     if (log) {
       const svc = servicesData.find(item => item.name === name);
-      if (wasOpen.has(name) || stateBadge(svc).cls === "error") log.open = true;
-      log.ontoggle = () => { if (log.open) loadServiceLogPreview(name, servicesScreen.latest(`log:${name}`)); };
+      // A log the user opened or closed keeps that state; an error row opens its log once.
+      if (serviceLogOpen.get(name) ?? stateBadge(svc).cls === "error") log.open = true;
+      log.ontoggle = () => { serviceLogOpen.set(name, log.open); if (log.open) loadServiceLogPreview(name, servicesScreen.latest(`log:${name}`)); };
       if (log.open) loadServiceLogPreview(name, servicesScreen.latest(`log:${name}`));
     }
   });
@@ -209,32 +211,33 @@ function renderServiceUpdateStatus(name, status) {
   const domId = serviceDomId(name);
   const statusEl = document.getElementById(`svc-update-status-${domId}`);
   const buttonEl = document.getElementById(`svc-update-${domId}`);
-  if (!statusEl || !buttonEl || !status) return;
+  if (!statusEl || !status) return;
+  const setButton = disabled => { if (buttonEl) buttonEl.disabled = disabled; };
 
   statusEl.classList.remove("is-hidden", "ok", "error", "running");
   if (status.state === "running") {
     const line = (status.last_line || "").trim();
     statusEl.textContent = line ? `${installation ? "Installing" : "Updating"}: ${line}` : installation ? "Installing…" : "Updating…";
     statusEl.classList.add("running");
-    buttonEl.disabled = true;
+    setButton(true);
     return;
   }
   if (status.state === "done") {
     statusEl.textContent = installation ? "Installed. Use Start when ready." : status.installed_after ? `Updated: ${status.installed_after}` : "Update finished";
     statusEl.classList.add("ok");
-    buttonEl.disabled = false;
+    setButton(false);
     return;
   }
   if (status.state === "error") {
     const msg = status.error || status.last_line || "unknown error";
     statusEl.textContent = `${installation ? "Installation" : "Update"} failed: ${msg}`;
     statusEl.classList.add("error");
-    buttonEl.disabled = false;
+    setButton(false);
     return;
   }
   statusEl.classList.add("is-hidden");
   statusEl.textContent = "";
-  buttonEl.disabled = false;
+  setButton(false);
 }
 
 async function fetchServiceUpdateStatus(name, screen = servicesScreen) {
