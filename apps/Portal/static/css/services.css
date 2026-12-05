@@ -5,7 +5,7 @@
 .svc-page .is-hidden { display:none; }
 .nav a[data-section="services"].active { background:var(--tint); color:var(--accent); }
 .svc-ph { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap; margin-bottom:18px; }
-.svc-ph p { margin:3px 0 0; color:var(--muted); max-width:560px; }
+.svc-ph p { line-height:1.5; margin:3px 0 0; color:var(--muted); max-width:560px; }
 .svc-ph-end { display:flex; align-items:center; gap:10px; }
 .svc-page .btn { height:32px; padding:0 12px; font-size:13px; font-weight:600; border-radius:var(--r); box-shadow:none; border:1px solid var(--line2); background:var(--card); color:var(--text); }
 .svc-page .btn:hover { background:var(--hover); filter:none; }
@@ -84,5 +84,6 @@
   .svc { grid-template-columns:minmax(0,1fr); padding:14px 12px; }
   .svc-actions { justify-content:flex-start; }
   .svc-auto { margin-left:0; }
+  .svc-ver .svc-desc { flex-basis:100%; margin:-4px 0 0; }
 }
 @media (prefers-reduced-motion:reduce) { .svc-page .svc-switch::before { transition:none; } }

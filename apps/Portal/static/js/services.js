@@ -87,7 +87,7 @@ function serviceRowHTML(svc, group) {
       <p class="svc-desc">${serviceEscape(desc)}</p>${gpu}${error ? '<p class="svc-err">Stopped with an error. Restart usually fixes it. The log says why.</p>' : ""}
       ${tbSource ? `<span class="svc-tb-status" id="svc-tensorboard-status-${domId}"></span>` : ""}</div>
     <div class="svc-actions">${buttons.join("")}</div>
-    ${missing ? "" : `<div class="svc-meta"><div class="svc-ver"><span class="svc-vl">Version${serviceTip(`tip-ver-${domId}`, "Version", SERVICE_VERSION_TIP)}</span><span class="mono" id="svc-version-${domId}">Checking…</span><span class="svc-desc" id="svc-detail-${domId}"></span><span class="svc-pill is-hidden" id="svc-available-${domId}"></span><button class="btn primary is-hidden" id="svc-update-${domId}" type="button" data-update>Update</button></div>
+    ${missing ? "" : `<div class="svc-meta"><div class="svc-ver"><span class="svc-vl">Version${serviceTip(`tip-ver-${domId}`, "Version", SERVICE_VERSION_TIP)}</span><span id="svc-version-${domId}">Checking…</span><span class="svc-desc" id="svc-detail-${domId}"></span><span class="svc-pill is-hidden" id="svc-available-${domId}"></span><button class="btn primary is-hidden" id="svc-update-${domId}" type="button" data-update>Update</button></div>
       <div class="svc-auto"><label for="svc-autostart-${domId}">Start after reboot</label>${serviceTip(`tip-auto-${domId}`, "Start after reboot", SERVICE_AUTOSTART_TIP)}<input id="svc-autostart-${domId}" class="svc-switch" type="checkbox" role="switch" ${svc.autostart === true ? "checked" : ""} ${autoOff ? "disabled" : ""}></div></div>`}
     <p class="svc-ustatus is-hidden" id="svc-update-status-${domId}" role="status"></p>
     ${missing ? "" : `<details class="svc-log" data-log><summary>Log</summary><div class="svc-log-body"><pre class="svc-log-pre mono" id="svc-log-preview-${domId}">Loading log…</pre><button class="svc-link" type="button" data-fulllog>Open the full log</button></div></details>`}
@@ -181,6 +181,7 @@ function renderServiceVersion(name, info) {
   updateServiceCount();
   if (!versionEl || info === undefined) return;
   versionEl.textContent = info?.installed || "Version unknown";
+  versionEl.classList.toggle("mono", !!info?.installed);
   if (detailEl) detailEl.textContent = !canUpdate && info?.detail ? `· ${info.detail}` : "";
   if (pillEl) {
     pillEl.textContent = canUpdate ? `Update available: ${info.latest || "newer version"}` : "";
