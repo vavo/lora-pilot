@@ -52,7 +52,7 @@ function formatAgo(at, now = Date.now()) {
 /* The jobs tray: opens from the status bar's jobs summary and holds every job and notification. */
 window.workspaceStatus = (() => {
   const $ = id => document.getElementById(id);
-  let tracker, timer, flashTimer, epoch = 0, last = [], signature = '', statusMessage = '', flashText = '';
+  let tracker, timer, flashTimer, epoch = 0, last = [], signature = '', statusMessage = '', flashText = '', buttons = [];
   let showFlash = true;
   const svg = paths => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
   const icons = {
@@ -105,9 +105,24 @@ window.workspaceStatus = (() => {
     tracker.markRead(item.id); setOpen(false, false);
     window.loadSection(item.section);
   }
-  function row(item, {lead, side, meta, progress, unread, dismiss}) {
+  // A refresh rebuilds the rows, so each tray button records its list, job and action to take focus back.
+  function track(button, list, id, action) {
+    if (list) buttons.push({button, list, id, action});
+    return button;
+  }
+  function keepFocus(before, focused) {
+    const old = before.find(entry => entry.button === focused);
+    if (!old) return;
+    const index = before.filter(entry => entry.list === old.list && entry.action === old.action).indexOf(old);
+    const peers = buttons.filter(entry => entry.list === old.list && entry.action === old.action);
+    const next = buttons.find(entry => entry.list === old.list && entry.id === old.id && entry.action === old.action)
+      || (old.action === 'open' && buttons.find(entry => entry.id === old.id && entry.action === 'open'))
+      || peers[Math.min(index, peers.length - 1)] || buttons[0];
+    (next?.button || $('workspace-diagnostics-open')).focus({preventScroll:true});
+  }
+  function row(item, list, {lead, side, meta, progress, unread, dismiss}) {
     const el = text('div', '', 'job');
-    const open = text('button', '', 'job-open'); open.type = 'button'; open.onclick = () => openTask(item);
+    const open = track(text('button', '', 'job-open'), list, item.id, 'open'); open.type = 'button'; open.onclick = () => openTask(item);
     const name = text('span', item.label, 'job-name');
     if (unread) name.append(text('i', '', 'job-unread'));
     open.append(lead, name, text('span', side, 'job-side'), text('span', meta, 'job-meta'));
@@ -119,7 +134,7 @@ window.workspaceStatus = (() => {
     open.setAttribute('aria-label', `${item.label}, ${meta}${unread ? ', new' : ''}`);
     el.append(open);
     if (dismiss) {
-      const close = text('button', '', 'job-dismiss'); close.type = 'button'; close.innerHTML = icons.close;
+      const close = track(text('button', '', 'job-dismiss'), list, item.id, 'dismiss'); close.type = 'button'; close.innerHTML = icons.close;
       close.setAttribute('aria-label', `Dismiss ${item.label}`); close.title = 'Dismiss';
       close.onclick = () => { tracker.dismiss(item.id); signature = ''; render(last, statusMessage); };
       el.append(close);
@@ -127,9 +142,9 @@ window.workspaceStatus = (() => {
     return el;
   }
   // One running job, as the tray and the Dashboard's "Running now" show it.
-  function runningRow(item) {
+  function runningRow(item, list) {
     const progress = Number.isFinite(item.progress) ? item.progress : null;
-    return row(item, {lead: icon(item.kind), side: progress === null ? '' : `${Math.round(progress)}%`,
+    return row(item, list, {lead: icon(item.kind), side: progress === null ? '' : `${Math.round(progress)}%`,
       meta: `${stateLabel[item.state] || item.state} · safe to leave`, progress});
   }
   // Other screens read the same feed: no second poll.
@@ -150,22 +165,25 @@ window.workspaceStatus = (() => {
     const next = JSON.stringify([items, notices, message, Math.floor(now / 60000)]);
     if (signature === next) return;
     signature = next;
+    const before = buttons, focused = document.activeElement;
+    buttons = [];
     $('jobs-tray-message').textContent = message;
     $('jobs-tray-message').hidden = !message;
     const running = $('jobs-tray-running'); running.replaceChildren();
     if (!active.length) running.append(text('p', 'Nothing running. Training, downloads and dataset creation show up here.', 'jobs-tray-empty'));
-    for (const item of active) running.append(runningRow(item));
+    for (const item of active) running.append(runningRow(item, 'running'));
     const list = $('jobs-tray-notes'); list.replaceChildren();
     $('jobs-tray-clear').hidden = !notices.length;
     if (!notices.length) list.append(text('p', 'No notifications yet.', 'jobs-tray-empty'));
     for (const item of [...notices].reverse()) {
-      list.append(row(item, {lead: icon(tone[item.state] === 'warn' ? 'bad' : tone[item.state] || 'info', tone[item.state] || 'info'),
+      list.append(row(item, 'notes', {lead: icon(tone[item.state] === 'warn' ? 'bad' : tone[item.state] || 'info', tone[item.state] || 'info'),
         side: formatAgo(item.at, now), meta: stateLabel[item.state] || item.state, unread: item.unread, dismiss: true}));
     }
     const recent = items.filter(item => !tracker.active.has(item.state) && !notices.some(note => note.id === item.id)).slice(0, 5);
     $('jobs-tray-recent-title').hidden = !recent.length;
     const older = $('jobs-tray-recent'); older.replaceChildren();
-    for (const item of recent) older.append(row(item, {lead: icon(item.kind), side: '', meta: stateLabel[item.state] || item.state}));
+    for (const item of recent) older.append(row(item, 'recent', {lead: icon(item.kind), side: '', meta: stateLabel[item.state] || item.state}));
+    keepFocus(before, focused);
   }
   function flash(notices) {
     const notice = notices[notices.length - 1];
