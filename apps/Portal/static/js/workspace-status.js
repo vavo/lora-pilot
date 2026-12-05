@@ -59,6 +59,7 @@ window.workspaceStatus = (() => {
     training: svg('<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>'),
     download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),
     dataset: svg('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/>'),
+    generate: svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>'),
     ok: svg('<polyline points="20 6 9 17 4 12"/>'),
     bad: svg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'),
     info: svg('<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'),
@@ -98,9 +99,9 @@ window.workspaceStatus = (() => {
     const el = text('span', '', `job-ico ${className}`.trim()); el.innerHTML = icons[kind] || icons.info; return el;
   }
   function openTask(item) {
-    if (!['trainpilot', 'dpipe', 'models', 'datasets'].includes(item.section)) return;
+    if (!['trainpilot', 'dpipe', 'models', 'datasets', 'generate'].includes(item.section)) return;
     if (item.run_id && /^[a-f0-9]{32}$/.test(item.run_id)) window.pendingTrainingRun = item.run_id;
-    if (item.job_id && /^[a-f0-9]{32}$/.test(item.job_id)) window.pendingDatasetJob = item.job_id;
+    if (item.job_id && /^[a-f0-9]{32}$/.test(item.job_id)) window[item.section === 'generate' ? 'pendingGenerateJob' : 'pendingDatasetJob'] = item.job_id;
     if (item.section === 'models') window.pendingModelDownloads = true;
     tracker.markRead(item.id); setOpen(false, false);
     window.loadSection(item.section);
@@ -144,8 +145,10 @@ window.workspaceStatus = (() => {
   // One running job, as the tray and the Dashboard's "Running now" show it.
   function runningRow(item, list) {
     const progress = Number.isFinite(item.progress) ? item.progress : null;
+    // A detail (step N of M, or why a queued run waits) replaces the generic hint.
+    const detail = typeof item.detail === 'string' && item.detail ? item.detail : 'safe to leave';
     return row(item, list, {lead: icon(item.kind), side: progress === null ? '' : `${Math.round(progress)}%`,
-      meta: `${stateLabel[item.state] || item.state} · safe to leave`, progress});
+      meta: `${stateLabel[item.state] || item.state} · ${detail}`, progress});
   }
   // Other screens read the same feed: no second poll.
   let activeItems = [];
@@ -170,7 +173,7 @@ window.workspaceStatus = (() => {
     $('jobs-tray-message').textContent = message;
     $('jobs-tray-message').hidden = !message;
     const running = $('jobs-tray-running'); running.replaceChildren();
-    if (!active.length) running.append(text('p', 'Nothing running. Training, downloads and dataset creation show up here.', 'jobs-tray-empty'));
+    if (!active.length) running.append(text('p', 'Nothing running. Training, images, downloads and dataset creation show up here.', 'jobs-tray-empty'));
     for (const item of active) running.append(runningRow(item, 'running'));
     const list = $('jobs-tray-notes'); list.replaceChildren();
     $('jobs-tray-clear').hidden = !notices.length;
@@ -199,6 +202,7 @@ window.workspaceStatus = (() => {
       if (!Array.isArray(data.items)) throw new Error('Invalid activity response');
       const unavailable = data.unavailable || [];
       const source = item => item.kind === 'download' ? 'Downloads' : item.kind === 'dataset' ? 'Dataset creation'
+        : item.kind === 'generate' ? 'Image generation'
         : item.id.startsWith('training:') ? 'Guided training' : 'Other training';
       last = [...data.items, ...last.filter(item => unavailable.includes(source(item)))];
       const incoming = tracker.update(data.items);

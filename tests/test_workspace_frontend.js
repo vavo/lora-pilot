@@ -230,6 +230,22 @@ test('a notification links to its job, can be dismissed alone, and Clear all emp
   assert.equal(ui.get('statusbar-unread').hidden,true);
 });
 
+test('a running image shows its step, a waiting run its reason, and the row opens Generate', async()=>{
+  const ui=trayPage();await ui.start();
+  ui.setItems([{id:'generate:'+'c'.repeat(32),kind:'generate',job_id:'c'.repeat(32),state:'running',section:'generate',
+      label:'Image · RealVisXL v5',created_at:1,progress:30,detail:'Step 9 of 30'},
+    {id:'training:x',kind:'training',run_id:'d'.repeat(32),state:'queued',section:'trainpilot',label:'robot',created_at:1,
+      progress:null,detail:'Waiting: ComfyUI is making images. Training starts when its queue is empty.'}]);
+  await ui.poll();ui.get('statusbar-jobs').onclick();
+  const texts=ui.texts('jobs-tray-running');
+  assert.ok(texts.includes('Running · Step 9 of 30'));
+  assert.ok(texts.includes('Queued · Waiting: ComfyUI is making images. Training starts when its queue is empty.'));
+  ui.button(ui.rows('jobs-tray-running')[0],'job-open').onclick();
+  assert.deepEqual(ui.opened,['generate']);
+  assert.equal(ui.page.window.pendingGenerateJob,'c'.repeat(32));
+  assert.equal(ui.page.window.pendingDatasetJob,undefined);
+});
+
 test('open tray takes new notices without a flash; stop hides the tray and clears timers and listeners', async()=>{
   const ui=trayPage();await ui.start();ui.get('statusbar-jobs').onclick();
   ui.transition('succeeded');await ui.poll();
