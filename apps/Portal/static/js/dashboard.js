@@ -151,6 +151,10 @@ function renderDashboardRunning() {
   const list = document.getElementById("dash-running");
   if (!list) return;
   const jobs = dashboardData.jobs;
+  // The tray sends its jobs every poll; rebuild only on a change so focus and the live region stay calm.
+  const signature = JSON.stringify(jobs);
+  if (list.dataset.signature === signature) return;
+  list.dataset.signature = signature;
   const title = document.getElementById("dash-running-title");
   if (title) title.textContent = jobs.length ? "Running now" : "Nothing running";
   const count = document.getElementById("dash-running-count");
