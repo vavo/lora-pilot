@@ -72,7 +72,8 @@
 .settings-keyrows { display:flex; flex-direction:column; }
 .settings-keyrow { display:flex; flex-direction:column; gap:8px; padding:14px 0; border-top:1px solid var(--line); }
 .settings-keyrow:first-child { border-top:0; padding-top:0; }
-.settings-keyhead { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.settings-keyhead { display:flex; align-items:center; gap:0; }
+.settings-keyhead .pill { margin-left:auto; }
 .settings-keyhead label { font-size:14px; font-weight:600; }
 .settings-keyhead .pill.ok { background:var(--ok-bg); color:var(--ok-ink); }
 .settings-hf-state { white-space:nowrap; }

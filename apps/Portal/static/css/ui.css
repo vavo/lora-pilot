@@ -436,3 +436,4 @@
 @media (hover:hover) { .tipw:hover .tipp { display:block; } }
 .tipw:focus-within .tipp, .tipw[data-open] .tipp { display:block; }
 .tipw[data-open] .tipp { pointer-events:auto; }
+.tipw[data-dismissed] .tipp { display:none; }

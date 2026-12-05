@@ -15,14 +15,21 @@
     tip.dataset.dir = below ? "down" : "up";
     tip.style.setProperty("--ax", Math.max(14, Math.min(rect.left + rect.width / 2 - parseFloat(tip.style.left), width - 14)) + "px");
   }
+  // Close open tips. A tip shown by hover or focus is hidden until the pointer or focus leaves it.
   function close() {
-    const wraps = open();
-    wraps.forEach(wrap => wrap.removeAttribute("data-open"));
+    const wraps = [...new Set([...open(), ...document.querySelectorAll(".tipw:hover, .tipw:focus-within")])];
+    wraps.forEach(wrap => { wrap.removeAttribute("data-open"); wrap.setAttribute("data-dismissed", ""); });
     return wraps.length > 0;
   }
   const wrapOf = event => event.target.closest && event.target.closest(".tipw");
   document.addEventListener("mouseover", event => { const wrap = wrapOf(event); if (wrap) place(wrap); });
   document.addEventListener("focusin", event => { const wrap = wrapOf(event); if (wrap) place(wrap); });
+  const leave = event => {
+    const wrap = wrapOf(event);
+    if (wrap && !wrap.contains(event.relatedTarget)) wrap.removeAttribute("data-dismissed");
+  };
+  document.addEventListener("mouseout", leave);
+  document.addEventListener("focusout", leave);
   // A tap or click on the button toggles the tip; any other click closes open tips.
   document.addEventListener("click", event => {
     const button = event.target.closest && event.target.closest(".tip");
@@ -31,18 +38,15 @@
       event.stopPropagation();
       const wrap = button.closest(".tipw"), wasOpen = wrap.hasAttribute("data-open");
       close();
-      if (!wasOpen) { wrap.setAttribute("data-open", ""); place(wrap); }
+      if (!wasOpen) { wrap.removeAttribute("data-dismissed"); wrap.setAttribute("data-open", ""); place(wrap); }
       return;
     }
     if (!event.target.closest || !event.target.closest(".tipp")) close();
   }, true);
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
-    const wrap = document.querySelector(".tipw[data-open]") || document.querySelector(".tipw:focus-within");
-    const closed = close();
-    if (wrap) wrap.querySelector(".tip")?.blur();
-    if (closed) event.stopPropagation();
+    if (close()) event.stopPropagation();
   }, true);
-  addEventListener("scroll", () => { if (open().length) close(); }, true);
+  addEventListener("scroll", () => close(), true);
   addEventListener("resize", () => open().forEach(place));
 })();

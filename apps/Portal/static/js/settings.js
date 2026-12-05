@@ -58,6 +58,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     });
     window.history?.replaceState(null, "", `#settings/${name}`);
     if (focus) selected.focus();
+    // On a phone the tab row scrolls sideways; keep the selected tab in view.
+    selected.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     firstShown(name);
   }
   tabs.forEach((tab, index) => {
