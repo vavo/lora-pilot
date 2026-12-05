@@ -59,7 +59,7 @@ function dashboardHardware(telemetry, runpod) {
   const onPod = !!runpod?.enabled;
   const gpu = telemetry.gpus?.[0];
   if (!telemetry.gpus?.length) cells.gpu = {...none, v: "No GPU detected"};
-  else if (gpu.name) cells.gpu = {v: gpu.name, u: "", pct: null,
+  else if (gpu.name) cells.gpu = {v: gpu.name.replace(/^NVIDIA\s+/i, "").replace(/^GeForce\s+/i, ""), title: gpu.name, u: "", pct: null,
     s: num(gpu.mem_total) && gpu.mem_total > 0 ? `${Math.round(gpu.mem_total / 1024 ** 3)} GB · ${onPod ? "Runpod pod" : "this machine"}` : ""};
   if (gpu && num(gpu.mem_used) && num(gpu.mem_total) && gpu.mem_total > 0)
     cells.vram = {v: dashboardGB(gpu.mem_used), u: `/ ${Math.round(gpu.mem_total / 1024 ** 3)} GB`, s: "", pct: Math.min(100, gpu.mem_used / gpu.mem_total * 100)};
@@ -118,6 +118,7 @@ function renderDashboardHardware() {
     const value = document.getElementById(`dash-hw-${name}`);
     if (!value) continue;
     value.textContent = cell.v;
+    if (cell.title) value.title = cell.title; else value.removeAttribute?.("title");
     if (cell.u) { const unit = document.createElement("small"); unit.textContent = ` ${cell.u}`; value.append(unit); }
     const sub = document.getElementById(`dash-hw-${name}-sub`);
     if (sub) sub.textContent = cell.s;

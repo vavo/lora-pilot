@@ -22,6 +22,11 @@ test('This session shows the RunPod estimate and rate, or only uptime off RunPod
   assert.equal(pod.session.v, '$1.18');
   assert.equal(pod.session.s, 'Up 2 h 34 min · $0.46/h');
   assert.equal(pod.gpu.s, '24 GB · Runpod pod');
+  assert.equal(pod.gpu.v, 'RTX 3090');
+  const named = context.dashboardHardware({gpus: [{name: 'NVIDIA GeForce RTX 3060 Laptop GPU'}]}, null).gpu;
+  assert.equal(named.v, 'RTX 3060 Laptop GPU');
+  assert.equal(named.title, 'NVIDIA GeForce RTX 3060 Laptop GPU');
+  assert.equal(context.dashboardHardware({gpus: [{name: 'A100'}]}, null).gpu.v, 'A100');
   const local = context.dashboardHardware(telemetry, null);
   assert.equal(local.session.v, 'Up 2 h 34 min');
   assert.equal(local.session.s, '');
