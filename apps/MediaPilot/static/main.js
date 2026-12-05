@@ -64,8 +64,9 @@ function initThemeSync() {
   } catch (_) {}
 
   window.addEventListener("storage", (event) => {
+    // ControlPilot removes the key when System is chosen; the parent page then holds the resolved mode.
     if (event.key === THEME_KEY) {
-      applyTheme(normalizeTheme(event.newValue || "light"));
+      applyTheme(getThemeFromParent() || normalizeTheme(event.newValue || "light"));
     }
   });
 }
