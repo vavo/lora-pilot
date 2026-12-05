@@ -343,24 +343,6 @@
   text-decoration: underline;
 }
 
-.topbar-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.topbar-logo {
-  height: 56px;
-  width: auto;
-  display: block;
-}
-
-.theme-toggle-btn {
-  width: 100%;
-  text-align: left;
-  margin-top: 8px;
-}
-
 .fab-btn {
   position: fixed;
   right: 18px;

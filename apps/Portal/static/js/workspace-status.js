@@ -84,6 +84,7 @@ window.workspaceStatus = (() => {
     const running = active.filter(item => item.state !== 'queued');
     const lead = running[0] || active[0];
     const pct = Number.isFinite(lead?.progress) ? ` · ${lead.progress}%` : '';
+    window.statusBar?.setJobs(active, message);
     $('workspace-activity-label').textContent = message || (active.length
       ? `${active.length} active · ${lead.label}${pct}` : 'No active tasks');
     const unread = notices.filter(item => item.unread).length;

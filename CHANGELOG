@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- ControlPilot has a new shell. The sidebar follows the new order: Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings; Caption images, Advanced training, Storage, Docs and Support stay below. A 44 px status bar on every page shows running jobs, uptime with the RunPod session cost, GPU use and free disk, plus a Light, Dark and System theme switch. Free disk shows a ~ when it is estimated from a configured capacity, and the readings show "Out of date" while telemetry fails. Generate shows a short "coming soon" page that points to ComfyUI. The dark-theme brick button is darker so its white text stays readable.
+
 - ControlPilot uses one set of design tokens for its light and dark themes. The blue accent is gone; every page uses the warm brick accent. Theme now offers System, the new default, which follows the device. The page applies the theme before it draws, so it no longer flashes light.
 
 - Expanded the model catalog with Qwen-Image 2.1, Ming, FLUX.3, MOSS, Fibo, Iris, image H3 variants, FastH3 and YuE2, including shared components and training adapters. Added audio filtering, refreshed the 62-group training reference and model-specific agent guidance.
