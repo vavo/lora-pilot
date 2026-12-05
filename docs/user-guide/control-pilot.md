@@ -10,7 +10,7 @@ Open ControlPilot through your pod's exposed port `7878`, or visit `http://local
 
 The Dashboard puts four starting points ahead of the hardware details: prepare a dataset, train a LoRA, generate with ComfyUI, or explore your outputs. Its compact status strip shows the detected GPU, free workspace storage, and service availability. Expand **Hardware details** when you need resource readings, or **Scheduled shutdown** when you want to configure the existing timer.
 
-The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens MediaPilot. Below them are Caption images, Advanced training and Storage, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
+The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens MediaPilot. Below them are Caption images and Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
 
 A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 
@@ -94,7 +94,7 @@ A failed or stopped run keeps its status and logs rather than showing a success 
 
 ## Make room for the next experiment
 
-Open **Storage** under Manage to see the space used by models, original datasets, private training snapshots, outputs, and application caches. On shared storage, ControlPilot distinguishes measured workspace usage from the allocation reported by RunPod or supplied in configuration. It labels unavailable capacity as unknown instead of presenting the host filesystem as your volume. Category totals describe file sizes and exclude symbolic links and duplicate hard links, so they are not a complete breakdown of every byte on the disk. A separately mounted model directory can contribute to the category total without consuming workspace space.
+Open **Settings → Storage** to see the space used by models, original datasets, private training snapshots, outputs, and application caches. On shared storage, ControlPilot distinguishes measured workspace usage from the allocation reported by RunPod or supplied in configuration. It labels unavailable capacity as unknown instead of presenting the host filesystem as your volume. Category totals describe file sizes and exclude symbolic links and duplicate hard links, so they are not a complete breakdown of every byte on the disk. A separately mounted model directory can contribute to the category total without consuming workspace space.
 
 Cleanup starts with your selection. Choose a checkpoint, a finished run's private dataset snapshot, or its training caches, then choose **Review selected cleanup**. The preview shows the selected groups, file count, and estimated reclaimable space. Removing a checkpoint makes it unavailable for download or comparison from that run. **Keep files** closes the preview without removing anything. Removal requires an explicit acknowledgment and cannot be undone here.
 
@@ -102,9 +102,11 @@ ControlPilot rechecks files and workload status before removal. Active or queued
 
 ## Set workspace defaults and access
 
-Settings groups preferences into **General**, **Access & security**, **Connections**, **Shutdown**, and **MCP**. Save General preferences with its save action. The Light, Dark and System buttons in the top bar apply the theme when you choose it. Theme **System**, the default, follows your device setting. Connection settings use their own save controls; leaving a credential field blank keeps the saved value unless you choose Clear.
+Settings groups preferences into **General**, **Storage**, **API keys**, **Spending**, **Access**, and **MCP**. Each tab has its own address, such as `#settings/keys`. Select the (i) button next to a setting to read what it does. Save General preferences with its save action. The Light, Dark and System buttons in the top bar apply the theme when you choose it. Theme **System**, the default, follows your device setting.
 
-Access & security contains ControlPilot password protection and optional ComfyUI protection. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod. Shutdown preferences set the timer's defaults; configure an actual schedule from the Dashboard's **Scheduled shutdown** section.
+API keys holds the Hugging Face and GitHub Copilot tokens and the OpenAI, Gemini and Grok keys that Caption images uses. Each key has its own save control; leaving a credential field blank keeps the saved value unless you choose Clear or Remove. Spending shows the RunPod hourly rate and an estimate of the session cost, and the shutdown defaults. These defaults prefill the timer; configure an actual schedule from the Dashboard's **Scheduled shutdown** section.
+
+Access contains ControlPilot password protection, optional ComfyUI protection, the MediaPilot password and Jupyter access. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod.
 
 ## Give an assistant selected access
 
