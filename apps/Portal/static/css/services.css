@@ -15,7 +15,7 @@
 .svc-page a.btn { text-decoration:none; }
 .svc-status { margin:0 0 12px; font-size:13px; color:var(--muted); }
 .svc-status:empty { display:none; }
-.svc-pill { display:inline-flex; align-items:center; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; background:var(--tint); color:var(--accent); white-space:nowrap; }
+.svc-pill { display:inline-flex; align-items:center; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; background:var(--pill); color:var(--text); white-space:nowrap; }
 
 .svc-note { display:flex; gap:10px; align-items:flex-start; padding:10px 14px; margin-bottom:16px; border-radius:var(--r); background:var(--soft); color:var(--muted); font-size:13px; line-height:1.5; }
 .svc-note svg { flex:none; width:15px; height:15px; margin-top:2px; }
@@ -83,6 +83,8 @@
 @media (max-width:640px) {
   .svc { grid-template-columns:minmax(0,1fr); padding:14px 12px; }
   .svc-actions { justify-content:flex-start; }
+  .svc-meta { flex-direction:column; align-items:flex-start; }
+  .svc-ver { width:100%; }
   .svc-auto { margin-left:0; }
   .svc-ver .svc-desc { flex-basis:100%; margin:-4px 0 0; }
 }

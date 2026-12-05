@@ -38,6 +38,14 @@ test('inline log loads 40 lines and a late response cannot overwrite a newer loa
   assert.equal(preview.textContent, '<script>new log stays text</script>');
 });
 
+test('a service with no log file yet reads as empty, not as a failure', async () => {
+  const { context, nodes, run } = page(async () => { throw Error('{"detail":"Log not found"}'); });
+  const preview = element();
+  nodes.set('svc-log-preview-invoke', preview);
+  await context.loadServiceLogPreview('invoke', run('servicesScreen.latest("log:invoke")'));
+  assert.equal(preview.textContent, 'No log output yet.');
+});
+
 test('an update continues tracking while its service detail is not mounted', () => {
   const { context, nodes, run } = page(async () => ({}));
   context.renderServiceUpdateStatus('comfy', { state: 'running', last_line: 'Installing' });
