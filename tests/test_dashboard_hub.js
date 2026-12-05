@@ -24,7 +24,10 @@ function load() {
 }
 
 const model = (name, type, size = 1e9, installed = true) => ({name, type, installed, size_bytes: size, expected_size_bytes: size});
-const runs = (...statuses) => ({total: statuses.length, runs: statuses.map(status => ({status}))});
+// The API's page of runs, with its counts over the whole history.
+const runs = (...statuses) => ({total: statuses.length, runs: statuses.map(status => ({status})),
+  succeeded_count: statuses.filter(status => status === 'succeeded').length,
+  active_id: statuses.includes('running') ? 'a'.repeat(32) : null});
 const primaries = hub => ['generate', 'train', 'gallery', 'models'].filter(name => hub[name].primary);
 
 test('Start here: a fresh box starts with Models', () => {
@@ -52,8 +55,35 @@ test('with a base model and runs there is no Start here and exactly one primary 
   const hub = context.dashboardHub({models: [model('base', 'checkpoint')], runs: runs('running', 'succeeded', 'succeeded')});
   assert.equal(hub.start, '');
   assert.deepEqual(primaries(hub), ['train']);
-  assert.equal(hub.train.state, '3 LoRAs · 1 training · 2 trained');
+  assert.equal(hub.train.state, '3 runs · 1 training · 2 succeeded');
   assert.equal(hub.train.cta, 'Open LoRAs');
+});
+
+test('the LoRAs card counts runs, and successes over the whole history', () => {
+  const {context} = load();
+  const base = [model('base', 'checkpoint')];
+  assert.equal(context.dashboardHub({models: base, runs: runs()}).train.state, 'No training runs yet');
+  // One failed run with no checkpoint is a run, not a LoRA.
+  assert.equal(context.dashboardHub({models: base, runs: runs('failed')}).train.state, '1 run');
+  // The API sends one page of 100 runs, but its counts cover all 250.
+  const page = {total: 250, runs: Array(100).fill({status: 'failed'}), succeeded_count: 140, active_id: null};
+  assert.equal(context.dashboardHub({models: base, runs: page}).train.state, '250 runs · 140 succeeded');
+  // An older API without the count shows no success subtotal rather than one from a partial page.
+  const old = {total: 250, runs: Array(100).fill({status: 'succeeded'})};
+  assert.equal(context.dashboardHub({models: base, runs: old}).train.state, '250 runs');
+});
+
+test('the disk cell marks estimated free space with ~ and a tooltip', () => {
+  const {context} = load();
+  const gb = 1024 ** 3;
+  const measured = context.dashboardHardware({disks: [{total: 200 * gb, free: 150 * gb}]}, null).disk;
+  assert.equal(measured.v, '150');
+  assert.equal(measured.title, '');
+  const estimated = context.dashboardHardware({disks: [{total: 50 * gb, free: 30 * gb},
+    {total: 200 * gb, free: 150 * gb, used: 50 * gb, capacity_source: 'configured', estimated: true}]}, null).disk;
+  assert.equal(estimated.v, '~150');
+  assert.equal(estimated.u, '/ 200 GB free');
+  assert.match(estimated.title, /Estimated free space/);
 });
 
 test('card state lines use real numbers only', () => {
