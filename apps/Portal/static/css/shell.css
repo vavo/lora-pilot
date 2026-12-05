@@ -38,7 +38,10 @@ body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; 
 .statusbar b { color:var(--text); font-weight:600; }
 .burger { display:none; background:none; border:0; padding:6px; border-radius:6px; color:var(--text); cursor:pointer; }
 .burger svg { width:20px; height:20px; display:block; }
-.statusbar-jobs { display:flex; align-items:center; gap:10px; min-width:0; flex:0 1 440px; }
+.statusbar-jobs { display:flex; align-items:center; gap:10px; min-width:0; flex:0 1 440px; height:32px; padding:3px 10px; border:1px solid transparent; border-radius:var(--r); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.statusbar-jobs:hover, .statusbar-jobs[aria-expanded="true"] { background:var(--hover); border-color:var(--line); }
+.statusbar-jobs.is-flash, .statusbar-jobs.is-flash #statusbar-jobs-label { background:var(--ok-bg); color:var(--ok-ink); }
+.statusbar-unread { flex:none; display:inline-grid; place-items:center; min-width:18px; height:18px; padding:0 5px; box-sizing:border-box; border-radius:999px; background:var(--coral); color:#fff; font-size:11px; font-weight:700; }
 .statusbar-jobs svg { width:16px; height:16px; flex:none; color:var(--ok); }
 .statusbar-jobs.is-busy svg { color:var(--accent); }
 .statusbar-jobs .statusbar-icon-busy, .statusbar-jobs.is-busy .statusbar-icon-idle { display:none; }
@@ -51,6 +54,10 @@ body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; 
 .statusbar-meter { width:44px; height:5px; border-radius:9px; background:var(--pill); overflow:hidden; flex:none; display:inline-block; }
 .statusbar-meter i { display:block; height:100%; width:0; background:var(--coral); border-radius:9px; transition:width .3s; }
 #statusbar-disk.is-low b { color:var(--warn); }
+.statusbar-copilot { display:flex; align-items:center; gap:6px; height:32px; padding:0 10px; border:1px solid transparent; border-radius:var(--r); background:none; color:var(--muted); font:inherit; font-size:13px; font-weight:500; cursor:pointer; flex:none; }
+.statusbar-copilot:hover, .statusbar-copilot[aria-expanded="true"] { background:var(--hover); border-color:var(--line); color:var(--text); }
+.statusbar-copilot[hidden] { display:none; }
+.statusbar-copilot svg { width:16px; height:16px; }
 .theme-segments { display:inline-flex; gap:2px; padding:2px; background:var(--pill); border-radius:var(--r); flex:none; }
 .theme-segments button { display:grid; place-items:center; width:28px; height:26px; padding:0; border:0; border-radius:6px; background:none; color:var(--muted); cursor:pointer; }
 .theme-segments button:hover { color:var(--text); }
@@ -123,6 +130,9 @@ button[disabled] { opacity:0.5; cursor:not-allowed; }
   .statusbar-jobs { flex:1 1 auto; }
   #statusbar-jobs-bar, #statusbar-jobs-pct { display:none; }
   .statusbar-readiness { display:none; }
+  .statusbar-copilot span { display:none; }
+  .statusbar-copilot { padding:0 8px; }
+  .navigation-open .drawer-wrap { visibility:hidden; }
   .overlay.show { display:block; }
   .shutdown-notice { top:calc(var(--bar-h) + 8px); right:12px; left:12px; justify-content:space-between; }
 }

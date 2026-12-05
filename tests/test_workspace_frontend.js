@@ -118,109 +118,152 @@ test('timing labels avoid estimates when the trainer has not reported one',()=>{
   assert.match(context.trainingTimeLabel({stage:'Training',elapsed_seconds:400,remaining_seconds:90}),/about 1m 30s remaining/);
 });
 
-function notificationPage(session=storage()) {
+function trayPage(session=storage()) {
   const nodes=new Map(), timers=new Map(), listeners=new Map(), paths=[], opened=[];
-  let activity=[{id:'job',kind:'training',state:'running',section:'dpipe',label:'Fixture training',created_at:1}], timerId=0;
-  const get=id=>{
-    if(!nodes.has(id))nodes.set(id,{hidden:false,children:[],dataset:{},textContent:'',attributes:{},
-      replaceChildren(){this.children=[];},append(...children){this.children.push(...children);},
-      focus(){this.focused=true;},contains(target){return this===target;},setAttribute(key,value){this.attributes[key]=value;}});
-    return nodes.get(id);
+  let activity=[{id:'job',kind:'training',state:'running',section:'dpipe',label:'Fixture training',created_at:1,progress:40}], timerId=0;
+  const make=(tag='')=>{
+    const el={tag,hidden:false,children:[],dataset:{},style:{},textContent:'',className:'',innerHTML:'',attributes:{},classes:new Set(),
+      replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},
+      get firstChild(){return this.children[0];},focus(){this.focused=true;},
+      contains(target){return this===target||this.children.some(child=>child.contains?.(target));},
+      setAttribute(key,value){this.attributes[key]=value;}};
+    el.classList={add:name=>el.classes.add(name),remove:name=>el.classes.delete(name)};
+    return el;
   };
-  const page=vm.createContext({window:{sessionStorage:session,loadSection:section=>opened.push(section)},
-    document:{getElementById:get,createElement:tag=>({...get(tag),children:[]}),addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
+  const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
+  get('jobs-tray').hidden=true;
+  const page=vm.createContext({window:{sessionStorage:session,loadSection:section=>opened.push(section)},Date,Math,Number,JSON,
+    document:{getElementById:get,createElement:make,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
     setTimeout:(callback,delay)=>{timers.set(++timerId,{callback,delay});return timerId;},clearTimeout:id=>timers.delete(id),
     fetchJson:async path=>{paths.push(path);return {items:activity};},
   });
   vm.runInContext(fs.readFileSync('apps/Portal/static/js/workspace-status.js','utf8'),page);
-  return {page,get,timers,listeners,paths,opened,setItems:items=>activity=items,
+  const flat=el=>[el,...el.children.flatMap(child=>child.children?flat(child):[])];
+  const rows=id=>get(id).children.filter(child=>child.className==='job');
+  return {page,get,timers,listeners,paths,opened,rows,setItems:items=>activity=items,
+    texts:id=>flat(get(id)).map(el=>el.textContent).filter(Boolean),
+    button:(row,cls)=>flat(row).find(el=>el.className===cls),
     transition:state=>{activity=[{...activity[0],state}];},
-    tick:async()=>{const entries=[...timers];timers.clear();for(const [,timer] of entries)await timer.callback();},
+    // Runs only the activity poll, so a pending bar notice stays.
+    poll:async()=>{for(const [id,timer] of [...timers])if(timer.callback.name!=='endFlash'){timers.delete(id);await timer.callback();}},
     start:async()=>{page.window.workspaceStatus.start();await new Promise(resolve=>setImmediate(resolve));}};
 }
 
-test('bell shows unread count, preview expires, and history survives refresh without repeating notices', async()=>{
-  const session=storage(), first=notificationPage(session); await first.start();
-  assert.equal(first.get('workspace-bell').hidden,false);
-  assert.equal(first.get('workspace-notifications').hidden,true);
-  assert.equal(first.paths.includes('/api/build'),false);
-  first.transition('failed');await first.tick();
-  assert.equal(first.get('workspace-unread').textContent,'1');
-  assert.equal(first.get('workspace-notice').hidden,false);
-  assert.match(first.get('workspace-notice-text').textContent,/Failed/);
-  assert.ok([...first.timers.values()].every(timer=>timer.delay===5000));
-  await first.tick();
-  assert.equal(first.get('workspace-notice').hidden,true);
-  assert.equal(first.get('workspace-unread').textContent,'1');
-  const reloaded=notificationPage(session);reloaded.transition('failed');await reloaded.start();
-  assert.equal(reloaded.get('workspace-unread').textContent,'1');
-  assert.equal(reloaded.get('workspace-notice').hidden,true);
-  reloaded.get('workspace-bell').onclick();
-  assert.equal(reloaded.get('workspace-notifications').hidden,false);
-  assert.equal(reloaded.get('workspace-unread').hidden,true);
-  assert.equal(reloaded.get('workspace-bell').attributes['aria-expanded'],'true');
-  assert.equal(reloaded.get('workspace-activity-list').children.length,1);
-  const readAgain=notificationPage(session);readAgain.transition('failed');await readAgain.start();
-  assert.equal(readAgain.get('workspace-unread').hidden,true);
+test('tray opens from the jobs summary with running jobs and progress, and closes on Esc and outside click', async()=>{
+  const ui=trayPage();await ui.start();
+  assert.equal(ui.get('jobs-tray').hidden,true);
+  ui.get('statusbar-jobs').onclick();
+  assert.equal(ui.get('jobs-tray').hidden,false);
+  assert.equal(ui.get('statusbar-jobs').attributes['aria-expanded'],'true');
+  const [job]=ui.rows('jobs-tray-running');
+  assert.ok(ui.texts('jobs-tray-running').includes('Fixture training'));
+  assert.ok(ui.texts('jobs-tray-running').includes('40%'));
+  assert.equal(ui.button(job,'job-bar').firstChild.style.width,'40%');
+  assert.ok(ui.texts('jobs-tray-notes').includes('No notifications yet.'));
+  ui.listeners.get('keydown')({key:'Escape'});
+  assert.equal(ui.get('jobs-tray').hidden,true);
+  assert.equal(ui.get('statusbar-jobs').focused,true);
+  ui.get('statusbar-jobs').onclick();ui.listeners.get('pointerdown')({target:{}});
+  assert.equal(ui.get('jobs-tray').hidden,true);
+  ui.get('statusbar-jobs').onclick();ui.listeners.get('pointerdown')({target:ui.get('jobs-tray')});
+  assert.equal(ui.get('jobs-tray').hidden,false);
+  ui.get('statusbar-jobs').onclick();
+  assert.equal(ui.get('jobs-tray').hidden,true);
 });
 
-test('open panel reads incoming notices, task links work, and locking hides everything', async()=>{
-  const ui=notificationPage();await ui.start();ui.get('workspace-bell').onclick();
-  ui.transition('succeeded');await ui.tick();
-  assert.equal(ui.get('workspace-unread').hidden,true);
-  assert.equal(ui.get('workspace-notice').hidden,true);
-  ui.listeners.get('keydown')({key:'Escape'});
-  assert.equal(ui.get('workspace-notifications').hidden,true);
-  assert.equal(ui.get('workspace-bell').focused,true);
-  ui.get('workspace-bell').onclick();ui.listeners.get('pointerdown')({target:{}});
-  assert.equal(ui.get('workspace-notifications').hidden,true);
-  ui.transition('running');await ui.tick();ui.transition('failed');await ui.tick();
-  ui.get('workspace-notice-view').onclick();
-  assert.deepEqual(ui.opened,['dpipe']);
-  assert.equal(ui.get('workspace-unread').hidden,true);
+test('a finished job gets an unread badge and a short notice in the bar; unread survives a reload', async()=>{
+  const session=storage(), first=trayPage(session);await first.start();
+  first.transition('failed');await first.poll();
+  assert.equal(first.get('statusbar-unread').textContent,'1');
+  assert.equal(first.get('statusbar-unread').hidden,false);
+  assert.match(first.get('statusbar-jobs').attributes['aria-label'],/1 unread/);
+  assert.ok(first.get('statusbar-jobs').classes.has('is-flash'));
+  const flash=[...first.timers.values()].find(timer=>timer.callback.name==='endFlash');
+  assert.equal(flash.delay,5000);flash.callback();
+  assert.equal(first.get('statusbar-jobs').classes.has('is-flash'),false);
+  assert.equal(first.get('statusbar-unread').textContent,'1');
+  const reloaded=trayPage(session);reloaded.transition('failed');await reloaded.start();
+  assert.equal(reloaded.get('statusbar-unread').textContent,'1');
+  assert.equal(reloaded.get('statusbar-jobs').classes.has('is-flash'),false);
+  reloaded.get('statusbar-jobs').onclick();
+  const [note]=reloaded.rows('jobs-tray-notes');
+  assert.ok(reloaded.texts('jobs-tray-notes').includes('Failed'));
+  assert.ok(reloaded.button(note,'job-unread'),'unread dot while the tray is open');
+  reloaded.get('statusbar-jobs').onclick();
+  assert.equal(reloaded.get('statusbar-unread').hidden,true);
+  const readAgain=trayPage(session);readAgain.transition('failed');await readAgain.start();
+  assert.equal(readAgain.get('statusbar-unread').hidden,true);
+});
+
+test('a notification links to its job, can be dismissed alone, and Clear all empties the list', async()=>{
+  const ui=trayPage();await ui.start();
+  ui.setItems([{id:'a',kind:'download',state:'running',section:'models',label:'FLUX.1 dev',created_at:1},
+    {id:'dataset:'+'b'.repeat(32),kind:'dataset',job_id:'b'.repeat(32),state:'running',section:'datasets',label:'robot',created_at:1}]);
+  await ui.poll();
+  ui.setItems([{id:'a',kind:'download',state:'succeeded',section:'models',label:'FLUX.1 dev',created_at:1},
+    {id:'dataset:'+'b'.repeat(32),kind:'dataset',job_id:'b'.repeat(32),state:'review',section:'datasets',label:'robot',created_at:1}]);
+  await ui.poll();
+  assert.equal(ui.get('statusbar-unread').textContent,'2');
+  ui.get('statusbar-jobs').onclick();
+  let notes=ui.rows('jobs-tray-notes');
+  assert.equal(notes.length,2);
+  assert.equal(ui.get('jobs-tray-clear').hidden,false);
+  ui.button(notes[0],'job-open').onclick();
+  assert.deepEqual(ui.opened,['datasets']);
+  assert.equal(ui.page.window.pendingDatasetJob,'b'.repeat(32));
+  assert.equal(ui.get('jobs-tray').hidden,true);
+  ui.get('statusbar-jobs').onclick();
+  notes=ui.rows('jobs-tray-notes');
+  ui.button(notes[0],'job-dismiss').onclick();
+  assert.equal(ui.rows('jobs-tray-notes').length,1);
+  ui.button(ui.rows('jobs-tray-notes')[0],'job-open').onclick();
+  assert.deepEqual(ui.opened,['datasets','models']);
+  assert.equal(ui.page.window.pendingModelDownloads,true);
+  ui.get('statusbar-jobs').onclick();ui.get('jobs-tray-clear').onclick();
+  assert.equal(ui.rows('jobs-tray-notes').length,0);
+  assert.equal(ui.get('jobs-tray-clear').hidden,true);
+  assert.equal(ui.get('statusbar-unread').hidden,true);
+});
+
+test('open tray takes new notices without a flash; stop hides the tray and clears timers and listeners', async()=>{
+  const ui=trayPage();await ui.start();ui.get('statusbar-jobs').onclick();
+  ui.transition('succeeded');await ui.poll();
+  assert.equal(ui.get('statusbar-jobs').classes.has('is-flash'),false);
+  assert.ok(ui.texts('jobs-tray-notes').includes('Completed'));
   ui.page.window.workspaceStatus.stop();
-  for(const id of ['workspace-bell','workspace-notice','workspace-notifications'])assert.equal(ui.get(id).hidden,true);
+  assert.equal(ui.get('jobs-tray').hidden,true);
   assert.equal(ui.timers.size,0);assert.equal(ui.listeners.size,0);
 });
 
-test('preview interaction pauses its timeout and dismissal retains unread history', async()=>{
-  const ui=notificationPage();await ui.start();ui.transition('failed');await ui.tick();
-  assert.equal(ui.timers.size,2);
-  ui.get('workspace-notice').onfocusin();assert.equal(ui.timers.size,1);
-  ui.get('workspace-notice').onfocusout();assert.equal(ui.timers.size,2);
-  ui.get('workspace-notice-dismiss').onclick();
-  assert.equal(ui.get('workspace-notice').hidden,true);
-  assert.equal(ui.get('workspace-unread').textContent,'1');
-  assert.equal(ui.timers.size,1);
-});
-
-test('notification history is bounded and corrupt stored entries are ignored',()=>{
+test('notification history is bounded, keeps one row per job and ignores corrupt stored entries',()=>{
   const session=storage();session.setItem('lora-pilot.activity.v1',JSON.stringify({notifications:[null,{},'bad']}));
   const tracker=context.createActivityTracker(session,()=>2000);
   assert.equal(tracker.notifications.length,0);
   tracker.update(Array.from({length:30},(_,i)=>({...item('failed',String(i)),label:'Model '+i,created_at:3})));
   assert.equal(tracker.notifications.length,20);
+  tracker.update([{...item('running','29'),label:'Model 29'}]);tracker.update([{...item('succeeded','29'),label:'Model 29'}]);
+  assert.equal(tracker.notifications.filter(notice=>notice.id==='29').length,1);
   tracker.markRead();
   assert.ok(tracker.notifications.every(notice=>!notice.unread));
+  tracker.dismiss('29');assert.equal(tracker.notifications.length,19);
+  tracker.dismiss();assert.equal(tracker.notifications.length,0);
 });
 
-test('hidden notification bubble suppresses previews and keeps activity history', async()=>{
-  const ui=notificationPage();
+test('turning off job notices stops the bar flash but keeps the unread count', async()=>{
+  const ui=trayPage();
   ui.page.window.controlPilotSettings={notifications_bubble:false};
   await ui.start();
-  assert.equal(ui.get('workspace-bell').hidden,true);
-  ui.transition('failed');await ui.tick();
-  assert.equal(ui.get('workspace-notice').hidden,true);
-  assert.equal(ui.get('workspace-unread').textContent,'1');
-  ui.page.window.workspaceStatus.applySettings({notifications_bubble:true});
-  assert.equal(ui.get('workspace-bell').hidden,false);
-  ui.get('workspace-bell').onclick();
-  assert.equal(ui.get('workspace-notifications').hidden,false);
-  ui.page.window.workspaceStatus.applySettings({notifications_bubble:false});
-  assert.equal(ui.get('workspace-notifications').hidden,true);
-  assert.equal(ui.get('workspace-bell').attributes['aria-expanded'],'false');
+  ui.transition('failed');await ui.poll();
+  assert.equal(ui.get('statusbar-jobs').classes.has('is-flash'),false);
+  assert.equal(ui.get('statusbar-unread').textContent,'1');
 });
 
+test('tray times read as minutes, hours and days',()=>{
+  assert.equal(context.formatAgo(1000,20000),'just now');
+  assert.equal(context.formatAgo(0,12*60000),'12 min ago');
+  assert.equal(context.formatAgo(0,3*3600000),'3 h ago');
+  assert.equal(context.formatAgo(0,50*3600000),'2 d ago');
+});
 
 test('guided drafts retain each newly supported model family', () => {
   const draft = context.createTrainingDraft(storage());
