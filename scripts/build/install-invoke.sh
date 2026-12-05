@@ -18,10 +18,17 @@ fi
 
 create_venv /opt/venvs/invoke setuptools wheel
 
+# InvokeAI 6.14.4 pins a release removed from the MediaPipe index. Its
+# v6.14.4 uv.lock still identifies the original PyPI wheel and SHA-256.
+invoke_requirements=("invokeai[cuda]==${INVOKEAI_VERSION}")
+if [[ "${INVOKEAI_VERSION}" == "6.14.4" ]]; then
+  invoke_requirements+=("mediapipe @ https://files.pythonhosted.org/packages/2f/ee/2e9e730dc4d98c8a9541b57bad173bebddf0e4c78f179acc100248c58066/mediapipe-0.10.14-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl#sha256=a807328339e7356fda0bb14df12fedbf1d33bdf81649c5f8666b0026b1cc30b4 ; python_version == '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'")
+fi
+
 pip_install_unconstrained_in_venv /opt/venvs/invoke \
   --extra-index-url "${INVOKE_TORCH_INDEX_URL}" \
   -c /opt/pilot/config/invoke-constraints.txt \
-  "invokeai[cuda]==${INVOKEAI_VERSION}"
+  "${invoke_requirements[@]}"
 
 pip_install_unconstrained_in_venv /opt/venvs/invoke \
   --extra-index-url "${INVOKE_TORCH_INDEX_URL}" \
