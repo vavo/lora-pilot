@@ -68,7 +68,7 @@ The first authorized enable or client creation pins the current HTTPS origin whe
 
 `GET /api/build` returns `revision` and `built_at` from the image's embedded metadata. Missing or invalid fields are `null`. `GET /api/diagnostics` returns the build identity, allowlisted GPU and service fields, a collection timestamp and a plain-text `summary` suitable for copying. These endpoints use the same ControlPilot authentication policy as other API routes and do not contact remote version indexes.
 
-`GET /api/activity` returns `items`, `paused` and `unavailable`. Each item identifies its kind, state, creation time, display label, optional progress percentage and destination section. Guided training entries also identify their run. A source failure is reported in `unavailable` while other sources remain available. Responses exclude raw logs and configuration. Progress can be `null` when the source has not reported a usable percentage.
+`GET /api/activity` returns `items`, `paused` and `unavailable`. Each item identifies its kind, state, creation time, display label, optional progress percentage and destination section. Guided training entries also identify their run. Image jobs have kind `generate` and their job ID. An optional `detail` gives a short line: the step of a running image, or why the next queued training run waits. A source failure is reported in `unavailable` while other sources remain available. Responses exclude raw logs and configuration. Progress can be `null` when the source has not reported a usable percentage.
 
 ## Service Management API
 
@@ -148,6 +148,25 @@ Model pull actions take no body. Blocking pull returns `status` and `output`; ba
 Workflow plan accepts `{"optional":[]}` (optional file `name` values from the workflow catalog, not manifest model IDs). Inspect `files`, `can_install`, and `plan_id`; install requires the same selection plus `plan_id`. A stale/missing plan or failed checks returns 409. Success returns `jobs` and `installed_count`.
 
 Set the Hugging Face token with JSON `{"token":"..."}`; empty clears it. The legacy `token` query parameter takes precedence when both are supplied. Prefer JSON to keep the token out of URLs.
+
+## Generate API
+
+These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes each image. Each job is a folder under `/workspace/outputs/generate/<id>/` with `job.json` and, when done, `image.png`. The newest 200 finished jobs stay; older ones are deleted. Images stay out of `outputs/comfy` until "Save to Gallery" moves one there.
+
+| Method | Path | Input and result |
+|---|---|---|
+| `GET` | `/api/generate/options` | Per family (`sdxl`, `sd15`, `flux1`): defaults, base models with `installed`, missing text encoder or VAE IDs. Also the ComfyUI sampler and scheduler lists, or `comfy=false` when ComfyUI does not answer |
+| `GET` | `/api/loras` | Every `.safetensors` file under `models/loras`: `name`, `label`, `size_bytes`, `family` (from the training run record, else the safetensors header, else `null`) and `trigger_words`. Only the header is read |
+| `POST` | `/api/generate/jobs` | `family`, `base_model`, `prompt` (1–2,000 characters), optional `negative`, `loras` (at most 4: `name`, `strength` 0–1.5, `trigger`), `width`/`height` (512–2048, a multiple of 64), `steps` (4–60), `cfg` (1–15), `guidance` (FLUX.1, 1–10), `sampler`, `scheduler`, `seed` (0–2³²−1) and `job_id` (32 hex characters: a retried request with the same `job_id` returns the same job, also a failed one, so each new click needs a new `job_id`). Missing values use the family defaults. Returns the job |
+| `GET` | `/api/generate/jobs` | All kept jobs, newest first |
+| `GET` | `/api/generate/jobs/{id}` | One job. A running job has `step` and `steps_total`. `stale=true` means ComfyUI has not answered for 15 s |
+| `POST` | `/api/generate/jobs/{id}/cancel` | Removes a waiting prompt from the ComfyUI queue or interrupts it only when it runs. Other ComfyUI work goes on |
+| `GET` | `/api/generate/jobs/{id}/image` | The PNG of a finished job |
+| `GET` | `/api/generate/jobs/{id}/workflow` | The ComfyUI API-format workflow of the job |
+| `POST` | `/api/generate/jobs/{id}/gallery` | Moves the image to `outputs/comfy/LoRA-Pilot/Generate/<id>.png`, where the Gallery finds it |
+| `DELETE` | `/api/generate/jobs/{id}` | Deletes a finished job and its image |
+
+Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed`, `cancelled` and `interrupted`. ControlPilot chooses the ComfyUI `prompt_id` and saves it before the submission. A lost answer is resolved from ComfyUI's `/history` and `/queue`; the prompt is never sent twice. When ComfyUI restarts or stops, its jobs end as `interrupted`. A LoRA of another known family is refused; a LoRA of an unknown family adds a warning. FLUX.1 uses `FluxGuidance` and ignores the negative prompt and CFG. Trigger words are added to the prompt once, only when the prompt does not have them yet. A running training run adds a warning, not a block.
 
 ## Dataset builder API
 
