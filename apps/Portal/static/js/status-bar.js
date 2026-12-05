@@ -40,16 +40,16 @@ window.statusBar = (() => {
     up.title = spent === null ? 'Time since the box started' : 'Time since the pod started, and what it cost so far';
 
     const card = telemetry.gpus?.[0];
-    gpu.hidden = !card;
-    if (card) {
-      const use = Math.min(100, Math.max(0, Math.round(Number(card.util) || 0)));
+    gpu.hidden = !Number.isFinite(card?.util);
+    if (!gpu.hidden) {
+      const use = Math.min(100, Math.max(0, Math.round(card.util)));
       $('statusbar-gpu-value').textContent = `${use}%`;
       gpu.querySelector('.statusbar-meter i').style.width = `${use}%`;
       gpu.title = `GPU use · ${card.name || 'GPU'}`;
     }
 
     const volume = telemetry.disks?.at(-1);
-    const known = Number(volume?.total) > 0 && Number.isFinite(Number(volume?.free));
+    const known = Number(volume?.total) > 0 && Number.isFinite(volume?.free);
     disk.hidden = !known;
     if (known) {
       $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;

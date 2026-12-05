@@ -272,7 +272,7 @@ test('status bar shows uptime with spend, GPU use and free disk from existing AP
 });
 
 test('status bar hides spend outside RunPod and the GPU without one', async()=>{
-  const ui=statusBarPage({'/api/runpod/status':{enabled:false},'/api/telemetry':{uptime_seconds:59,gpus:[],disks:[]}});
+  const ui=statusBarPage({'/api/runpod/status':{enabled:false},'/api/telemetry':{uptime_seconds:59,gpus:[{name:'GPU',util:null}],disks:[{total:1024,free:null}]}});
   ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(ui.get('statusbar-up-value').textContent,'0 min');
   assert.equal(ui.get('statusbar-cost').hidden,true);
