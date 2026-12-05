@@ -52,9 +52,19 @@ window.statusBar = (() => {
     const known = Number(volume?.total) > 0 && Number.isFinite(volume?.free);
     disk.hidden = !known;
     if (known) {
-      $('statusbar-disk-value').textContent = `${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
+      // Estimated free space subtracts only the files under /workspace; other volume writers can use more.
+      const estimated = volume.estimated === true;
+      $('statusbar-disk-value').textContent = `${estimated ? '~' : ''}${formatBarGB(volume.free)} / ${formatBarGB(volume.total)} GB`;
+      disk.title = estimated ? 'Estimated free space on /workspace: other writers to the volume are not counted' : 'Free space on /workspace';
       disk.classList.toggle('is-low', volume.free / volume.total < 0.1);
     }
+  }
+
+  function setStale(stale) {
+    const readiness = $('statusbar-readiness'), note = $('statusbar-stale');
+    if (!readiness || !note) return;
+    readiness.classList.toggle('is-stale', stale);
+    note.hidden = !stale;
   }
 
   async function poll(generation) {
@@ -66,10 +76,14 @@ window.statusBar = (() => {
           if (generation !== epoch) return;
         }
         const telemetry = await fetchJson('/api/telemetry');
-        if (generation === epoch) render(telemetry);
+        if (generation === epoch) {
+          render(telemetry);
+          setStale(false);
+        }
       }
     } catch {
-      // Keep the last values; the next poll retries.
+      // Keep the last values but mark them out of date; the next poll retries.
+      if (generation === epoch && $('statusbar-up')?.hidden === false) setStale(true);
     } finally {
       if (generation === epoch) timer = setTimeout(() => poll(generation), 15000);
     }
