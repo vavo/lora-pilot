@@ -50,9 +50,11 @@ The Models catalog's **Access settings** action opens Settings directly on **Con
 
 ## Manage services and model files
 
-Open **Services** to see the running and stopped tools in one directory. Use **All**, **Running** or **Stopped** to narrow the list, then select a service. Its detail panel brings together its state, configured port, Start or Stop controls, Restart, and recent log output. Choose **View full log** when you need more context. On mobile, **Back to services** returns you to the list.
+Open **Services** to see the tools in three groups: Training (Kohya, AI Toolkit, Diffusion Pipe), Inference (ComfyUI, InvokeAI) and Tools (JupyterLab, code-server, Copilot). Each group has its own colour and icon. ControlPilot, this panel, sits alone on top. Each row shows the state, the installed version, a **Start after reboot** switch, and Start, Stop and Restart buttons. A small (i) button next to a name explains the tool. Open **Log** on a row to read its last lines, or choose **Open the full log**. A failed tool opens its log by itself.
 
-For a running tool with a browser interface, choose **Open** in its detail panel or use the shortcut beside its row. Both links use the configured service port, including RunPod proxy addresses. Protected ComfyUI opens through the ControlPilot gateway. Copilot Sidecar runs behind ControlPilot and has no direct application link.
+When a newer version exists and the tool can update, the row shows **Update available** and an **Update to** button. Today only InvokeAI can update. The other tools say "Comes with the image". If ComfyUI is running, a note tells you that it holds part of the GPU, so a training run waits until you stop it.
+
+For a running tool with a browser interface, choose **Open full tool** on its row. The link uses the configured service port, including RunPod proxy addresses. Protected ComfyUI opens through the ControlPilot gateway. Copilot Sidecar runs behind ControlPilot and has no direct application link.
 
 **VS Code Server** starts as **Not installed** on fresh images. Select it and choose **Install VS Code**. Follow the progress in the Version section, then choose **Start service** and **Open**. Installation needs internet access and 2.5 GiB free workspace space. The editor and its data persist on the workspace volume; installation does not enable auto-start. See [installation and recovery](../components/code-server.md).
 
