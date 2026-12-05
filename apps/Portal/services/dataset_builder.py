@@ -155,13 +155,22 @@ class DatasetBuilder:
     def recent(self, limit=100):
         with self.lock:
             entries = sorted(self.root.glob('*/state.json'), key=lambda p: p.stat().st_mtime, reverse=True)[:limit]
-            return [self.read(p.parent.name) for p in entries]
+            jobs = []
+            for path in entries:
+                try:
+                    jobs.append(self.read(path.parent.name))
+                except (HTTPException, OSError, ValueError, KeyError):
+                    continue  # One damaged job must not hide the others.
+            return jobs
 
     def activity(self):
         """Jobs-feed items: names, states and progress only, never prompts or messages."""
         items = []
         for job in self.recent(20):
-            state = 'running' if job['status'] in ACTIVE else ACTIVITY_STATE.get(job['status'], 'stopped')
+            if job['status'] == 'reference_review' and not job['references']:
+                continue  # Nothing made yet: the user is on the page that created it.
+            state = ('stopping' if self.stop.is_set() or job.get('finish_requested') else 'running') if job['status'] in ACTIVE \
+                else ACTIVITY_STATE.get(job['status'], 'stopped')
             # Progress counts images made in this pass; setup, references and regenerations have no count.
             total = job['items'][:3 if job.get('trial_approved') is False else None]
             made = sum(bool(x.get('file')) for x in total)

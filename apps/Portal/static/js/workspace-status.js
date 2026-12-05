@@ -81,7 +81,7 @@ window.workspaceStatus = (() => {
   function setOpen(open, focus = true) {
     $('jobs-tray').hidden = !open;
     $('statusbar-jobs').setAttribute('aria-expanded', String(open));
-    if (open) { endFlash(); signature = ''; render(last, statusMessage); }
+    if (open) { endFlash(); signature = ''; render(last, statusMessage); if (focus) $('jobs-tray').querySelector('button')?.focus({preventScroll:true}); }
     else { tracker.markRead(); render(last, statusMessage); }
     if (focus && !open) $('statusbar-jobs').focus({preventScroll:true});
   }
@@ -165,6 +165,7 @@ window.workspaceStatus = (() => {
     const notice = notices[notices.length - 1];
     flashText = `${notice.label}: ${stateLabel[notice.state] || notice.state}${notices.length > 1 ? ` · ${notices.length - 1} more` : ''}`;
     $('statusbar-jobs').classList.add('is-flash');
+    $('statusbar-jobs-live').textContent = flashText;
     clearTimeout(flashTimer); flashTimer = setTimeout(endFlash, 5000);
   }
   async function poll(generation) {

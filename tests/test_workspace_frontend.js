@@ -125,6 +125,7 @@ function trayPage(session=storage()) {
     const el={tag,hidden:false,children:[],dataset:{},style:{},textContent:'',className:'',innerHTML:'',attributes:{},classes:new Set(),
       replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},
       get firstChild(){return this.children[0];},focus(){this.focused=true;},
+      querySelector(tag){const find=el=>el.children?.find(child=>child.tag===tag)||el.children?.map(find).find(Boolean);return find(this);},
       contains(target){return this===target||this.children.some(child=>child.contains?.(target));},
       setAttribute(key,value){this.attributes[key]=value;}};
     el.classList={add:name=>el.classes.add(name),remove:name=>el.classes.delete(name)};
@@ -132,6 +133,7 @@ function trayPage(session=storage()) {
   };
   const get=id=>{if(!nodes.has(id))nodes.set(id,make(id));return nodes.get(id);};
   get('jobs-tray').hidden=true;
+  get('jobs-tray').children=['jobs-tray-running','jobs-tray-notes','jobs-tray-recent'].map(get);
   const page=vm.createContext({window:{sessionStorage:session,loadSection:section=>opened.push(section)},Date,Math,Number,JSON,
     document:{getElementById:get,createElement:make,addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)},
     setTimeout:(callback,delay)=>{timers.set(++timerId,{callback,delay});return timerId;},clearTimeout:id=>timers.delete(id),
@@ -155,6 +157,7 @@ test('tray opens from the jobs summary with running jobs and progress, and close
   ui.get('statusbar-jobs').onclick();
   assert.equal(ui.get('jobs-tray').hidden,false);
   assert.equal(ui.get('statusbar-jobs').attributes['aria-expanded'],'true');
+  assert.equal(ui.rows('jobs-tray-running')[0].children[0].focused,true,'focus moves into the tray');
   const [job]=ui.rows('jobs-tray-running');
   assert.ok(ui.texts('jobs-tray-running').includes('Fixture training'));
   assert.ok(ui.texts('jobs-tray-running').includes('40%'));
@@ -178,6 +181,7 @@ test('a finished job gets an unread badge and a short notice in the bar; unread 
   assert.equal(first.get('statusbar-unread').hidden,false);
   assert.match(first.get('statusbar-jobs').attributes['aria-label'],/1 unread/);
   assert.ok(first.get('statusbar-jobs').classes.has('is-flash'));
+  assert.equal(first.get('statusbar-jobs-live').textContent,'Fixture training: Failed');
   const flash=[...first.timers.values()].find(timer=>timer.callback.name==='endFlash');
   assert.equal(flash.delay,5000);flash.callback();
   assert.equal(first.get('statusbar-jobs').classes.has('is-flash'),false);

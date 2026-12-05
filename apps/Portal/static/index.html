@@ -17,8 +17,8 @@
   </script>
   <link rel="stylesheet" href="/css/tokens.css?v=20261205a" />
   <link rel="stylesheet" href="/css/ui.css?v=20261205c" />
-  <link rel="stylesheet" href="/css/shell.css?v=20261205c" />
-  <link rel="stylesheet" href="/css/workspace-status.css?v=20261205c" />
+  <link rel="stylesheet" href="/css/shell.css?v=20261205d" />
+  <link rel="stylesheet" href="/css/workspace-status.css?v=20261205d" />
   <link rel="stylesheet" href="/css/journey.css?v=20261205a" />
   <link rel="stylesheet" href="/css/dataset-builder.css?v=20261108c" />
   <link rel="stylesheet" href="/css/preparation-steps.css" />
@@ -63,10 +63,21 @@
         <button class="burger" id="burger" type="button" aria-label="Open navigation menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
         <button class="statusbar-jobs" id="statusbar-jobs" type="button" aria-label="Jobs and notifications" aria-expanded="false" aria-haspopup="dialog" aria-controls="jobs-tray">
           <svg class="statusbar-icon-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><svg class="statusbar-icon-busy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-          <span id="statusbar-jobs-label" role="status" aria-live="polite">Checking jobs…</span>
+          <span id="statusbar-jobs-label">Checking jobs…</span>
           <span id="statusbar-jobs-bar" class="statusbar-meter" hidden><i></i></span><span id="statusbar-jobs-pct"></span>
           <span id="statusbar-unread" class="statusbar-unread" aria-hidden="true" hidden></span>
         </button>
+        <span id="statusbar-jobs-live" class="sr-only" role="status" aria-live="polite"></span>
+        <section id="jobs-tray" class="jobs-tray" role="dialog" aria-label="Jobs and notifications" hidden>
+          <p id="jobs-tray-message" class="jobs-tray-message" hidden></p>
+          <h4>Running now</h4>
+          <div id="jobs-tray-running"></div>
+          <h4>Notifications <button id="jobs-tray-clear" type="button" hidden>Clear all</button></h4>
+          <div id="jobs-tray-notes"></div>
+          <h4 id="jobs-tray-recent-title" hidden>Recent</h4>
+          <div id="jobs-tray-recent"></div>
+          <div class="jobs-tray-foot"><span>Jobs keep running on your GPU if you close this page.</span><button id="workspace-diagnostics-open" type="button">Diagnostics</button></div>
+        </section>
         <div class="statusbar-readiness" role="group" aria-label="This box">
           <span id="statusbar-up" hidden>Up <b id="statusbar-up-value"></b><span id="statusbar-cost" hidden>· <b id="statusbar-cost-value"></b></span></span>
           <span id="statusbar-gpu" hidden>GPU <span class="statusbar-meter"><i></i></span><b id="statusbar-gpu-value"></b></span>
@@ -78,16 +89,6 @@
           <button type="button" data-theme-choice="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg></button>
           <button type="button" data-theme-choice="system" aria-pressed="true" aria-label="System theme" title="Follow the system theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg></button>
         </div>
-      <section id="jobs-tray" class="jobs-tray" role="dialog" aria-label="Jobs and notifications" hidden>
-        <p id="jobs-tray-message" class="jobs-tray-message" hidden></p>
-        <h4>Running now</h4>
-        <div id="jobs-tray-running"></div>
-        <h4>Notifications <button id="jobs-tray-clear" type="button" hidden>Clear all</button></h4>
-        <div id="jobs-tray-notes"></div>
-        <h4 id="jobs-tray-recent-title" hidden>Recent</h4>
-        <div id="jobs-tray-recent"></div>
-        <div class="jobs-tray-foot"><span>Jobs keep running on your GPU if you close this page.</span><button id="workspace-diagnostics-open" type="button">Diagnostics</button></div>
-      </section>
       </header>
       <div class="shutdown-notice" id="shutdown-notice" role="status" aria-live="polite">
         <span class="label">Shutdown in</span>
@@ -172,7 +173,7 @@
     <textarea id="diagnostics-summary" readonly aria-label="Sanitized support summary"></textarea>
     <p id="diagnostics-status" role="status"></p><div class="row gap-12"><button id="diagnostics-copy" type="button" disabled>Copy diagnostics</button><button id="diagnostics-close" class="secondary" type="button">Close</button></div>
   </dialog>
-  <script src="/js/workspace-status.js?v=20261205c"></script>
+  <script src="/js/workspace-status.js?v=20261205d"></script>
   <script src="/js/status-bar.js?v=20261205a"></script>
   <script src="/js/utils.js?v=20261003-services"></script>
   <script src="/js/screen-lifecycle.js?v=20260921c"></script>
@@ -199,6 +200,6 @@
   <script src="/js/support.js?v=20260204d"></script>
   <script src="/js/tagpilot.js?v=20261030a"></script>
   <script src="/js/mediapilot.js?v=20260921c"></script>
-  <script src="/js/main.js?v=20261205a"></script>
+  <script src="/js/main.js?v=20261205c"></script>
 </body>
 </html>

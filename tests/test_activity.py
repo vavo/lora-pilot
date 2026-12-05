@@ -62,12 +62,26 @@ class DatasetActivityTests(unittest.TestCase):
 
     def test_states_map_to_the_feed_and_interrupted_jobs_stop(self):
         write_job(self.tmp.name, '1' * 32, 'saved', mtime=4)
-        write_job(self.tmp.name, '2' * 32, 'review', mtime=3)
+        write_job(self.tmp.name, '2' * 32, 'review', mtime=3, references=['ref.png'])
         write_job(self.tmp.name, '3' * 32, 'failed', mtime=2)
         write_job(self.tmp.name, '4' * 32, 'generating', phase='setup', mtime=1)  # No worker owns it: a restart.
         states = [(item['label'], item['state'], item['progress']) for item in self.builder.activity()]
         self.assertEqual(states, [('robot_1111', 'succeeded', None), ('robot_2222', 'review', None),
                                   ('robot_3333', 'failed', None), ('robot_4444', 'stopped', None)])
+
+    def test_pausing_job_is_stopping_and_a_new_job_waits_for_its_first_image(self):
+        write_job(self.tmp.name, 'd' * 32, 'generating', mtime=2)
+        write_job(self.tmp.name, 'e' * 32, 'reference_review', phase='reference', references=[], mtime=1)
+        self.builder.active_id = 'd' * 32
+        self.builder.stop.set()
+        self.assertEqual([(item['job_id'][:1], item['state']) for item in self.builder.activity()], [('d', 'stopping')])
+
+    def test_one_damaged_job_does_not_hide_the_others(self):
+        write_job(self.tmp.name, 'f' * 32, 'saved', mtime=2)
+        broken = Path(self.tmp.name, 'config', 'dataset-builder', '0' * 32)
+        broken.mkdir(parents=True)
+        (broken / 'state.json').write_text('{bad json')
+        self.assertEqual([item['label'] for item in self.builder.activity()], ['robot_ffff'])
 
     def test_setup_and_regeneration_have_no_progress_count(self):
         write_job(self.tmp.name, 'c' * 32, 'preparing', phase='setup')
