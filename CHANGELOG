@@ -1,5 +1,9 @@
 Unreleased (November 23rd 2026)
 
+- The ControlPilot Services page shows tools in three groups: Training, Inference and Tools. Each group has its own colour and icon. Every row shows the installed version, a "Start after reboot" switch and a log you can open in place. An "Update available" label and an "Update to" button appear only for tools that can update (InvokeAI); other tools say "Comes with the image". A header label counts the updates. A note tells you when ComfyUI holds part of the GPU. The All, Running and Stopped filter and the detail panel are gone.
+
+- On a RunPod pod, the Dashboard Storage cell and the status bar now show the workspace disk instead of "Unavailable": free space of the pod volume, or used of total on a network volume. The Models page shows the "Started download" message once. On a phone, the first Settings tab is no longer cut off.
+
 - ControlPilot Settings has six tabs: General, Storage, API keys, Spending, Access and MCP. Each tab has its own address, like `#settings/keys`. Storage is now a Settings tab; the old `#storage` address opens it, and the sidebar no longer has a Storage entry. API keys holds the Hugging Face and Copilot tokens and the OpenAI, Gemini and Grok keys for Caption images. Spending shows the RunPod hourly rate and session estimate, next to the shutdown defaults. A small (i) button next to each setting explains it: hover or focus it on a computer, or tap it on a phone.
 
 - The ControlPilot Dashboard is now a hub. A hardware strip shows the GPU, VRAM in use, GPU use, free storage and the session (uptime, plus the cost on RunPod). Four cards lead to Generate, Train a LoRA, Gallery and Models, each with one line of state. On a box with no base model, the Models card is marked "Start here"; with a base model but no LoRA yet, Train a LoRA is. "Running now" lists the same jobs as the jobs tray. Hardware details and the shutdown timer stay in two collapsed sections at the bottom.

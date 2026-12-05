@@ -355,6 +355,13 @@ test('status bar hides spend outside RunPod and the GPU without one', async()=>{
   assert.equal(ui.get('statusbar-disk').hidden,true);
 });
 
+test('status bar shows used of total when only a RunPod network volume size is known', async()=>{
+  const gb=1024**3, ui=statusBarPage({'/api/runpod/status':{enabled:true},'/api/telemetry':{uptime_seconds:59,gpus:[],disks:[{total:100*gb,used:25*gb,free:null,capacity_source:'runpod'}]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-disk').hidden,false);
+  assert.equal(ui.get('statusbar-disk-value').textContent,'25.0 / 100 GB used');
+});
+
 test('status bar marks configured-capacity free space as estimated', async()=>{
   const gb=1024**3, ui=statusBarPage({'/api/runpod/status':{enabled:false},
     '/api/telemetry':{uptime_seconds:60,gpus:[],disks:[{total:50*gb,free:30*gb},{total:200*gb,free:150*gb,used:50*gb,capacity_source:'configured',estimated:true}]}});
@@ -362,6 +369,13 @@ test('status bar marks configured-capacity free space as estimated', async()=>{
   assert.equal(ui.get('statusbar-disk').hidden,false);
   assert.equal(ui.get('statusbar-disk-value').textContent,'~150 / 200 GB');
   assert.match(ui.get('statusbar-disk').title,/Estimated free space/);
+});
+
+test('status bar marks a RunPod pod volume estimate the same way', async()=>{
+  const gb=1024**3, ui=statusBarPage({'/api/runpod/status':{enabled:true},
+    '/api/telemetry':{uptime_seconds:60,gpus:[],disks:[{total:100*gb,used:40*gb,free:60*gb,capacity_source:'runpod',estimated:true}]}});
+  ui.bar.start();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(ui.get('statusbar-disk-value').textContent,'~60.0 / 100 GB');
 });
 
 test('status bar marks readings stale after a failed poll and restores them on recovery', async()=>{

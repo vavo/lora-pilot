@@ -9,38 +9,41 @@ import shlex
 from pathlib import Path
 
 
+CATEGORIES = ('training', 'inference', 'tools')
+
+
 def _service(display, port, port_env, launcher, *, role, description, icon,
-             order, open_ui=True, tensorboard=None, tensorboard_label=None, version=None):
+             order, category=None, open_ui=True, tensorboard=None, tensorboard_label=None, version=None):
     return dict(display=display, port=port, port_env=port_env, launcher=launcher,
-                role=role, description=description, icon=icon, order=order,
+                role=role, description=description, icon=icon, order=order, category=category,
                 open_ui=open_ui, tensorboard=tensorboard, tensorboard_label=tensorboard_label,
                 version=version or {})
 
 
 SERVICES = {
     'jupyter': _service('Jupyter Lab', 8888, ('JUPYTER_PORT',), 'start-jupyter.sh',
-        role='Notebooks', description='Work with notebooks and files in your workspace.', icon='docs', order=5),
+        role='Notebooks', description='Work with notebooks and files in your workspace.', icon='docs', order=5, category='tools'),
     'code-server': _service('VS Code Server', 8443, ('CODE_SERVER_PORT',), 'start-code-server.sh',
-        role='Code editor', description='Edit code and workspace files in your browser.', icon='storage', order=6),
+        role='Code editor', description='Edit code and workspace files in your browser.', icon='storage', order=6, category='tools'),
     'comfy': _service('ComfyUI', 5555, ('COMFY_PORT',), 'comfy.sh',
-        role='Image & video workflows', description='Node-based interface for image and video workflows.', icon='comfyui', order=0,
+        role='Image & video workflows', description='Node-based interface for image and video workflows.', icon='comfyui', order=0, category='inference',
         version=dict(kind='git', repo_dir='/opt/pilot/repos/ComfyUI')),
     'kohya': _service('Kohya', 6666, ('KOHYA_PORT',), 'start-kohya.sh',
-        role='LoRA training', description='Configure and train LoRAs with Kohya.', icon='models', order=2,
+        role='LoRA training', description='Configure and train LoRAs with Kohya.', icon='models', order=2, category='training',
         tensorboard='kohya', tensorboard_label='Kohya', version=dict(kind='git', repo_dir='/opt/pilot/repos/kohya_ss')),
     'diffpipe': _service('TensorBoard', 4444, ('DIFFPIPE_PORT',), 'diffusion-pipe.sh',
-        role='Training metrics', description='Follow training progress and compare your runs.', icon='dashboard', order=4,
+        role='Training metrics', description='Follow training progress and compare your runs.', icon='dashboard', order=4, category='training',
         tensorboard='diffpipe', tensorboard_label='Diffusion Pipe', version=dict(kind='git', repo_dir='/opt/pilot/repos/diffusion-pipe')),
     'invoke': _service('Invoke AI', 9090, ('INVOKEAI_PORT', 'INVOKE_PORT'), 'invoke.sh',
-        role='Image generation', description='Generate and edit images with Invoke AI.', icon='mediapilot', order=1,
+        role='Image generation', description='Generate and edit images with Invoke AI.', icon='mediapilot', order=1, category='inference',
         version=dict(kind='pip', python_bin='/opt/venvs/invoke/bin/python', package='invokeai')),
     'ai-toolkit': _service('AI Toolkit', 8675, ('AI_TOOLKIT_PORT',), 'ai-toolkit.sh',
-        role='LoRA training', description='Train and manage LoRAs with AI Toolkit.', icon='dpipe', order=3,
+        role='LoRA training', description='Train and manage LoRAs with AI Toolkit.', icon='dpipe', order=3, category='training',
         tensorboard='ai-toolkit', tensorboard_label='AI Toolkit', version=dict(kind='git', repo_dir='/opt/pilot/repos/ai-toolkit')),
     'controlpilot': _service('ControlPilot', 7878, ('PORTAL_PORT',), 'portal.sh', open_ui=False,
         role='Workspace interface', description='The interface you are using to manage your workspace.', icon='services', order=7),
     'copilot': _service('Copilot Sidecar', 7879, ('COPILOT_SIDECAR_PORT',), 'copilot-sidecar.sh', open_ui=False,
-        role='Assistant', description='Connect the workspace assistant to Copilot.', icon='settings', order=8),
+        role='Assistant', description='Connect the workspace assistant to Copilot.', icon='settings', order=8, category='tools'),
 }
 SERVICE_LOGS = {name: (f'/workspace/logs/{name}.out.log', f'/workspace/logs/{name}.err.log') for name in SERVICES}
 VERSION_SPECS = {name: spec['version'] for name, spec in SERVICES.items() if spec['version']}
@@ -69,7 +72,7 @@ def local_url(name, environ=None):
 def public_definition(name, environ=None):
     spec = SERVICES[name]
     return dict(label=spec['display'], port=service_port(name, environ), role=spec['role'],
-                description=spec['description'], icon=spec['icon'], order=spec['order'],
+                description=spec['description'], icon=spec['icon'], order=spec['order'], category=spec['category'],
                 capabilities=dict(open=spec['open_ui'], update=name in UPDATE_SPECS, install=name == 'code-server',
                     tensorboard=spec['tensorboard'], tensorboard_label=spec['tensorboard_label'],
                     disconnects_ui=name == 'controlpilot'))

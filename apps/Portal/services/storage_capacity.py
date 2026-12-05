@@ -31,8 +31,15 @@ def workspace_capacity(path, disk, data_used):
     result = dict(disk, capacity_source='filesystem', estimated=False, note='')
     allocation = workspace_allocation(path)
     if allocation.get('available'):
-        # The API knows allocation, not total usage across all volume writers.
-        return dict(result, total=int(allocation['size_gb'] * 1024 ** 3), used=data_used,
+        total = int(allocation['size_gb'] * 1024 ** 3)
+        # A pod volume mounted at the workspace has one writer, so its files are its usage.
+        # A network volume can have other writers, so its free space stays unknown.
+        if allocation.get('kind') == 'persistent' and data_used is not None and Path(allocation['mount']).resolve() == Path(path).resolve():
+            pct = min(100, int(data_used / total * 100))
+            return dict(result, total=total, used=data_used, free=max(0, total - data_used), pct=pct,
+                        alert=pct >= 80, capacity_source='runpod', estimated=True,
+                        note='RunPod allocated capacity; remaining space is estimated from workspace files.')
+        return dict(result, total=total, used=data_used,
                     free=None, pct=None, alert=False, capacity_source='runpod', estimated=False,
                     note='RunPod allocated capacity. Usage measures this workspace only; whole-volume free space is unavailable.')
     configured = os.environ.get('WORKSPACE_STORAGE_CAPACITY_GB', '').strip()

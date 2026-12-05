@@ -10,7 +10,6 @@
 .settings-tabs { display:flex; gap:2px; border-bottom:1px solid var(--line); margin:0 0 18px; overflow-x:auto; scrollbar-width:none; }
 .settings-tabs::-webkit-scrollbar { display:none; }
 .settings-tabs button { padding:9px 14px; margin-bottom:-1px; border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); font:inherit; font-size:14px; font-weight:600; cursor:pointer; white-space:nowrap; }
-.settings-tabs button:first-child { padding-left:2px; }
 .settings-tabs button:hover { color:var(--text); background:var(--hover); border-radius:8px 8px 0 0; }
 .settings-tabs button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--primary); }
 .settings-panel[hidden], .set-page [hidden] { display:none; }

@@ -45,6 +45,8 @@ test('hardware cells say Unavailable when the API omits a value and invent nothi
   assert.equal(gpuOnlyName.use.v, 'Unavailable');
   assert.equal(gpuOnlyName.disk.pct, 60);
   assert.equal(context.dashboardHardware(null, null).gpu.v, 'Unavailable');
+  const network = context.dashboardHardware({gpus: [], disks: [{total: 100 * 1024 ** 3, used: 25 * 1024 ** 3, free: null, capacity_source: 'runpod'}]}, null).disk;
+  assert.deepEqual([network.v, network.u, network.pct], ['25.0', '/ 100 GB used', 25]);
 });
 
 test('storage meters distinguish measured workspace use from free space', () => {

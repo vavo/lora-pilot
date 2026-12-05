@@ -52,7 +52,7 @@ try:
     from .services.comfy import create_router as create_comfy_router  # type: ignore
     from .services.comfy_access import read_policy, token_matches  # type: ignore
     from .services.training_api import create_router as create_training_router
-    from .services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version
+    from .services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
     from .services.activity import create_router as create_activity_router, progress as activity_progress
     from .services.model_downloads import ModelPullQueue
     from .services.storage import create_router as create_storage_router
@@ -71,7 +71,7 @@ except (ImportError, ValueError):
         from services.comfy import create_router as create_comfy_router  # type: ignore
         from services.comfy_access import read_policy, token_matches  # type: ignore
         from services.training_api import create_router as create_training_router
-        from services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version
+        from services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
         from services.activity import create_router as create_activity_router, progress as activity_progress
         from services.model_downloads import ModelPullQueue
         from services.storage import create_router as create_storage_router
@@ -89,7 +89,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.comfy import create_router as create_comfy_router  # type: ignore
         from apps.Portal.services.comfy_access import read_policy, token_matches  # type: ignore
         from apps.Portal.services.training_api import create_router as create_training_router
-        from apps.Portal.services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version
+        from apps.Portal.services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
         from apps.Portal.services.activity import create_router as create_activity_router, progress as activity_progress
         from apps.Portal.services.model_downloads import ModelPullQueue
         from apps.Portal.services.storage import create_router as create_storage_router
@@ -2450,12 +2450,20 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
         )
     spec = SERVICE_UPDATE_SPECS.get(name)
     if not spec:
+        # Not updatable here; still show the version the image shipped (see _diagnostic_specs).
+        image_spec = _diagnostic_specs.get(name, {})
+        if image_spec.get("kind") == "build":
+            revision = _build_identity()["revision"]
+            installed = f"build {revision[:7]}" if revision else None
+        else:
+            installed = _installed_service_version(image_spec) if image_spec else None
         return ServiceVersionEntry(
             name=name,
             display=display,
             source="image",
             update_supported=False,
-            detail="Managed by image build",
+            installed=installed,
+            detail="Comes with the image",
         )
 
     kind = spec.get("kind", "unknown")
@@ -2498,7 +2506,7 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
                 display=display,
                 source="git",
                 update_supported=False,
-                detail=f"Repo not found: {repo_dir}",
+                detail="Comes with the image",
             )
         branch = _git_current_branch(repo_dir) or "main"
         local_sha = _git_local_sha(repo_dir)
@@ -2511,7 +2519,7 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
             installed=installed,
             latest=None,
             update_available=False,
-            detail="Managed by image build; rebuild the image to update",
+            detail="Comes with the image",
         )
 
     return ServiceVersionEntry(

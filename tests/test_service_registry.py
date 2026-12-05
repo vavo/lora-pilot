@@ -50,6 +50,26 @@ class ServiceRegistryTests(unittest.TestCase):
         self.assertEqual(payload['kohya']['capabilities']['tensorboard'], 'kohya')
         self.assertEqual([name for name, value in payload.items() if value['capabilities']['update']], ['invoke'])
 
+    def test_every_user_service_has_a_category(self):
+        categories = {name: registry.public_definition(name)['category'] for name in registry.SERVICES}
+        self.assertEqual({name for name, value in categories.items() if value == 'training'}, {'kohya', 'ai-toolkit', 'diffpipe'})
+        self.assertEqual({name for name, value in categories.items() if value == 'inference'}, {'comfy', 'invoke'})
+        self.assertEqual({name for name, value in categories.items() if value == 'tools'}, {'jupyter', 'code-server', 'copilot'})
+        self.assertIsNone(categories['controlpilot'])  # Shown on its own, above the groups.
+
+    def test_image_services_report_a_version_without_an_update(self):
+        from apps.Portal import app as portal
+        with patch.object(portal, '_installed_service_version', return_value='4.6.5') as installed, \
+             patch.object(portal, '_build_identity', return_value={'revision': 'a' * 40, 'built_at': None}):
+            jupyter = portal._service_version_entry('jupyter')
+            copilot = portal._service_version_entry('copilot')
+        self.assertEqual(installed.call_args.args[0]['package'], 'jupyterlab')
+        self.assertEqual((jupyter.installed, jupyter.source, jupyter.update_supported), ('4.6.5', 'image', False))
+        self.assertEqual(jupyter.detail, 'Comes with the image')
+        self.assertEqual(copilot.installed, 'build aaaaaaa')
+        with patch.object(portal, '_build_identity', return_value={'revision': None, 'built_at': None}):
+            self.assertIsNone(portal._service_version_entry('copilot').installed)
+
     def test_status_rejects_errors_or_a_different_program(self):
         self.assertEqual(registry.supervisor_state('comfy', 'comfy RUNNING pid 42'), 'RUNNING')
         for output in ('comfy: ERROR (no such process)', 'kohya RUNNING pid 42', '', 'comfy surprise'):
