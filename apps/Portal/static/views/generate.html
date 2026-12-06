@@ -1,14 +1,37 @@
-<section class="journey-page generate-soon" aria-labelledby="generate-title">
-  <div class="journey-heading">
-    <h2 id="generate-title">Generate</h2>
-    <p>Type what you want, pick a model and your LoRAs, and press Generate. This page is coming in a later update.</p>
+<div class="gen-page" id="gen-page">
+  <header class="gen-head">
+    <h1>Generate</h1>
+    <p>Describe an image and press Generate. Everything else already has a good default.</p>
+  </header>
+  <div class="gen-wrap">
+    <section class="gen-col" aria-label="Image settings">
+      <div id="gen-note-comfy" class="gen-note warn" hidden>
+        <span id="gen-note-comfy-text">ComfyUI is not running. Generate needs it.</span>
+        <button id="gen-start-comfy" type="button" class="btn">Start ComfyUI</button>
+      </div>
+      <div id="gen-note-dl" class="gen-note" hidden></div>
+      <div id="gen-note-train" class="gen-note" hidden>A training run uses this GPU too. Both run slower, and a large model can run out of GPU memory.</div>
+      <p id="gen-loading" class="gen-loading">Loading models and LoRAs…</p>
+      <div id="gen-error" class="gen-card gen-state" hidden>
+        <h2>Generate could not load</h2>
+        <p id="gen-error-text"></p>
+        <button id="gen-retry" type="button" class="btn">Try again</button>
+      </div>
+      <div id="gen-empty" class="gen-card gen-state" hidden>
+        <h2 id="gen-empty-title">Get a base model first</h2>
+        <p id="gen-empty-text">Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.</p>
+        <a id="gen-empty-go" class="btn primary" href="#models" data-open-section="models">Get a base model</a>
+      </div>
+      <div id="gen-form" class="gen-card gen-form" hidden></div>
+      <p class="gen-other">Other model families: <a id="gen-other" href="#comfyui" data-open-section="comfyui">open ComfyUI</a></p>
+    </section>
+    <section class="gen-col" aria-label="Result">
+      <p id="gen-live" class="gen-live" role="status" aria-live="polite"></p>
+      <div id="gen-stage"></div>
+      <div id="gen-hist-wrap" hidden>
+        <div class="gen-sec"><h2>History</h2><span id="gen-hist-count"></span></div>
+        <div id="gen-hist" class="gen-hist"></div>
+      </div>
+    </section>
   </div>
-  <div class="journey-surface">
-    <h3>Until then, use ComfyUI</h3>
-    <p class="journey-note">ComfyUI runs on this box and uses the same models and LoRAs. Your images are saved to the Gallery.</p>
-    <div class="row wrap gap-8" style="margin-top:20px">
-      <a class="btn primary" href="#comfyui" data-open-section="comfyui">Open ComfyUI</a>
-      <a class="btn secondary" href="#mediapilot" data-open-section="mediapilot">Open Gallery</a>
-    </div>
-  </div>
-</section>
+</div>

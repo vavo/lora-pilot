@@ -10,7 +10,7 @@ let controlPilotUnlocked = false;
 window.controlPilotSettings = window.controlPilotSettings || null;
 const viewMap = {
   dashboard: { view: "/views/dashboard.html", init: screen => window.initDashboard && window.initDashboard(screen), stop: () => window.stopDashboard?.() },
-  generate: { view: "/views/generate.html", init: () => {} },
+  generate: { view: "/views/generate.html?v=20261206a", init: screen => window.initGenerate && window.initGenerate(screen), stop: () => window.stopGenerate?.() },
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261123a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
   datasets: { view: "/views/datasets.html", init: screen => window.initDatasets && window.initDatasets(screen) },
