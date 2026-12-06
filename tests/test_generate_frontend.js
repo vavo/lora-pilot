@@ -56,7 +56,7 @@ const A = 'a'.repeat(32), B = 'b'.repeat(32);
 const job = (extra = {}) => ({id: A, status: 'running', created_at: 't', finished_at: null, label: 'RealVisXL v5', warnings: [], error: null, image_url: null, gallery: null, step: 3, steps_total: 30, stale: false,
   request: {family: 'sdxl', base_model: 'realvisxl-v5', prompt: 'a fox, photo, natural light, sharp focus', negative: '', loras: [{name: 'a-sdxl.safetensors', strength: 0.8, trigger: true}], width: 1024, height: 1024, steps: 30, cfg: 7, guidance: null, sampler: 'euler', scheduler: 'normal', seed: 5, final_prompt: 'x'}, ...extra});
 
-async function mount(overrides = {}) {
+async function mount(overrides = {}, crypto = undefined) {
   const doc = fakeDom();
   const calls = [], answers = {jobs: [], comfy: {status: 'running'}, activity: {items: []}, options: structuredClone(OPTIONS), loras: {loras: LORAS}, ...overrides};
   const state = {failJobs: false};
@@ -73,9 +73,10 @@ async function mount(overrides = {}) {
     return answer;
   };
   const context = vm.createContext({document: doc, console, setTimeout, clearTimeout, AbortController, DOMException, URL, Intl, Number, Math, JSON, Date, Promise, RegExp,
-    crypto: {randomUUID: (() => { let n = 0; return () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`; })()}, confirm: () => true});
-  context.window = context; context.fetchJson = fetchJson;
-  vm.runInContext(read('screen-lifecycle') + '\n' + read('generate'), context);
+    crypto: crypto || {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true});
+  context.window = context;
+  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), context);
+  context.fetchJson = fetchJson; // utils.js defines the real one; the test replaces it.
   const screen = context.createScreenLifecycle();
   screen.poll = () => {}; // The tests call the refresh functions themselves.
   await context.initGenerate(screen);
@@ -276,4 +277,22 @@ test('API errors show their reason, start a new click, and an edit clears them',
   assert.notEqual(posted[0].job_id, posted[1].job_id, 'an answered error ends the click');
   // A poll that started before the POST answered does not drop the new job.
   assert.ok(t.page.state().jobs.some(j => j.id === posted[1].job_id));
+});
+
+test('on plain HTTP without crypto.randomUUID, Generate still posts a 32-hex job id and the handoff token is 32-hex', async () => {
+  // A LAN address over HTTP has getRandomValues but no randomUUID.
+  const bare = {getRandomValues: a => require('node:crypto').randomFillSync(a)};
+  assert.equal(bare.randomUUID, undefined);
+  const posted = [];
+  const t = await mount({'/api/generate/jobs:POST': body => { posted.push(body); return job({id: body.job_id, status: 'queued'}); }}, bare);
+  type(t, 'a fox');
+  await t.page.submit();
+  assert.equal(posted.length, 1);
+  assert.match(posted[0].job_id, /^[a-f0-9]{32}$/);
+  await t.page.submit();
+  assert.notEqual(posted[1].job_id, posted[0].job_id);
+  // The handoff to ComfyUI makes its token the same way.
+  t.context.loadSection = () => {};
+  t.answers['/api/generate/jobs/' + A + '/workflow:GET'] = {nodes: []};
+  assert.match(t.context.randomHexId(), /^[a-f0-9]{32}$/);
 });

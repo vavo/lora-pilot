@@ -562,6 +562,10 @@ def _comfy_gateway_authenticated(request) -> bool:
     except HTTPException:
         return False
     if not policy["enabled"]:
+        # Protection off: open to any caller, but a browser page on another site must not write.
+        # The proxy strips Origin, so ComfyUI cannot check it. A request with no Origin (curl) passes.
+        if "origin" in request.headers and (request.scope["type"] == "websocket" or request.method not in {"GET", "HEAD", "OPTIONS"}):
+            return _same_origin(request)
         return True
     if token_matches(request.headers.get("authorization", ""), policy):
         return True

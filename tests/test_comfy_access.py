@@ -206,6 +206,39 @@ class ComfyAccessTests(unittest.TestCase):
             self.assertNotIn('x-secret', headers)
             self.assertNotIn('origin', headers)
 
+    def test_protection_off_checks_a_supplied_origin_before_the_proxy_strips_it(self):
+        import httpx
+        from starlette.websockets import WebSocketDisconnect
+        real_client = httpx.AsyncClient
+        seen = []
+        class Body(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield b'ok'
+        async def upstream(request):
+            seen.append((request.method, dict(request.headers)))
+            return httpx.Response(200, stream=Body())
+        def client(**kwargs):
+            return real_client(transport=httpx.MockTransport(upstream), **kwargs)
+        self.policy(enabled=False)
+        with patch('apps.Portal.services.comfy.httpx.AsyncClient', side_effect=client):
+            # Same-origin write passes and the proxy removes Origin.
+            response = self.client.post('/comfy/api/prompt', json={}, headers=self.origin)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('origin', seen[-1][1])
+            # No Origin (curl) keeps working.
+            self.assertEqual(self.client.post('/comfy/api/prompt', json={}).status_code, 200)
+            self.assertEqual(len(seen), 2)
+            # A foreign Origin on a write never reaches ComfyUI.
+            for method in ['POST', 'PUT', 'PATCH', 'DELETE']:
+                response = self.client.request(method, '/comfy/api/prompt', headers={'Origin': 'https://evil.example'})
+                self.assertIn(response.status_code, {401, 403})
+            # A read is not a write: it still passes.
+            self.assertEqual(self.client.get('/comfy/system_stats', headers={'Origin': 'https://evil.example'}).status_code, 200)
+            self.assertEqual(len(seen), 3)
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect('/comfy/ws', headers={'Origin': 'https://evil.example'}):
+                pass
+
     def test_websocket_relays_binary_and_text_and_preserves_client_id(self):
         import asyncio
         from contextlib import asynccontextmanager

@@ -32,7 +32,7 @@
     const list = (state.options?.families || []).filter(selectable);
     return list.find(f => f.id === "sdxl") || list[0] || null;
   };
-  const newJobId = () => crypto.randomUUID().replaceAll("-", "");
+  const newJobId = () => window.randomHexId();
   const styleOf = id => STYLES.find(s => s.id === id) || STYLES[0];
   const loraName = (state, name) => state.loras.find(l => l.name === name)?.label || name.split("/").pop().replace(/\.safetensors$/, "");
 
@@ -594,7 +594,7 @@
   async function openInComfy(getWorkflow, download) {
     try {
       const workflow = await getWorkflow();
-      window.pendingComfyWorkflow = {workflow, kind: "generate", token: crypto.randomUUID(), ...(download ? {download} : {})};
+      window.pendingComfyWorkflow = {workflow, kind: "generate", token: window.randomHexId(), ...(download ? {download} : {})};
       window.loadSection("comfyui");
     } catch (error) { if (G?.screen.active) { G.error = errorText(error).text; renderJobs(); syncStatus(); } }
   }
