@@ -5,6 +5,8 @@
   let reviewPlan = null, reviewOptional = [], installing = false;
   let tab = "installed", task = "all", query = "", familyFilter = "all", typeFilter = "all", sort = "rec", familyId = null, selectedKey = null, visible = PAGE;
   let modelScreen = null, statusUnavailable = false, deleting = null;
+  let requires = {};  // base model name -> required file names; a name that is missing means unknown
+  const basePick = new Map(), gettingMissing = new Set(), missingErrors = new Map();
   const starting = new Set();
   const $ = id => document.getElementById(id);
   const families = () => window.modelFamilies;
@@ -51,8 +53,9 @@
   const andList = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] || "";
   const lower = text => text.charAt(0).toLowerCase() + text.slice(1);
   function splitUsers(users) {
-    const used = [], extra = [];
+    const used = [], extra = [], needed = [];
     users.forEach(u => {
+      if (u.kind === "base_model") { needed.push(u.label); return; }
       const trained = /^(.*) was trained on it$/.exec(u.label);
       if (u.kind === "family") used.push(u.label);
       else if (u.kind === "feature") used.push(lower(u.label));
@@ -60,13 +63,13 @@
       else if (u.kind === "training_run" && trained) used.push(trained[1]);
       else extra.push(u.label);
     });
-    return { used, extra };
+    return { used, extra, needed };
   }
   function usedByLine(item) {
     if (!item) return "Not used by anything we know of";
-    const { used, extra } = splitUsers(item.users || []);
+    const { used, extra, needed } = splitUsers(item.users || []);
     const shown = used.length > 3 ? [...used.slice(0, 3), `${used.length - 3} more`] : used;
-    const parts = [...(shown.length ? [`Used by ${andList(shown)}`] : []), ...extra];
+    const parts = [...(shown.length ? [`Used by ${andList(shown)}`] : []), ...(needed.length ? [`Needed by ${andList(needed)}`] : []), ...extra];
     return parts.join(". ") || "Not used by anything we know of";
   }
   const ADVICE = { active_run: "Cancel it or wait.", comfy_job: "Wait for it to finish or cancel it in ComfyUI.", download: "Wait for the download to finish." };
@@ -81,7 +84,9 @@
     if (item) {
       const family = item.users.filter(u => u.kind === "family").map(u => u.label);
       if (family.length) users.push(`Required by ${andList(family)}`);
-      item.users.filter(u => u.kind !== "family").forEach(u => users.push(
+      const needed = item.users.filter(u => u.kind === "base_model").map(u => u.label);
+      if (needed.length) users.push(`Needed by ${andList(needed)}`);
+      item.users.filter(u => u.kind !== "family" && u.kind !== "base_model").forEach(u => users.push(
         u.kind === "feature" ? `Used for ${lower(u.label)}` :
         u.kind === "shared_file" ? `Another catalog entry uses the same file: ${u.label.replace(/^Same file as /, "")}` : u.label));
       if (!users.length && !item.blockers.length) notes.push("Nothing we know of uses this file.");
@@ -112,13 +117,43 @@
     return { busy, label: starting ? "Starting…" : job?.state === "queued" ? "Queued…" : "Downloading…",
       showBar: busy && !!job && !stale, last: busy && !!job && stale ? `Last known: ${job.state === "queued" ? "queued" : "downloading"}` : "" };
   }
+  // The files a base model needs, each with its own state, and the one action that gets all that is missing.
+  // A file is "downloading" while a job runs or starts, and is then not counted again.
+  function requiredView(baseName, table, list, jobList, startingNames, stale) {
+    const names = table?.[baseName];
+    if (!names) return null;
+    const item = (name, isBase) => {
+      const model = list.find(m => m.name === name), job = jobList.find(j => j.name === name);
+      const view = downloadView(job, startingNames.has(name), stale);
+      const state = model?.installed ? "installed" : view.busy ? "downloading" : job?.state === "error" ? "failed" : "missing";
+      return { name, isBase, state, size: model ? sizeOf(model) : 0, last: view.last, wait: view.label.replace("…", ""),
+        pct: state === "downloading" && view.showBar && typeof job.progress_pct === "number" ? Math.round(Math.max(0, Math.min(100, job.progress_pct))) : null,
+        error: state === "failed" ? job.error || job.last_line || "Download failed. Get it again when ready." : "" };
+    };
+    const items = [item(baseName, true), ...names.map(n => item(n, false))];
+    const todo = items.filter(i => i.state === "missing" || i.state === "failed");
+    const files = todo.filter(i => !i.isBase).length, baseTodo = todo.some(i => i.isBase);
+    const bytes = todo.reduce((sum, i) => sum + i.size, 0), busy = items.some(i => i.state === "downloading");
+    const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const tail = bytes ? ` · ${modelBytes(bytes)}` : "";
+    const label = baseTodo ? (files ? `Get ${baseName} and ${plural(files, "required file")}${tail}` : `Get ${baseName}${tail}`) :
+      todo.length ? `Get ${plural(todo.length, "missing file")}${tail}` : busy ? "Downloading…" : "";
+    return { items, count: todo.length, bytes, label, busy, empty: names.length === 0, complete: !todo.length && !busy };
+  }
+  // How many required files of a base model are not installed (for the pill on the Installed tab).
+  const missingFileCount = (baseName, table, list) => (table?.[baseName] || []).filter(n => !list.find(m => m.name === n)?.installed).length;
+  // Default base model of a family detail: the one clicked, else the first installed, else the first.
+  function pickBase(bases, picked, clicked) {
+    const names = bases.map(m => m.name);
+    return [picked, clicked].find(n => names.includes(n)) || bases.find(m => m.installed)?.name || names[0];
+  }
   // Where the page opens. Coming back from Settings keeps the tab, the family and the filters.
   function startState(returning, prev, hash, pendingDownloads) {
     if (pendingDownloads) return { tab: "installed", familyId: null, selectedKey: null, keep: false };
     if (returning) return { tab: prev.tab, familyId: prev.familyId, selectedKey: prev.selectedKey, keep: true };
     return { tab: /^#models\/add\b/.test(hash) ? "add" : "installed", familyId: null, selectedKey: null, keep: false };
   }
-  window.modelsLogic = { fileType, otherNote, detailsAction, downloadView, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!bytes) return "0 B";
@@ -238,6 +273,8 @@
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
     const key = model ? model.name : file.path;
     title.append(element("strong", "", model ? model.name : file.name), pill(model ? typeLabel(model) : fileType(file)));
+    const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
+    if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
     if (model) facts.push(window.modelFamilyFor(model).title);
     else facts.push(file.path);
@@ -517,6 +554,7 @@
       select.onchange = () => { selectedWorkflows.set(family.id, select.value); render(); };
       label.append(select); body.append(label);
     }
+    renderBaseNeeds(body, family);
     const refs = requirements(family);
     if (refs.length) {
       body.append(element("h4", "", "Required files"));
@@ -569,6 +607,67 @@
     }
     body.append(element("p", "models-note", "Installed means files were found. Generation has not been verified."));
     if (changedFamily) body.scrollTop = 0;
+  }
+  const STATE_LABEL = { installed: "Installed", missing: "Missing", failed: "Failed", downloading: "Downloading" };
+  function renderBaseNeeds(body, family) {
+    const bases = members(family).filter(m => typeKey(m) === "base" && requires[m.name]);
+    if (!bases.length) return;
+    const baseName = pickBase(bases, basePick.get(family.id), selectedKey);
+    const view = requiredView(baseName, requires, models, jobs, starting, statusUnavailable);
+    const block = element("section", "models-needs");
+    block.setAttribute("aria-label", "Required files");
+    block.append(element("h4", "", "Required files"));
+    if (bases.length > 1) {
+      const label = element("label", "models-workflow-choice", "Base model");
+      const select = element("select");
+      select.setAttribute("aria-label", "Base model");
+      select.dataset.modelAction = "base-pick"; select.dataset.modelValue = family.id;
+      bases.forEach(m => select.add(new Option(m.installed ? `${m.name} · installed` : m.name, m.name)));
+      select.value = baseName;
+      select.onchange = () => { basePick.set(family.id, select.value); missingErrors.delete(select.value); render(); };
+      label.append(select); block.append(label);
+    }
+    if (view.empty) {
+      block.append(element("p", "models-note", "Nothing else needed. The VAE and text encoders are built into this model."));
+      body.append(block);
+      return;
+    }
+    const list = element("ul", "models-needs-list");
+    view.items.forEach(i => {
+      const row = element("li", "models-need");
+      const head = element("div", "models-need-head");
+      head.append(element("strong", "", i.name), element("span", "models-need-size", i.size ? modelBytes(i.size) : ""));
+      const state = i.state === "downloading" ? (i.pct != null ? `Downloading ${i.pct}%` : i.last || i.wait) : STATE_LABEL[i.state];
+      head.append(badge(state, i.state === "installed" ? "installed" : i.state === "failed" ? "failed" : i.state === "downloading" ? "pending" : "missing"));
+      row.append(head);
+      if (i.isBase) row.append(element("small", "", "Base model"));
+      if (i.pct != null) row.append(progress({ name: i.name, progress_pct: i.pct }));
+      if (i.error) row.append(element("p", "models-error", i.error));
+      list.append(row);
+    });
+    block.append(list);
+    const error = missingErrors.get(baseName);
+    if (view.label) {
+      const go = button(gettingMissing.has(baseName) ? "Starting…" : view.label, "get-missing", baseName, "btn primary models-review");
+      if (gettingMissing.has(baseName) || !view.count) go.setAttribute("aria-disabled", "true");  // stays focusable, so a re-render keeps focus
+      block.append(go);
+    } else if (view.complete) block.append(element("p", "models-note", "All installed. Nothing else to get."));
+    if (error) {
+      const err = element("p", "models-error", error); err.setAttribute("role", "alert");
+      block.append(err);
+      if (/API keys/.test(error)) block.append(button("Open API keys", "settings", "", "models-text-button"));
+    }
+    body.append(block);
+  }
+  async function getMissing(name) {
+    const screen = modelScreen;
+    if (gettingMissing.has(name)) return;
+    gettingMissing.add(name); missingErrors.delete(name); render();
+    try {
+      const result = await screen.json(`/api/models/${encodeURIComponent(name)}/get-missing`, { method: "POST" });
+      jobs = jobs.filter(j => !result.jobs.some(next => next.name === j.name)).concat(result.jobs);
+    } catch (error) { if (!screen.active) return; missingErrors.set(name, errorText(error)); }
+    finally { if (screen.active) { gettingMissing.delete(name); render(); } }
   }
   function requirementRow(ref) {
     if (ref.model) return fileRow(ref.model);
@@ -649,9 +748,10 @@
   async function refresh() {
     const screen = modelScreen.latest("catalog");
     try {
-      const [list, activity, catalog] = await Promise.all([screen.json("/api/models"), screen.json("/api/models/pulls"), screen.json("/api/models/workflows")]);
+      const [list, activity, catalog, table] = await Promise.all([screen.json("/api/models"), screen.json("/api/models/pulls"), screen.json("/api/models/workflows"),
+        screen.json("/api/models/requirements").catch(() => null)]);  // unknown requirements show nothing
       if (!screen.active || !$("models-page")) return;
-      models = list; jobs = activity.jobs || []; workflows = catalog.workflows || []; loaded = true;
+      requires = table?.requires || {}; models = list; jobs = activity.jobs || []; workflows = catalog.workflows || []; loaded = true;
       statusUnavailable = false;
       message(""); render();
       // Usage is a second read: a 404 or a failure means "unknown", not a broken page.
@@ -694,6 +794,7 @@
   }
   function openFamily(id, key) {
     familyId = id; selectedKey = key || null;
+    basePick.delete(id);
     message("");
     render();
     if (window.matchMedia("(max-width: 1000px)").matches) $("models-detail").scrollIntoView({ block: "start", behavior: "smooth" });
@@ -727,6 +828,14 @@
         window.loadSection("settings");
         break;
       case "download": await download(value); break;
+      case "get-missing": if (control.getAttribute("aria-disabled") !== "true") await getMissing(value); break;
+      case "missing": {
+        const model = models.find(m => m.name === value);
+        tab = "add"; window.history?.replaceState(null, "", "#models/add");
+        openFamily(window.modelFamilyFor(model).id, value);
+        $("models-detail-close").focus({ preventScroll: true });
+        break;
+      }
       case "copy":
         try {
           const model = models.find(m => m.name === value);
@@ -750,7 +859,7 @@
   window.stopModels = function () { modelScreen?.dispose(); $("models-install-dialog")?.close(); closeDelete(); };
   window.initModels = async function (screen = window.createScreenLifecycle()) {
     modelScreen = screen;
-    installing = false; starting.clear(); deleting = null; loaded = false; usage = undefined; statusUnavailable = false;
+    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
     tab = start.tab; familyId = start.familyId; selectedKey = start.selectedKey;

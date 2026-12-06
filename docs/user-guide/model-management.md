@@ -14,6 +14,8 @@ The review shows required files, installed files it can reuse, download sizes, d
 
 The requirements come from the four bundled workflow graphs. If you edit a graph or import another version, check its requirements as a separate workflow. Other catalog families expose individual models and components; select the variants that match the tool and workflow you intend to use.
 
+For an image base model, the details panel lists **Required files**: the VAE and text encoders it needs, each marked installed, missing, downloading or failed. SDXL checkpoints carry these files, so they need nothing else. One button gets the base model and every missing file. It first checks Hugging Face access and free disk space and starts nothing when a check fails; a gated model such as FLUX.1 dev needs its license accepted and a token in **Settings → API keys**. Files that several families share, such as the FLUX autoencoder, download once. On **Installed**, a base model that misses files shows how many.
+
 ![Models catalog preview with LTX-2.5 component requirements and installation status](../assets/images/home/models.png)
 
 *Catalog preview with illustrative data from [lorapilot.com](https://lorapilot.com/); available models and status depend on your workspace.*

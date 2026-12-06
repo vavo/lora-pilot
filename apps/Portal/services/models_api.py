@@ -1,15 +1,17 @@
 """Models HTTP API. Paths and secret access are supplied by the Portal host."""
 import os
 import re
+import shutil
 import sys
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import model_downloads, model_install, model_usage, models as models_service
+from . import model_downloads, model_install, model_requirements, model_usage, models as models_service
 from .model_downloads import DownloadActiveError, ModelPullQueue
 
 
@@ -137,6 +139,40 @@ def create_router(
         names = [item["model_name"] for item in plan["files"] if item["state"] != "installed"]
         jobs = queue.start_workflow(names, lambda name: any(m.name == name and m.installed for m in list_models()))
         return {"jobs": jobs, "installed_count": plan["installed_count"]}
+
+    @router.get("/api/models/requirements")
+    def model_requirements_table():
+        return {"requires": model_requirements.table()}
+
+    @router.post("/api/models/{name}/get-missing")
+    def get_missing(name: str):
+        """Download a base model and the files it needs. Files that are installed or downloading are not started again."""
+        entries = list_models()
+        model_name = _resolve_model_name(name, entries)
+        by_name = {entry.name: entry for entry in entries}
+        wanted = [model_name, *model_requirements.table().get(model_name, [])]
+        unknown = [item for item in wanted if item not in by_name]
+        if unknown:
+            raise HTTPException(status_code=409, detail=f"{', '.join(unknown)} is not in the model catalog. Restore the default manifest entries first.")
+        busy = {job["name"] for job in queue.list_jobs()["jobs"] if job["state"] in ("running", "queued")}
+        missing = [by_name[item] for item in wanted if not by_name[item].installed]
+        new = [entry for entry in missing if entry.name not in busy]
+        token = token_reader()
+        checked = [entry for entry in new if entry.kind == "hf_file"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            checks = dict(zip([entry.name for entry in checked], pool.map(lambda e: model_install.check_source(e.source, token), checked)))
+        errors = [f"{name}: {check['error']}" for name, check in checks.items() if check.get("error")]
+        if errors:
+            raise HTTPException(status_code=409, detail=" ".join(errors))
+        # The size the source reports wins; the manifest size is the fallback.
+        need = sum(checks.get(entry.name, {}).get("size_bytes") or entry.expected_size_bytes or 0 for entry in new)
+        free = shutil.disk_usage(models_dir if models_dir.exists() else models_dir.parent).free
+        if need > free:
+            raise HTTPException(status_code=409, detail=f"Not enough free disk space: the missing files need {need / 1024 ** 3:.1f} GiB "
+                                                        f"and {free / 1024 ** 3:.1f} GiB is free. Delete models you do not use, then try again.")
+        jobs = queue.start_workflow([entry.name for entry in missing],
+                                    lambda item: any(m.name == item and m.installed for m in list_models()))
+        return {"jobs": jobs}
 
     @router.post("/api/models/{name}/pull")
     def pull_model(name: str):

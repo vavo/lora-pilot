@@ -59,7 +59,7 @@ def check_source(source: str, token: str | None) -> dict:
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status in (401, 403):
-            return {"error": "Access denied. Accept the source license and add an authorized Hugging Face token in Settings."}
+            return {"error": "Access denied. Accept the source license and add an authorized Hugging Face token in Settings → API keys."}
         if status == 404:
             return {"error": "Source file was not found or is private."}
         # Provider exceptions may include request headers. Never expose them to the UI.
