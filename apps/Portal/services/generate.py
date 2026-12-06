@@ -630,6 +630,12 @@ def create_router(generator):
     def loras():
         return {'loras': generator.loras()}
 
+    @router.post('/generate/workflow')
+    def workflow_only(req: GenerateRequest):
+        """The ComfyUI workflow of a request, checked like a job but not sent, for "Open in ComfyUI"."""
+        request, workflow, warnings, _ = generator.prepare(req, req.job_id or uuid.uuid4().hex)
+        return {'workflow': workflow, 'final_prompt': request['final_prompt'], 'seed': request['seed'], 'warnings': warnings}
+
     @router.get('/generate/jobs')
     def jobs():
         return {'jobs': [generator.public(job) for job in generator.list()]}
