@@ -162,6 +162,8 @@ def create_router(
         with ThreadPoolExecutor(max_workers=4) as pool:
             checks = dict(zip([entry.name for entry in checked], pool.map(lambda e: model_install.check_source(e.source, token), checked)))
         errors = [f"{name}: {check['error']}" for name, check in checks.items() if check.get("error")]
+        errors += [f"{entry.name}: {model_install.SIZE_CHANGED}" for entry in checked
+                   if model_install.size_changed(entry.size_is_exact, entry.expected_size_bytes, checks[entry.name].get("size_bytes"))]
         if errors:
             raise HTTPException(status_code=409, detail=" ".join(errors))
         # The size the source reports wins; the manifest size is the fallback.

@@ -66,6 +66,14 @@ def check_source(source: str, token: str | None) -> dict:
         return {"error": "Could not verify source access. Check connectivity and review again."}
 
 
+SIZE_CHANGED = "Source size changed. Update the manifest before installing."
+
+
+def size_changed(is_exact: bool, catalog_size, source_size) -> bool:
+    """True when the source reports another size than an exact catalog byte count. A rounded estimate may differ."""
+    return bool(source_size and is_exact and catalog_size != source_size)
+
+
 def installation_plan(workflow_id: str, optional: list[str], entries: list, root: Path, token: str | None) -> dict:
     selected = workflow(workflow_id)
     optional_names = {ref["name"] for ref in selected["files"] if ref["optional"]}
@@ -93,8 +101,8 @@ def installation_plan(workflow_id: str, optional: list[str], entries: list, root
     with ThreadPoolExecutor(max_workers=4) as pool:
         checks = pool.map(lambda item: check_source(item["source"], token), missing)
         for item, check in zip(missing, checks):
-            if check.get("size_bytes") and item["size_is_exact"] and item["size_bytes"] != check["size_bytes"]:
-                item["error"] = "Source size changed. Update the manifest before installing."
+            if size_changed(item["size_is_exact"], item["size_bytes"], check.get("size_bytes")):
+                item["error"] = SIZE_CHANGED
             item.update(check)
 
     # Reserve the full replacement size even when a legacy copy might be reused.

@@ -56,6 +56,23 @@ class ModelRequirementsTests(unittest.TestCase):
         self.assertEqual([], table["realvisxl-v5"])
         self.assertIn("lumina2-base", model_requirements.needed_by()["flux1-ae"])
 
+    def test_realistic_vision_variants_need_vae_ft_mse(self):
+        table = model_requirements.table()
+        self.assertEqual(["vae-ft-mse"], [name for name in table["realistic-vision"] if name == "vae-ft-mse"])
+        self.assertIn("vae-ft-mse", table["realistic-vision-v6-sd15"])
+        self.manifest.write_text(MANIFEST + "vae-ft-mse|hf_file|org/vae:vae.safetensors|vae/vae-ft-mse||10\n"
+                                 + "".join(f"{name}|hf_file|org/rv:{name}.safetensors|checkpoints||10\n"
+                                           for name in ("realistic-vision", "realistic-vision-v6-sd15")))
+        for name in ("realistic-vision", "realistic-vision-v6-sd15"):
+            with self.subTest(name=name):
+                self.write(f"checkpoints/{name}.safetensors")
+                self.started.clear()
+                for job in list(self.queue.jobs.values()):
+                    job.state = "done"
+                response = self.client.post(f"/api/models/{name}/get-missing")
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertIn("vae-ft-mse", self.started)
+
     def test_requirements_endpoint(self):
         body = self.client.get("/api/models/requirements").json()
         self.assertEqual(["lumina2-gemma2", "flux1-ae"], body["requires"]["lumina2-base"])
@@ -110,6 +127,19 @@ class ModelRequirementsTests(unittest.TestCase):
             response = self.client.post("/api/models/flux1-dev/get-missing")
         self.assertEqual(409, response.status_code)  # 4 files x 50 bytes; the manifest says 10 each
         self.assertEqual([], self.started)
+
+    def test_exact_size_mismatch_is_refused_but_a_rounded_estimate_proceeds(self):
+        self.check.return_value = {"size_bytes": 11}
+        response = self.client.post("/api/models/realvisxl-v5/get-missing")
+        self.assertEqual(409, response.status_code)
+        self.assertIn("realvisxl-v5: Source size changed", response.json()["detail"])
+        self.assertEqual([], self.started)
+        self.manifest.write_text(MANIFEST.replace("checkpoints||10", "checkpoints||1.5GB"))
+        self.check.return_value = {"size_bytes": 1_600_000_000}
+        with patch.object(models_api.shutil, "disk_usage", return_value=Disk(10**10, 0, 10**10)):
+            response = self.client.post("/api/models/realvisxl-v5/get-missing")
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual(["realvisxl-v5"], self.started)
 
     def test_every_gated_file_is_named(self):
         self.check.side_effect = lambda source, token: {"error": "Access denied."}

@@ -23,6 +23,8 @@ OTHER_BASES = {
     'iris3b-base': ['iris3b-qwen3vl-4b-bf16'],
 }
 
+NO_VAE_SD15 = ('realistic-vision', 'realistic-vision-v6-sd15')
+
 
 def table() -> dict[str, list[str]]:
     """Map each known base model to the files it needs. An empty list means it needs nothing else."""
@@ -33,6 +35,8 @@ def table() -> dict[str, list[str]]:
             result[base] = needed
     for base in BASE_MODELS['sdxl']:
         result[base] = []  # SDXL checkpoints carry their VAE and text encoders.
+    for base in NO_VAE_SD15:
+        result[base] = [*result.get(base, []), 'vae-ft-mse']  # These checkpoints have no VAE. Guided training supplies this one.
     return {**result, **OTHER_BASES}
 
 
