@@ -12,7 +12,7 @@ const viewMap = {
   dashboard: { view: "/views/dashboard.html", init: screen => window.initDashboard && window.initDashboard(screen), stop: () => window.stopDashboard?.() },
   generate: { view: "/views/generate.html", init: () => {} },
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
-  models: { view: "/views/models.html?v=20261123a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
+  models: { view: "/views/models.html?v=20261206a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
   datasets: { view: "/views/datasets.html", init: screen => window.initDatasets && window.initDatasets(screen) },
   mediapilot: { view: "/views/mediapilot.html?v=20260905a", init: screen => window.initMediapilot && window.initMediapilot(screen) },
   comfyui: { view: "/views/comfyui.html", init: screen => window.initComfyUI && window.initComfyUI(screen), stop: () => window.stopComfyUI?.() },
@@ -191,8 +191,8 @@ async function loadSection(section) {
   contentEl.innerHTML = viewCache[section];
   // run initializer
   currentSection = section;
-  // Keep a "#settings/<tab>" deep link until Settings picks its tab.
-  history.replaceState(null, "", section === "settings" && location.hash.startsWith("#settings/") ? location.hash : `#${section}`);
+  // Keep a "#settings/<tab>" or "#models/add" deep link until that page picks its tab.
+  history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") ? location.hash : `#${section}`);
   window.scrollTo(0, 0);
   try {
     await viewMap[section].init(screen);

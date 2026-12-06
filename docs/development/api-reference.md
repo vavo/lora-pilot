@@ -137,13 +137,15 @@ python3 -m unittest discover -s tests -p 'test_model_install.py'
 | `GET` | `/api/models/{name}/pull/status` | Pull job status |
 | `GET` | `/api/models/pulls` | Recent pull jobs |
 | `POST` | `/api/models/{name}/delete` | Deletes mapped model files |
+| `GET` | `/api/models/usage` | Who uses each model file; weight files the manifest does not know |
+| `POST` | `/api/models/files/delete` | Deletes one unknown weight file |
 | `GET` | `/api/models/workflows` | Bundled workflow requirements |
 | `POST` | `/api/models/workflows/{workflow_id}/plan` | Reviews selected files, source access and storage |
 | `POST` | `/api/models/workflows/{workflow_id}/install` | Revalidates the plan and queues missing files |
 | `POST` | `/api/hf-token` | Set HF token (query or JSON body) |
 | `GET` | `/api/hf-token` | Returns `{ "set": bool }` |
 
-Model pull actions take no body. Blocking pull returns `status` and `output`; background start returns a job, and polling can return `state` values `idle`, `queued`, `running`, `done`, or `error`. Jobs include `name`, `pid`, nullable `progress_pct`, `last_line`, `error`, timestamps and `output_tail`. `/api/models/pulls` wraps the list in `jobs`. Delete returns `status` and `deleted`, and rejects active downloads with 409.
+Model pull actions take no body. Blocking pull returns `status` and `output`; background start returns a job, and polling can return `state` values `idle`, `queued`, `running`, `done`, or `error`. Jobs include `name`, `pid`, nullable `progress_pct`, `last_line`, `error`, timestamps and `output_tail`. `/api/models/pulls` wraps the list in `jobs`. Delete returns `status` and `deleted`. It rejects with 409 an active download, a queued or running training run that needs the file, a ComfyUI job that names it, and a ComfyUI queue that could not be read (a stopped ComfyUI counts as no jobs). `/api/models/usage` returns `comfy_checked`, `models` (only names with `users` or `blockers`; each item has `kind`, `label` and, for runs, `run_id`) and `files` (`path`, `name`, `directory`, `size_bytes`, `modified`, `users`, `blockers`), plus `truncated` after 2000 files. `/api/models/files/delete` takes `{"path": "<path under models>"}`. It returns 400 for an absolute, hidden, symlinked or non-weight path, 404 for a missing file, and 409 when a catalog entry owns the file or something uses it.
 
 Workflow plan accepts `{"optional":[]}` (optional file `name` values from the workflow catalog, not manifest model IDs). Inspect `files`, `can_install`, and `plan_id`; install requires the same selection plus `plan_id`. A stale/missing plan or failed checks returns 409. Success returns `jobs` and `installed_count`.
 
