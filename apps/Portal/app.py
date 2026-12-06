@@ -1084,6 +1084,7 @@ app.include_router(create_models_router(
     MANIFEST, DEFAULT_MANIFEST, MODELS_DIR, CONFIG_DIR,
     token_reader=lambda: _read_secret_env_var("HF_TOKEN"),
     pull_timeout=MODEL_PULL_TIMEOUT_SECONDS, queue=_model_downloads,
+    runs=lambda: _training_queue.list(),
 ))
 app.include_router(dpipe_router)
 app.include_router(create_runpod_router(WORKSPACE_ROOT))

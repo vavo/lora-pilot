@@ -4,35 +4,16 @@
   .nav a[data-section="models"].active .nav-icon { color:inherit; }
   .models-tabs { display:flex; gap:28px; border-bottom:1px solid var(--border); margin-bottom:24px; }
   .models-tabs button { border:0; border-bottom:2px solid transparent; border-radius:0; background:none; color:var(--muted); padding:12px 10px 15px; cursor:pointer; font:inherit; font-size:14px; }
-  .models-tabs button[aria-pressed="true"] { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
   .models-workspace { display:grid; grid-template-columns:minmax(0,1fr); gap:24px; align-items:start; }
   .models-workspace--detail { grid-template-columns:minmax(0,1fr) 414px; }
   .models-main { min-width:0; }
   .models-heading { display:flex; justify-content:space-between; align-items:center; gap:16px; margin:8px 0 24px; }
-  .models-heading h2 { font-size:30px; line-height:1.2; margin:0 0 6px; letter-spacing:-.6px; }
   .models-heading p { color:var(--muted); margin:0; font-size:13px; line-height:1.6; }
-  .models-storage { text-align:right; font-size:12px; color:var(--muted); }
-  .models-storage strong { display:block; font-weight:500; }
-  .models-storage .models-text-button { font-size:11px; }
   .models-controls { display:flex; gap:12px; margin-bottom:14px; }
   .models-search, .models-filters select { min-width:0; padding:12px 14px; background:var(--card); border:1px solid var(--border); border-radius:9px; color:var(--text); font:inherit; font-size:13px; box-sizing:border-box; }
   .models-search { width:100%; flex:1; }
   .models-filters { display:flex; gap:12px; width:44%; }
   .models-filters select { width:50%; }
-  .models-list-heading, .models-family-row { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(90px,.8fr) minmax(120px,.9fr) 16px; gap:16px; align-items:center; }
-  .models-list-heading { padding:12px 16px; color:var(--muted); font-size:12px; }
-  .models-family-list { border:1px solid var(--border); border-radius:11px; overflow:hidden; background:var(--card); }
-  .models-family-row { border:0; border-bottom:1px solid var(--border); border-left:2px solid transparent; border-radius:0; background:transparent; color:var(--text); padding:20px 14px; width:100%; text-align:left; font:inherit; cursor:pointer; }
-  .models-family-row:last-child { border-bottom:0; }
-  .models-family-row:hover { background:var(--bg); }
-  .models-family-row[aria-pressed="true"] { background:var(--models-selected); border-left-color:var(--accent); }
-  .models-family-identity { display:flex; gap:16px; align-items:center; min-width:0; }
-  .models-family-image { width:72px; height:72px; object-fit:cover; flex-shrink:0; border-radius:9px; }
-  .models-family-copy { min-width:0; }
-  .models-family-copy strong { display:block; font-size:17px; font-weight:650; line-height:1.4; }
-  .models-family-copy small { display:block; font-size:13px; line-height:1.6; color:var(--muted); margin-top:4px; }
-  .models-family-identity > .models-icon { width:72px; height:72px; padding:15px; box-sizing:border-box; flex-shrink:0; }
-  .models-task-label { font-size:13px; color:var(--muted); line-height:1.5; }
   .models-icon { display:inline-flex; width:20px; height:20px; flex-shrink:0; color:var(--muted); }
   .models-icon svg { width:100%; height:100%; }
   .models-chevron { width:16px; height:16px; transform:rotate(180deg); color:var(--muted); flex-shrink:0; }
@@ -94,11 +75,7 @@
   .models-page button:focus-visible, .models-page summary:focus-visible, .models-page select:focus-visible, .models-search:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
   @media(max-width:1200px) and (min-width:1001px) {
     .models-workspace--detail { grid-template-columns:minmax(0,1fr) 330px; gap:18px; }
-    .models-family-row, .models-list-heading { grid-template-columns:minmax(0,1fr) 112px 14px; gap:10px; }
-    .models-task-label, .models-list-heading > span:nth-child(2) { display:none; }
-    .models-family-image { width:48px; height:48px; }
     .models-controls { flex-wrap:wrap; } .models-filters { width:100%; }
-    .models-storage { display:none; }
   }
   @media(max-width:1000px) {
     .models-workspace--detail { grid-template-columns:minmax(0,1fr); }
@@ -107,41 +84,133 @@
   }
   @media(max-width:768px) {
     .models-tabs { gap:14px; margin-bottom:20px; }
-    .models-heading { align-items:flex-start; margin-bottom:20px; } .models-heading h2 { font-size:26px; }
-    .models-storage { display:none; }
+    .models-heading { align-items:flex-start; margin-bottom:20px; }
     .models-controls { flex-wrap:wrap; } .models-search { flex-basis:100%; } .models-filters { width:100%; }
-    .models-family-row, .models-list-heading { grid-template-columns:minmax(0,1fr) 108px 12px; gap:8px; }
-    .models-task-label, .models-list-heading > span:nth-child(2) { display:none; }
-    .models-family-row { padding:16px 12px; } .models-family-identity { gap:10px; }
-    .models-family-image { width:42px; height:42px; } .models-family-copy strong { font-size:14px; }
-    .models-family-copy small { font-size:11px; } .models-badge { font-size:10px; }
     .models-detail-header { padding:20px 20px 12px; } .models-detail-body { padding:0 20px 20px; }
     .models-requirement > summary { padding:18px 10px; gap:8px; }
     .models-requirement > summary .models-icon { width:16px; height:16px; }
     .models-file-row, .models-job { flex-wrap:wrap; } .models-file-info { flex-basis:100%; }
-    .models-family-identity > .models-icon { width:42px; height:42px; padding:8px; }
+  }
+  /* v6 rows, tabs, chips and the delete dialog (PR 9). Tokens only. */
+  .models-heading { display:block; margin:0 0 14px; }
+  .models-heading h1 { font-size:24px; font-weight:650; letter-spacing:-.4px; line-height:1.2; margin:0; }
+  .models-heading h1:focus { outline:none; }
+  .models-heading p { margin:3px 0 0; color:var(--muted); font-size:14px; min-height:21px; }
+  .models-tabs { gap:2px; margin-bottom:18px; border-bottom-color:var(--line); overflow-x:auto; scrollbar-width:none; }
+  .models-tabs::-webkit-scrollbar { display:none; }
+  .models-tabs button { padding:9px 14px; margin-bottom:-1px; font-weight:600; white-space:nowrap; border-bottom:2px solid transparent; }
+  .models-tabs button:hover { color:var(--text); background:var(--hover); border-radius:8px 8px 0 0; }
+  .models-tabs button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--primary); }
+  .models-tab-count { margin-left:4px; padding:1px 7px; border-radius:999px; background:var(--pill); color:var(--muted); font-size:12px; font-weight:600; }
+  .models-tab-count:empty { display:none; }
+  .models-page .btn { height:34px; padding:0 14px; font-size:13px; font-weight:600; border-radius:var(--r); box-shadow:none; border:1px solid var(--line2); background:var(--card); color:var(--text); }
+  .models-page .btn:hover { background:var(--hover); filter:none; }
+  .models-page .btn.primary { background:var(--primary); border-color:var(--primary); color:#fff; padding:0 14px; }
+  .models-page .btn.primary:hover { background:var(--primary-h); }
+  .models-page .btn.danger { background:var(--bad-bg); border-color:var(--bad-line); color:var(--bad-ink); }
+  .models-page .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .models-page .card { margin-bottom:14px; }
+  .models-group { margin:22px 0 0; }
+  .models-group-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin:0 0 8px; }
+  .models-group-head h2 { margin:0; font-size:15px; font-weight:650; }
+  .models-group-hint, .models-stale { font-size:13px; color:var(--muted); }
+  .models-stale { color:var(--warn); font-weight:600; }
+  .models-rows { list-style:none; margin:0; padding:0; background:var(--card); border:1px solid var(--line); border-radius:var(--rc); }
+  .models-rows.card { padding:0; }
+  .models-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:14px 16px; border-bottom:1px solid var(--line); }
+  .models-row:last-child { border-bottom:0; }
+  .models-row-info { min-width:0; flex:1; }
+  .models-row-name { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+  .models-row-name strong, .models-name-button { font-size:14px; font-weight:650; overflow-wrap:anywhere; }
+  .models-name-button { background:none; border:0; padding:0; color:var(--text); font:inherit; font-size:14px; font-weight:650; text-align:left; cursor:pointer; }
+  .models-name-button:hover, .models-name-button[aria-pressed="true"] { color:var(--accent); text-decoration:underline; }
+  .models-row-facts { margin-top:3px; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+  .models-row-used { margin-top:3px; font-size:13px; color:var(--faint); overflow-wrap:anywhere; }
+  .models-row-actions { display:flex; align-items:center; gap:12px; flex:none; }
+  .models-row-side { display:flex; align-items:center; gap:16px; flex:none; }
+  .models-size { font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:64px; text-align:right; }
+  .models-link { background:none; border:0; padding:6px 2px; color:var(--accent); font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+  .models-link:hover { text-decoration:underline; }
+  .models-icon-button { display:inline-grid; place-items:center; width:34px; height:34px; padding:0; background:none; border:1px solid transparent; border-radius:var(--r); color:var(--muted); }
+  .models-icon-button:hover { background:var(--bad-bg); color:var(--bad); }
+  .models-page .pill.ok { white-space:nowrap; }
+  .models-downloads { padding:14px 16px; }
+  .models-downloads .models-job { padding:10px 0; }
+  .models-downloads.is-stale { border-color:var(--warn); }
+  .models-hero { padding:24px; border-color:var(--tint2); background:var(--tint); }
+  .models-hero h2 { margin:4px 0 6px; font-size:20px; }
+  .models-hero p { margin:0 0 14px; color:var(--muted); max-width:560px; line-height:1.55; }
+  .models-eyebrow { font-size:11px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
+  .models-hero-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+  .models-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  .models-card { display:flex; flex-direction:column; gap:6px; align-items:flex-start; margin:0 !important; }
+  .models-card small { color:var(--muted); }
+  .models-card .btn { margin-top:auto; }
+  .models-cta { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:22px; }
+  .models-cta p { margin:2px 0 0; }
+  .models-controls { display:grid; gap:12px; margin-bottom:14px; }
+  .models-chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .models-chip { background:var(--card); color:var(--text); border:1px solid var(--line2); border-radius:999px; padding:5px 12px; font:inherit; font-size:13px; }
+  .models-chip[aria-pressed="true"] { background:var(--tint); border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .models-filters { display:flex; flex-wrap:wrap; gap:12px; width:auto; }
+  .models-filters label { display:grid; gap:4px; font-size:12px; color:var(--muted); }
+  .models-filters select { width:auto; min-width:150px; max-width:100%; padding:8px 10px; }
+  .models-count-row { display:flex; align-items:center; gap:14px; font-size:13px; color:var(--muted); min-height:22px; }
+  .models-more { margin:14px auto 0; display:flex; }
+  .models-delete-dialog h3 { margin:0 0 12px; font-size:18px; overflow-wrap:anywhere; }
+  .models-delete-dialog h4 { margin:14px 0 6px; font-size:13px; }
+  .models-delete-dialog p { margin:0 0 10px; line-height:1.5; font-size:14px; }
+  .models-users { margin:0 0 10px; padding-left:20px; font-size:14px; line-height:1.6; }
+  .models-warn { margin:0 0 12px; padding:12px 14px; border:1px solid var(--warn); border-radius:var(--r); background:var(--warn-bg); color:var(--warn-ink); }
+  .models-warn p { margin:4px 0 0; }
+  .models-dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  .models-page .models-file-actions .btn { height:30px; }
+  @media(max-width:768px) {
+    .models-row { flex-wrap:wrap; align-items:flex-start; gap:8px; padding:12px; }
+    .models-row-info { flex-basis:100%; }
+    .models-row-side { width:100%; justify-content:space-between; }
+    .models-row-actions { margin-left:auto; }
+    .models-cards { grid-template-columns:1fr; }
+    .models-filters label, .models-filters select { width:100%; }
+    .models-filters label { flex:1 1 140px; }
+    .models-delete-dialog { padding:18px; }
+    .models-dialog-actions .btn { flex:1; }
+    .models-heading h1 { font-size:22px; }
+    .models-search { flex-basis:auto; }
   }
 </style>
 <section class="models-page" id="models-page" aria-labelledby="models-title">
-  <nav class="models-tabs" aria-label="Model views">
-    <button type="button" data-model-tab="catalog" aria-pressed="true">Catalog</button>
-    <button type="button" data-model-tab="installed" aria-pressed="false">Installed</button>
-    <button type="button" data-model-tab="downloads" aria-pressed="false">Downloads</button>
-  </nav>
+  <header class="models-heading">
+    <h1 id="models-title" tabindex="-1">Models</h1>
+    <p id="models-lede"></p>
+  </header>
+  <div class="models-tabs" role="tablist" aria-label="Model views">
+    <button type="button" role="tab" id="models-tab-installed" data-model-tab="installed" aria-controls="models-panel" aria-selected="true">Installed <span class="models-tab-count" id="models-tab-installed-count"></span></button>
+    <button type="button" role="tab" id="models-tab-add" data-model-tab="add" aria-controls="models-panel" aria-selected="false" tabindex="-1">Add new models <span class="models-tab-count" id="models-tab-add-count"></span></button>
+  </div>
+  <div id="models-message" role="status" aria-live="polite"></div>
   <div class="models-workspace models-workspace--detail" id="models-workspace">
-    <div class="models-main">
-      <header class="models-heading">
-        <div><h2 id="models-title">Models</h2><p>Find a model. Review everything it needs.</p></div>
-        <div class="models-storage" id="models-storage"></div>
-      </header>
-      <div class="models-controls">
-        <input class="models-search" id="models-search" type="search" aria-label="Search models" placeholder="Search models or tasks">
-        <div class="models-filters" id="models-filters">
-          <select id="models-task-filter" aria-label="Filter by task"><option value="all">All tasks</option><option value="images">Images</option><option value="video">Video</option><option value="audio">Audio generation</option><option value="editing">Image editing</option><option value="training">Training</option><option value="components">Components</option></select>
-          <select id="models-family-filter" aria-label="Filter by family"><option value="all">All families</option></select>
+    <div class="models-main" id="models-panel" role="tabpanel">
+      <div id="models-downloads"></div>
+      <div class="models-controls" id="models-controls" hidden>
+        <input class="models-search" id="models-search" type="search" aria-label="Search models" placeholder="Search by name, family, type or source">
+        <div class="models-chips" role="group" aria-label="Type">
+          <button type="button" class="models-chip" data-type-chip="all" aria-pressed="true">All types</button>
+          <button type="button" class="models-chip" data-type-chip="base" aria-pressed="false">Base model</button>
+          <button type="button" class="models-chip" data-type-chip="lora" aria-pressed="false">LoRA</button>
+          <button type="button" class="models-chip" data-type-chip="vae" aria-pressed="false">VAE</button>
+          <button type="button" class="models-chip" data-type-chip="text_encoder" aria-pressed="false">Text encoder</button>
+          <button type="button" class="models-chip" data-type-chip="controlnet" aria-pressed="false">ControlNet</button>
+          <button type="button" class="models-chip" data-type-chip="upscaler" aria-pressed="false">Upscaler</button>
+          <button type="button" class="models-chip" data-type-chip="other" aria-pressed="false">Other</button>
         </div>
+        <div class="models-filters" id="models-filters">
+          <label>Task<select id="models-task-filter"><option value="all">All tasks</option><option value="images">Images</option><option value="video">Video</option><option value="audio">Audio</option><option value="editing">Image editing</option><option value="training">Training</option><option value="components">Components</option></select></label>
+          <label>Family<select id="models-family-filter"><option value="all">All families</option></select></label>
+          <label>Sort<select id="models-sort"><option value="rec">Recommended</option><option value="small">Smallest</option><option value="large">Largest</option><option value="name">Name A–Z</option></select></label>
+        </div>
+        <div class="models-count-row"><span id="models-count" aria-live="polite"></span><button type="button" class="models-link" id="models-clear" data-model-action="clear" hidden>Clear filters</button></div>
       </div>
-      <div id="models-message" role="status" aria-live="polite"></div>
       <div id="models-content"></div>
     </div>
     <aside id="models-detail" class="models-detail" aria-labelledby="models-detail-title" hidden>
@@ -152,5 +221,9 @@
   <dialog id="models-install-dialog" class="models-install-dialog" aria-labelledby="models-install-title">
     <header class="models-install-header"><h3 id="models-install-title">Review installation</h3><button type="button" class="models-text-button" data-model-action="close-review" aria-label="Close installation review">Close</button></header>
     <div id="models-install-body" aria-live="polite"></div>
+  </dialog>
+  <dialog id="models-delete-dialog" class="models-install-dialog models-delete-dialog" aria-labelledby="models-delete-title">
+    <h3 id="models-delete-title"></h3>
+    <div id="models-delete-body"></div>
   </dialog>
 </section>

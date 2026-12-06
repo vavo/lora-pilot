@@ -1,0 +1,122 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const read = name => fs.readFileSync(`apps/Portal/static/${name}`, 'utf8');
+const document = { getElementById: () => null, querySelectorAll: () => [] };
+const context = vm.createContext({ document, console });
+context.window = context;
+vm.runInContext(read('js/model-catalog.js') + '\n' + read('js/models.js'), context);
+const js = v => JSON.parse(JSON.stringify(v));  // the vm realm has its own Array prototype
+const logic = context.modelsLogic;
+const m = (name, type, extra = {}) => ({ name, type, subdir: type, source: 'x/' + name, installed: false, expected_size_bytes: 1000, category: 'OTHERS', ...extra });
+const catalog = [
+  m('sdxl-base', 'checkpoint', { category: 'SDXL', expected_size_bytes: 6e9 }),
+  m('flux1-dev', 'checkpoint', { expected_size_bytes: 2e10 }),
+  m('sdxl-vae', 'vae', { category: 'SDXL', expected_size_bytes: 300 }),
+  m('realvisxl-v5', 'checkpoint', { category: 'SDXL', installed: true, size_bytes: 7e9 }),
+  m('flux2-turbo-lora', 'lora', { installed: true, size_bytes: 2e9 }),
+  m('sd3-clip-g', 'text_encoder', { installed: true, size_bytes: 1e9 }),
+  m('esrgan', 'upscale', { installed: true, size_bytes: 6e7 }),
+];
+const all = { query: '', type: 'all', family: 'all', task: 'all', sort: 'rec' };
+
+test('route and tabs are in the page and in main.js', () => {
+  const html = read('views/models.html'), main = read('js/main.js');
+  assert.match(html, /data-model-tab="installed"[^>]*aria-selected="true"/);
+  assert.match(html, /data-model-tab="add"/);
+  assert.doesNotMatch(html, /data-model-tab="(catalog|downloads)"/);
+  assert.match(main, /section === "models" && location\.hash === "#models\/add"/);
+  assert.match(read('js/models.js'), /#models\/add/);
+});
+test('installed items group into base, LoRA, helper and other files', () => {
+  const g = js(logic.groupInstalled(catalog, [{ path: 'checkpoints/my.safetensors', name: 'my.safetensors', directory: 'checkpoints' }]));
+  assert.deepEqual(g.base.map(e => e.model.name), ['realvisxl-v5']);
+  assert.deepEqual(g.lora.map(e => e.model.name), ['flux2-turbo-lora']);
+  assert.deepEqual(g.helper.map(e => e.model.name), ['esrgan', 'sd3-clip-g']);
+  assert.equal(g.other[0].file.path, 'checkpoints/my.safetensors');
+});
+test('Add new filters by type, family and search, and sorts', () => {
+  const names = o => js(logic.filterModels(catalog, { ...all, ...o }).map(x => x.name));
+  assert.deepEqual(names({ type: 'vae' }), ['sdxl-vae']);
+  assert.deepEqual(names({ type: 'upscaler' }), ['esrgan']);
+  assert.deepEqual(names({ family: 'sdxl' }).sort(), ['realvisxl-v5', 'sdxl-base', 'sdxl-vae']);
+  assert.deepEqual(names({ query: 'turbo-lora' }), ['flux2-turbo-lora']);
+  assert.equal(names({ sort: 'small' })[0], 'sdxl-vae');
+  assert.equal(names({ sort: 'large' })[0], 'flux1-dev');
+  assert.equal(names({ sort: 'name' })[0], 'esrgan');
+  assert.equal(names({ task: 'components' }).includes('esrgan'), true);
+  assert.equal(logic.PAGE, 30);
+});
+test('Used by line reads from the usage users', () => {
+  assert.equal(logic.usedByLine(undefined), 'Not used by anything we know of');
+  assert.equal(logic.usedByLine({ users: [] }), 'Not used by anything we know of');
+  assert.equal(logic.usedByLine({ users: [{ kind: 'family', label: 'FLUX.1 training' }, { kind: 'family', label: 'Lumina-Image 2.0 training' }] }),
+    'Used by FLUX.1 training and Lumina-Image 2.0 training');
+});
+test('delete dialog lists blockers first and disables Delete', () => {
+  const usage = { comfy_checked: true, models: { 'realvisxl-v5': { users: [{ kind: 'family', label: 'FLUX.1 training' }, { kind: 'training_run', label: 'LoRA "x" was trained on it' }],
+    blockers: [{ kind: 'active_run', label: 'Training run "x" is queued and needs this file.' }] } }, files: [] };
+  const plan = js(logic.deletePlan({ kind: 'model', value: 'realvisxl-v5' }, { models: catalog, usage }));
+  assert.equal(plan.title, 'Delete "realvisxl-v5"?');
+  assert.equal(plan.canDelete, false);
+  assert.equal(plan.blockers[0], 'Training run "x" is queued and needs this file. Cancel it or wait.');
+  assert.deepEqual(plan.users, ['Required by FLUX.1 training', 'LoRA "x" was trained on it']);
+  assert.ok(plan.notes.some(n => /only base model/.test(n)));
+});
+test('an unchecked ComfyUI queue is a blocker, and shared files are named', () => {
+  const usage = { comfy_checked: false, files: [], models: { 'sdxl-base': { blockers: [], users: [{ kind: 'shared_file', label: 'Same file as "sdxl-base-0.9vae"' }] } } };
+  const plan = js(logic.deletePlan({ kind: 'model', value: 'sdxl-base' }, { models: catalog, usage }));
+  assert.equal(plan.canDelete, false);
+  assert.deepEqual(plan.users, ['Another catalog entry uses the same file: "sdxl-base-0.9vae"']);
+  assert.deepEqual(plan.blockers, ['ComfyUI queue could not be checked, so a running image job may use this file. Try again, or stop ComfyUI in Services, then delete.']);
+});
+test('a missing usage API (404) means unknown, and Delete stays possible', () => {
+  const plan = js(logic.deletePlan({ kind: 'model', value: 'flux2-turbo-lora' }, { models: catalog, usage: null }));
+  assert.equal(plan.canDelete, true);
+  assert.ok(plan.notes.some(n => /could not check what uses this file/.test(n)));
+});
+test('an unknown file is deleted by path, and a server 409 detail shows as text', () => {
+  const usage = { comfy_checked: true, models: {}, files: [{ path: 'loras/a.safetensors', name: 'a.safetensors', directory: 'loras', size_bytes: 5, users: [], blockers: [] }] };
+  const plan = js(logic.deletePlan({ kind: 'file', value: 'loras/a.safetensors' }, { models: catalog, usage }));
+  assert.equal(plan.title, 'Delete "a.safetensors"?');
+  assert.equal(plan.canDelete, true);
+  assert.equal(logic.errorText(new Error('{"detail":"A model entry owns this file."}')), 'A model entry owns this file.');
+});
+test('the dialog is a <dialog> and the delete icon button has an aria-label', () => {
+  assert.match(read('views/models.html'), /<dialog id="models-delete-dialog"/);
+  assert.match(read('js/models.js'), /setAttribute\("aria-label", label\)/);
+});
+
+test('Details is keyed by the model name, so two models of one family have different keys', () => {
+  const a = js(logic.detailsAction(catalog[0])), b = js(logic.detailsAction(catalog[3]));
+  assert.equal(a.family, b.family);
+  assert.notEqual(a.value, b.value);
+  assert.equal(b.value, 'realvisxl-v5');
+});
+test('a failed status poll shows "Last known" and no frozen bar, in every list', () => {
+  const job = { name: 'x', state: 'running', progress_pct: 40 };
+  assert.deepEqual(js(logic.downloadView(job, false, false)), { busy: true, label: 'Downloading…', showBar: true, last: '' });
+  assert.deepEqual(js(logic.downloadView(job, false, true)), { busy: true, label: 'Downloading…', showBar: false, last: 'Last known: downloading' });
+  assert.equal(logic.downloadView({ state: 'queued' }, false, true).last, 'Last known: queued');
+  assert.equal(logic.downloadView(undefined, false, false).busy, false);
+  const source = read('js/models.js');
+  assert.equal((source.match(/downloadView\(/g) || []).length >= 3, true);  // fileRow, addRow and the helper
+});
+test('coming back from Settings keeps the tab and family; a fresh visit resets them', () => {
+  const prev = { tab: 'add', familyId: 'flux', selectedKey: 'flux1-dev' };
+  assert.deepEqual(js(logic.startState(true, prev, '#models', false)), { ...prev, keep: true });
+  assert.deepEqual(js(logic.startState(false, prev, '#models', false)), { tab: 'installed', familyId: null, selectedKey: null, keep: false });
+  assert.equal(logic.startState(false, prev, '#models/add', false).tab, 'add');
+  assert.equal(logic.startState(true, prev, '#models', true).tab, 'installed');
+});
+test('the truncated-files line shows only when the API says so', () => {
+  assert.equal(logic.otherNote({ truncated: true }), 'Only the first 2000 unknown files are listed.');
+  assert.equal(logic.otherNote({}), '');
+  assert.equal(logic.otherNote(null), '');
+});
+test('a file in the models root reads as Other, a folder maps to its type', () => {
+  assert.equal(logic.fileType({ path: 'loose.safetensors', directory: 'loose.safetensors' }), 'Other');
+  assert.equal(logic.fileType({ path: 'loras/sd15/a.safetensors' }), 'LoRA');
+  assert.equal(logic.fileType({ path: 'unknown_dir/a.pt' }), 'Other');
+});

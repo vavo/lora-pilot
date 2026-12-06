@@ -1,4 +1,5 @@
 """Models HTTP API. Paths and secret access are supplied by the Portal host."""
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -8,8 +9,12 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import model_install, models as models_service
+from . import model_downloads, model_install, model_usage, models as models_service
 from .model_downloads import DownloadActiveError, ModelPullQueue
+
+
+class FileDeleteRequest(BaseModel):
+    path: str
 
 
 class WorkflowInstallRequest(BaseModel):
@@ -42,6 +47,8 @@ def create_router(
     token_reader: Callable[[], str],
     pull_timeout: int = 1200,
     queue: Optional[ModelPullQueue] = None,
+    runs: Callable[[], list] = lambda: [],
+    comfy_queue: Optional[Callable[[], dict]] = None,
 ) -> APIRouter:
     router = APIRouter()
     if queue is None:
@@ -55,6 +62,58 @@ def create_router(
             models_dir,
             config_dir,
         )
+
+    def comfy_snapshot():
+        """Read the ComfyUI queue once, outside the download lock; replay the answer or the error."""
+        try:
+            answer = (comfy_queue or model_usage.read_comfy_queue)()
+        except Exception as exc:
+            error = exc
+
+            def replay():
+                raise error
+            return replay
+        return lambda: answer
+
+    def usage_for(entries, comfy, pulls=None):
+        if pulls is None:
+            pulls = queue.list_jobs()["jobs"]
+        usage = model_usage.Usage(entries, models_dir, runs(), comfy, pulls)
+        if not usage.comfy_checked:
+            raise HTTPException(status_code=409, detail="The ComfyUI queue could not be checked, so a running image job may use this file. "
+                                                        "Try again, or stop ComfyUI in Services, then delete.")
+        return usage
+
+    @router.get("/api/models/usage")
+    def model_usage_report():
+        return model_usage.usage_report(list_models(), models_dir, runs(),
+                                        comfy_queue or model_usage.read_comfy_queue, queue.list_jobs()["jobs"])
+
+    @router.post("/api/models/files/delete")
+    def delete_unknown_file(payload: FileDeleteRequest):
+        relative = Path(payload.path or "")
+        if (not payload.path or relative.is_absolute() or ".." in relative.parts or "\\" in payload.path
+                or any(part.startswith(".") for part in relative.parts)
+                or relative.suffix.lower() not in model_usage.WEIGHT_SUFFIXES):
+            raise HTTPException(status_code=400, detail="Invalid model file path")
+        path = models_dir / relative
+        real_root = Path(os.path.realpath(models_dir))
+        if path.is_symlink() or not Path(os.path.realpath(path.parent)).is_relative_to(real_root):
+            raise HTTPException(status_code=400, detail="Invalid model file path")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Model file not found")
+        entries = list_models()
+        usage = usage_for(entries, comfy_snapshot())
+        if os.path.normpath(path) in usage.owned_paths:
+            raise HTTPException(status_code=409, detail="A model entry owns this file. Use the manifest entry to remove it.")
+        blockers = usage.for_file(path)["blockers"]
+        if blockers:
+            raise HTTPException(status_code=409, detail=model_usage.blocker_message(blockers))
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail="Model file not found")
+        return {"status": "ok", "deleted": 1}
 
     @router.get("/api/models/workflows")
     def model_workflows():
@@ -119,8 +178,25 @@ def create_router(
     @router.post("/api/models/{name}/delete")
     def delete_model(name: str):
         models_service.ensure_manifest(manifest, default_manifest, models_dir, config_dir)
+        entries = models_service.parse_manifest(manifest, default_manifest, models_dir, config_dir)
+        entry = next((item for item in entries if item.name == name), None)
+
+        comfy = comfy_snapshot() if entry else None  # The HTTP call runs before the queue lock is held.
+
+        def delete_unused() -> int:
+            if entry:
+                # Runs and downloads are read under the lock, so one that starts now still blocks.
+                pulls = [model_downloads.job_to_dict(job) for job in queue.jobs.values()]
+                usage = usage_for(entries, comfy, pulls)
+                blockers = usage.for_entry(entry, ignore_own_download=True)["blockers"]
+                if blockers:
+                    raise model_usage.UsedError(model_usage.blocker_message(blockers))
+            return models_service.delete_model(name, manifest, models_dir)
+
         try:
-            deleted = queue.delete_when_idle(name, lambda: models_service.delete_model(name, manifest, models_dir))
+            deleted = queue.delete_when_idle(name, delete_unused)
+        except model_usage.UsedError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
         except DownloadActiveError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
         except KeyError:
