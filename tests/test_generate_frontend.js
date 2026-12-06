@@ -124,10 +124,12 @@ test('a stale job and a failed poll both read as stale, never as a live bar', as
   t.answers.jobs = [job({step: 9})];
   await t.page.refreshJobs();
   assert.doesNotMatch(textOf(stage), /No answer/);
-  // A failed poll keeps the last known job and marks it stale.
+  // One failed poll may be a blip; two in a row keep the last known job and mark it stale.
   t.state.failJobs = true;
   await t.page.refreshJobs();
-  assert.match(textOf(stage), /No answer from ComfyUI for a while\. The last known step was 9 of 30\./);
+  assert.doesNotMatch(textOf(stage), /No answer/);
+  await t.page.refreshJobs();
+  assert.match(textOf(stage), /No answer from ControlPilot for a while\. The last known step was 9 of 30\./);
   t.state.failJobs = false;
   await t.page.refreshJobs();
   assert.doesNotMatch(textOf(stage), /No answer/);
@@ -190,14 +192,15 @@ test('a running training gives a note and Generate stays enabled', async () => {
   assert.equal(note.hidden, false);
   // The note text is static in the view; the page only shows or hides it.
   assert.match(fs.readFileSync('apps/Portal/static/views/generate.html', 'utf8'), /id="gen-note-train"[^>]*>A training run uses this GPU too\. Both run slower, and a large model can run out of GPU memory\./);
-  assert.equal(t.doc.getElementById('gen-go').disabled, false);
+  assert.equal(t.doc.getElementById('gen-go').attrs['aria-disabled'], 'false');
   assert.equal(t.page.blocker(t.page.state()), null);
 });
 
 test('ComfyUI stopped disables Generate with the reason; user text is never HTML', async () => {
   const t = await mount({comfy: {status: 'stopped'}, jobs: [job({status: 'failed', error: '<img src=x onerror=alert(1)>', request: {...job().request, prompt: '<b>bold</b>'}})]});
   type(t, 'a fox');
-  assert.equal(t.doc.getElementById('gen-go').disabled, true);
+  // aria-disabled, not disabled: a focused button keeps focus.
+  assert.equal(t.doc.getElementById('gen-go').attrs['aria-disabled'], 'true');
   assert.equal(t.doc.getElementById('gen-note-comfy').hidden, false);
   assert.match(t.doc.getElementById('gen-go-note').textContent, /ComfyUI is not running/);
   const stage = t.doc.getElementById('gen-stage');
@@ -213,6 +216,14 @@ test('browsing history while a job runs shows the banner that returns to it', as
   byKey(t.doc.getElementById('gen-hist'), `th:${B}`).click();
   assert.equal(byKey(stage, 'banner').hidden, false);
   assert.match(byKey(stage, 'banner').textContent, /Next image · Step 3 of 30 · Watch/);
+  // Old progress looks old in the banner and in the badge too.
+  t.state.failJobs = true;
+  await t.page.refreshJobs(); await t.page.refreshJobs();
+  assert.match(byKey(stage, 'banner').textContent, /Next image · no answer for a while · Watch/);
+  assert.equal(find(byKey(t.doc.getElementById('gen-hist'), `th:${A}`), n => n.classList.contains('gen-badge')).textContent, '?');
+  t.state.failJobs = false;
+  await t.page.refreshJobs();
+  assert.match(byKey(stage, 'banner').textContent, /Step 3 of 30/);
   byKey(stage, 'banner').click();
   assert.equal(byKey(stage, 'banner').hidden, true);
   assert.match(textOf(stage), /Stop/);
@@ -233,4 +244,36 @@ test('the page has no Video control, links other families to ComfyUI, and the da
   assert.doesNotMatch(html, /video/i);
   assert.match(html, /Other model families: <a[^>]*href="#comfyui"/);
   assert.doesNotMatch(read('dashboard'), /Coming soon/);
+});
+
+test('a finished download reloads the base models and LoRAs, so the new model shows', async () => {
+  const empty = structuredClone(OPTIONS);
+  empty.families.forEach(f => f.base_models.forEach(m => { m.installed = false; }));
+  const t = await mount({options: empty, activity: {items: [{kind: 'download', state: 'running', label: 'RealVisXL v5', progress: 40}]}});
+  assert.equal(t.doc.getElementById('gen-empty').hidden, false);
+  assert.match(t.doc.getElementById('gen-empty-title').textContent, /Downloading RealVisXL v5 · 40%/);
+  t.answers.options = structuredClone(OPTIONS);
+  t.answers.activity = {items: []};
+  await t.page.refreshContext();
+  assert.equal(t.doc.getElementById('gen-empty').hidden, true);
+  assert.equal(t.doc.getElementById('gen-form').hidden, false);
+  assert.equal(t.page.state().form.model, 'realvisxl-v5');
+});
+
+test('API errors show their reason, start a new click, and an edit clears them', async () => {
+  let n = 0;
+  const posted = [];
+  const t = await mount({'/api/generate/jobs:POST': body => { posted.push(body); n += 1;
+    if (n === 1) throw new Error(JSON.stringify({detail: '10 images are already waiting. Wait for one to finish or stop one.'}));
+    return job({id: body.job_id, status: 'queued'}); }});
+  const prompt = type(t, 'a fox');
+  await t.page.submit();
+  assert.match(t.doc.getElementById('gen-go-note').textContent, /10 images are already waiting/);
+  prompt.value = 'a red fox'; prompt.fire('input');
+  t.doc.getElementById('gen-form').fire('input', {target: prompt});
+  assert.doesNotMatch(t.doc.getElementById('gen-go-note').textContent, /already waiting/);
+  await t.page.submit();
+  assert.notEqual(posted[0].job_id, posted[1].job_id, 'an answered error ends the click');
+  // A poll that started before the POST answered does not drop the new job.
+  assert.ok(t.page.state().jobs.some(j => j.id === posted[1].job_id));
 });

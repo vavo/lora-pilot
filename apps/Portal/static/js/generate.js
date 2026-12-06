@@ -134,12 +134,14 @@
     return true;
   }
 
+  // Old progress must look old: ComfyUI did not answer (job.stale) or ControlPilot did not answer two polls in a row.
+  const isStale = (state, job) => !!job && isActive(job) && (job.stale === true || state.pollFailures >= 2);
   // What the stage shows: the picked job, else the newest active job, else the newest job.
   function stageModel(state) {
     const active = state.jobs.find(isActive) || null;
     const picked = state.selected && state.jobs.find(j => j.id === state.selected);
     const job = picked || active || state.jobs[0] || null;
-    return {job, active, stale: !!job && isActive(job) && (job.stale === true || state.pollFailed),
+    return {job, active, stale: isStale(state, job), activeStale: isStale(state, active),
       banner: !!active && !!job && job.id !== active.id};
   }
   const stepText = job => job.status === "running" && job.steps_total ? `Step ${job.step || 0} of ${job.steps_total}` : "";
@@ -151,14 +153,14 @@
   }
   function staleText(job) {
     const last = job.status === "running" && job.steps_total ? `The last known step was ${job.step || 0} of ${job.steps_total}.` : "The last known state was: waiting in the queue.";
-    return `No answer from ComfyUI for a while. ${last}`;
+    return `${job.stale === true ? "No answer from ComfyUI" : "No answer from ControlPilot"} for a while. ${last}`;
   }
   function endText(job) {
     if (job.status === "cancelled") return "You stopped this image.";
     if (job.status === "interrupted") return "ComfyUI or ControlPilot restarted before this image was done.";
     return job.error || "ComfyUI could not make this image.";
   }
-  const liveLine = (job, stale) => !job ? "" : stale ? "No answer from ComfyUI." : {
+  const liveLine = (job, stale) => !job ? "" : stale ? (job.stale === true ? "No answer from ComfyUI." : "No answer from ControlPilot.") : {
     submitting: "Sending to ComfyUI.", queued: "Waiting in the ComfyUI queue.", running: "Making your image.", stopping: "Stopping.",
     succeeded: "Image ready.", failed: "The image failed.", cancelled: "The image was stopped.", interrupted: "The image was interrupted."}[job.status] || "";
   function errorText(error) {
@@ -376,7 +378,7 @@
   function syncStatus() {
     if (!R.f) return;
     const reason = blocker(G), f = R.f;
-    f.go.disabled = !!reason;
+    f.go.setAttribute("aria-disabled", String(!!reason));
     setText(f.go, G.submitting ? "Sending…" : "Generate");
     setText(f.goNote, G.error || reason || "1 image. Press Ctrl+Enter to generate.");
     toggle(f.goNote, "err", !!G.error);
@@ -384,7 +386,7 @@
     const down = comfyDown(G);
     R.comfyNote.hidden = !down;
     setText(R.comfyText, G.starting ? "Starting ComfyUI… this takes a short while." : "ComfyUI is not running. Generate needs it.");
-    R.comfyStart.disabled = G.starting;
+    R.comfyStart.setAttribute("aria-disabled", String(G.starting));
     setText(R.comfyStart, G.starting ? "Starting…" : "Start ComfyUI");
   }
 
@@ -432,7 +434,7 @@
     const m = stageModel(G), key = `${m.job?.id || ""}:${phaseOf(m.job)}`, ref = R.s;
     // Banner: stays in place; only its text and visibility change.
     ref.banner.hidden = !m.banner;
-    if (m.banner) setText(ref.banner, `Next image · ${stepText(m.active) || phaseText(m.active)} · Watch`);
+    if (m.banner) setText(ref.banner, `Next image · ${m.activeStale ? "no answer for a while" : stepText(m.active) || phaseText(m.active)} · Watch`);
     if (R.stage.dataset.key !== key) {
       R.stage.dataset.key = key;
       const built = !m.job ? buildEmpty() : isActive(m.job) ? buildLive(m.job) : buildEnd(m.job);
@@ -460,11 +462,10 @@
     ref.step = h("span", {class: "gen-step-text"});
     ref.fill = h("i", {});
     ref.bar = h("div", {class: "gen-bar"}, ref.fill);
-    ref.warn = h("p", {class: "gen-stale", hidden: true});
     ref.err = h("p", {class: "gen-inline-err", role: "alert", hidden: true});
     ref.node = h("div", {class: "gen-card gen-stage"}, h("div", {class: "gen-sh"}, ref.title, h("span", {class: "gen-sp"}), ref.stop),
       h("div", {class: "gen-frame busy", style: frameStyle(job.request)}, h("div", {class: "gen-prog"}, ref.step, ref.bar)),
-      ref.warn, ref.err, h("div", {class: "gen-meta"}, h("p", {class: "gen-p", text: promptOf(job)}), pillsFor(job)));
+      ref.err, h("div", {class: "gen-meta"}, h("p", {class: "gen-p", text: promptOf(job)}), pillsFor(job)));
     return ref;
   }
   function buildEnd(job) {
@@ -496,18 +497,18 @@
       toggle(ref.step, "stale", m.stale);
       toggle(ref.bar, "stale", m.stale); toggle(ref.bar, "wait", !m.stale && !pct);
       ref.fill.style.width = `${pct}%`;
-      ref.stop.disabled = job.status === "stopping" || G.busy.has(`stop:${job.id}`);
-      ref.warn.hidden = true;
+      ref.stop.setAttribute("aria-disabled", String(job.status === "stopping" || G.busy.has(`stop:${job.id}`)));
     } else if (ref.kind === "done") {
       const saved = !!job.gallery, busy = G.busy.has(`save:${job.id}`);
       setText(ref.save, saved ? "Saved to Gallery" : busy ? "Saving…" : "Save to Gallery");
-      ref.save.disabled = saved || busy; ref.save.setAttribute("aria-pressed", String(saved));
+      ref.save.setAttribute("aria-disabled", String(saved || busy)); ref.save.setAttribute("aria-pressed", String(saved));
     }
   }
 
   /* ---------- History strip ---------- */
   function renderHistory() {
     const jobs = [...G.jobs.filter(isActive), ...G.jobs.filter(j => !isActive(j))].slice(0, 60), shown = stageModel(G).job;
+    const stale = job => isStale(G, job);
     R.histWrap.hidden = !jobs.length;
     setText(R.histCount, `${G.jobs.length} image${G.jobs.length === 1 ? "" : "s"} · select one to open it`);
     const ids = jobs.map(j => j.id).join(",");
@@ -523,9 +524,10 @@
       const on = shown?.id === job.id, label = promptOf(job);
       toggle(t.btn, "on", on); t.btn.setAttribute("aria-pressed", String(on));
       toggle(t.btn, "live", isActive(job));
-      t.btn.setAttribute("aria-label", `${isActive(job) ? "Image in progress" : "Open image"}: ${label}`);
+      t.btn.setAttribute("aria-label", `${stale(job) ? "Image in progress, no answer for a while" : isActive(job) ? "Image in progress" : "Open image"}: ${label}`);
+      toggle(t.badge, "stale", stale(job));
       if (job.image_url && !t.img) { t.img = h("img", {src: job.image_url, alt: "", loading: "lazy"}); t.btn.prepend(t.img); }
-      setText(t.badge, job.status === "running" && job.steps_total ? `${job.step || 0}/${job.steps_total}` : isActive(job) ? "Queued"
+      setText(t.badge, stale(job) ? "?" : job.status === "running" && job.steps_total ? `${job.step || 0}/${job.steps_total}` : isActive(job) ? "Queued"
         : job.status === "succeeded" ? (job.gallery ? "✓" : "") : "!");
       t.badge.hidden = !t.badge.textContent;
       toggle(t.badge, "ok", job.status === "succeeded"); toggle(t.badge, "bad", ["failed", "interrupted", "cancelled"].includes(job.status));
@@ -540,14 +542,15 @@
   async function submit() {
     if (G.submitting || blocker(G)) return;
     const screen = G.screen;
-    // One click, one job: a retry of the same click and body keeps the job_id.
+    // One click, one job: a quick retry of the same click and body keeps the job_id. After a minute a click is new.
     const probe = JSON.stringify(requestBody(G, ""));
-    if (!G.click || G.click.sig !== probe) G.click = {id: newJobId(), sig: probe};
+    if (!G.click || G.click.sig !== probe || Date.now() - G.click.at > 60000) G.click = {id: newJobId(), sig: probe, at: Date.now()};
     G.submitting = true; G.error = ""; syncStatus();
     try {
       const job = await post("/api/generate/jobs", requestBody(G, G.click.id));
       G.click = null; G.selected = null; G.stageError = null;
       upsert(job);
+      G.posted = {job, at: Date.now()};
       G.at.jobs = 0;
     } catch (error) {
       if (!screen.active) return;
@@ -571,8 +574,9 @@
     G.busy.delete(key);
     renderJobs();
   }
-  const stopJob = id => jobAction(`stop:${id}`, {id}, async () => upsert(await post(`/api/generate/jobs/${id}/cancel`)));
-  const saveJob = id => jobAction(`save:${id}`, {id}, async () => upsert(await post(`/api/generate/jobs/${id}/gallery`)));
+  const jobOf = id => G.jobs.find(j => j.id === id);
+  const stopJob = id => jobOf(id)?.status === "stopping" ? null : jobAction(`stop:${id}`, {id}, async () => upsert(await post(`/api/generate/jobs/${id}/cancel`)));
+  const saveJob = id => jobOf(id)?.gallery ? null : jobAction(`save:${id}`, {id}, async () => upsert(await post(`/api/generate/jobs/${id}/gallery`)));
   function deleteJob(job) {
     if (!window.confirm?.("Delete this image? It is gone for good.")) return;
     return jobAction(`delete:${job.id}`, job, async () => {
@@ -602,6 +606,7 @@
     if (G?.screen.active) setText(R.f.comfyNote, "");
   }
   async function startComfy() {
+    if (G.starting) return;
     const screen = G.screen;
     G.starting = true; G.error = ""; syncStatus();
     try { await post("/api/services/comfy/start"); G.at.ctx = 0; }
@@ -611,13 +616,15 @@
 
   /* ---------- Loading and polling ---------- */
   async function refreshJobs(screen) {
-    G.at.jobs = Date.now();
+    const started = G.at.jobs = Date.now();
     try {
       const data = await screen.json("/api/generate/jobs");
-      G.jobs = data.jobs || []; G.pollFailed = false;
+      G.jobs = data.jobs || []; G.pollFailures = 0;
+      // A poll sent before a new job's POST answered does not know that job yet: keep it.
+      if (G.posted && started < G.posted.at && !G.jobs.some(j => j.id === G.posted.job.id)) G.jobs.unshift(G.posted.job);
     } catch (error) {
       if (!screen.active) return;
-      G.pollFailed = true;
+      G.pollFailures += 1;
     }
     if (screen.active && G.screen === screen) { renderJobs(); syncStatus(); }
   }
@@ -635,8 +642,10 @@
     if (activity.status === "fulfilled") {
       const items = activity.value?.items || [];
       G.training = items.some(i => i.kind === "training" && i.state === "running");
-      const dl = items.find(i => i.kind === "download" && i.state === "running");
+      const dl = items.find(i => i.kind === "download" && i.state === "running"), was = G.download;
       G.download = dl ? {label: dl.label, progress: dl.progress} : null;
+      // A finished download can be a new base model, text encoder or LoRA: read both lists again.
+      if (was && !dl) { await Promise.all([loadOptions(screen), loadLoras(screen)]); reload = true; }
     }
     if (screen.active && G.screen === screen) renderPage(reload);
   }
@@ -649,17 +658,20 @@
       if (!G.options) G.optionsError = `The model list did not load. ${errorText(error).definite ? errorText(error).text : "Check that ControlPilot is running, then try again."}`;
     }
   }
+  async function loadLoras(screen) {
+    const loras = await screen.json("/api/loras").catch(() => { screen.check(); return null; });
+    if (loras || !G.loras.length) { G.loras = loras?.loras || []; G.lorasError = !loras; }
+  }
   async function loadAll(screen) {
     G.optionsError = ""; renderPage();
-    const [, loras] = await Promise.all([loadOptions(screen), screen.json("/api/loras").catch(() => { screen.check(); return null; })]);
+    await Promise.all([loadOptions(screen), loadLoras(screen)]);
     screen.check();
-    G.loras = loras?.loras || []; G.lorasError = !loras;
     renderPage();
     await Promise.all([refreshJobs(screen), refreshContext(screen)]);
   }
 
   window.initGenerate = async function (screen = window.createScreenLifecycle()) {
-    G = {screen, options: null, optionsError: "", loras: [], lorasError: false, jobs: [], pollFailed: false, selected: null, comfy: "unknown",
+    G = {screen, options: null, optionsError: "", loras: [], lorasError: false, jobs: [], pollFailures: 0, posted: null, selected: null, comfy: "unknown",
       starting: false, training: false, download: null, submitting: false, click: null, busy: new Set(), error: "", dropped: "", search: "",
       stageError: null, at: {jobs: Date.now(), ctx: Date.now()}, pending: null,
       form: {family: "", model: "", prompt: "", style: "none", shape: "square", w: 1024, h: 1024, steps: 30, cfg: 7, guidance: 3.5, negative: "", sampler: "", scheduler: "", seed: "", chain: []}};
@@ -677,6 +689,9 @@
     R.comfyStart.addEventListener("click", startComfy);
     el("gen-retry").addEventListener("click", () => loadAll(screen));
     buildForm();
+    // An old error must not hide the current reason: any edit of the form clears it.
+    const edited = event => { if (G?.error && event.target !== R.f.go && event.target !== R.f.comfyBtn) { G.error = ""; syncStatus(); } };
+    for (const name of ["input", "change", "click"]) R.form.addEventListener(name, edited);
     // One tick every 1.5 s. A task runs when its own interval is due: jobs 1.5 s while one is active, else 10 s.
     screen.poll(async () => {
       if (G?.screen !== screen) return;
