@@ -35,7 +35,7 @@ class ModelRequirementsTests(unittest.TestCase):
         self.queue.run_workflow = lambda jobs, installed: self.started.extend(job.name for job in jobs)
         app = FastAPI()
         app.include_router(models_api.create_router(self.manifest, self.manifest, self.models, self.root / "config",
-                                                    lambda: "", queue=self.queue, comfy_queue=lambda: {}))
+                                                    lambda: "", queue=self.queue, comfy_queue=lambda: {"queue_running": [], "queue_pending": []}))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.access = patch.object(models_api.model_install, "check_source", return_value={"size_bytes": 10})

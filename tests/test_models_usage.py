@@ -103,6 +103,36 @@ class ModelUsageTests(unittest.TestCase):
         self.assertTrue(self.usage()["comfy_checked"])
         self.assertEqual(self.delete("sdxl-base").status_code, 200)
 
+    def test_queued_diffusers_loader_model_path_blocks_repo_delete(self):
+        with self.manifest.open("a") as handle:
+            handle.write("epicrealism-xl|hf_repo|org/epic|diffusers/epicrealism-xl|*|10\n")
+        weights = self.write("diffusers/epicrealism-xl/unet/diffusion_pytorch_model.safetensors")
+        self.queue_data = {"queue_running": [], "queue_pending": [
+            [1, "p", {"1": {"class_type": "DiffusersLoader", "inputs": {"model_path": "epicrealism-xl"}}}, {}, []]]}
+        report = self.usage()
+        self.assertTrue(report["comfy_checked"])
+        self.assertEqual(report["models"]["epicrealism-xl"]["blockers"][0]["kind"], "comfy_job")
+        self.assertEqual(self.delete("epicrealism-xl").status_code, 409)
+        self.assertTrue(weights.exists())
+        self.queue_data = {"queue_running": [], "queue_pending": [
+            [1, "p", {"1": {"class_type": "X", "inputs": {"name": "diffusers"}}}, {}, []]]}
+        self.assertEqual(self.usage()["models"].get("epicrealism-xl", {"blockers": []})["blockers"], [])
+
+    def test_malformed_comfy_queue_is_unavailable_and_blocks_delete(self):
+        for bad in ({"queue_running": []}, {"queue_pending": []}, {"queue_running": [], "queue_pending": None},
+                    {"queue_running": {}, "queue_pending": []}, ["queue_running", "queue_pending"], {}):
+            self.queue_data = bad
+            self.assertFalse(self.usage()["comfy_checked"], bad)
+            response = self.delete("sdxl-base")
+            self.assertEqual(response.status_code, 409, bad)
+            self.assertIn("ComfyUI queue could not be checked", response.json()["detail"])
+            self.assertTrue((self.models / "checkpoints/base.safetensors").exists())
+        self.queue_data = {"queue_running": [], "queue_pending": []}
+        report = self.usage()
+        self.assertTrue(report["comfy_checked"])
+        self.assertEqual(report["models"].get("sdxl-base", {"blockers": []})["blockers"], [])
+        self.assertEqual(self.delete("sdxl-base").status_code, 200)
+
     def test_download_or_run_that_starts_after_the_comfy_read_still_blocks(self):
         def start_twin_download():
             self.queue.jobs["twin"] = ModelPullJob(name="twin")
