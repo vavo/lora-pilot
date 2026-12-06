@@ -259,6 +259,28 @@ class GenerateTests(unittest.TestCase):
         self.generator.refresh()
         self.assertEqual(self.generator.get(job['id'])['status'], 'cancelled')
 
+    def test_restart_before_the_cancel_post_allows_stop_again_but_an_in_flight_post_keeps_stopping(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        saved = self.generator.get(job['id'])
+        saved.update(status='stopping', cancel_requested=True)  # What a crash right before the POST leaves.
+        self.generator.save(saved)
+        self.generator.cancelling.add(job['id'])  # The POST is still in flight: do not revert.
+        self.generator.refresh()
+        self.assertEqual(self.generator.get(job['id'])['status'], 'stopping')
+        self.generator.cancelling.clear()
+        restarted = Generator(self.root, self.models, self.generator.base_models)
+        restarted.comfy = self.comfy
+        restarted.refresh()
+        current = restarted.get(job['id'])
+        self.assertEqual(current['status'], 'running')
+        self.assertIn('Stop it again', current['error'])
+        restarted.cancel(job['id'])
+        self.assertEqual(self.comfy.cancelled, [job['prompt_id']])
+        self.assertEqual(restarted.get(job['id'])['status'], 'stopping')
+        restarted.refresh()
+        self.assertEqual(restarted.get(job['id'])['status'], 'cancelled')
+
     def test_restart_after_the_image_move_finishes_the_job_from_the_job_folder(self):
         job = self.submit().json()
         self.comfy.start(job['prompt_id'])
