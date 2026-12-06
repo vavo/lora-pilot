@@ -7,6 +7,11 @@ window.formatBytes = function (bytes) {
   return `${val.toFixed(val >= 10 || i === 0 ? 0 : 1)} ${sizes[i]}`;
 };
 
+// A 32-hex random id. crypto.randomUUID is missing on plain HTTP (a LAN address), but getRandomValues works there.
+window.randomHexId = function () {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+};
+
 window.fetchJson = async function (url, opts = {}) {
   const res = await fetch(url, opts);
   opts.signal?.throwIfAborted();

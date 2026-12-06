@@ -2,7 +2,7 @@ let dashboardScreen = null;
 const DASHBOARD_POLL_MS = 8000;
 const DASHBOARD_HUB_POLL_MS = 15000;
 // What the hub shows now: the last answer of each API (null: not known) and the tray's running jobs.
-const dashboardData = {telemetry: null, runpod: null, models: null, runs: null, gallery: null, jobs: []};
+const dashboardData = {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []};
 
 window.stopDashboard = function () {
   dashboardScreen?.dispose();
@@ -17,7 +17,7 @@ window.initDashboard = async function (screen = window.createScreenLifecycle()) 
   const status = document.getElementById("telemetry-status");
   const content = document.getElementById("telemetry-content");
   if (!status || !content) return;
-  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, runs: null, gallery: null, jobs: []});
+  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []});
 
   applyShutdownDefaults();
   bindShutdownInputs();
@@ -88,7 +88,7 @@ function dashboardHardware(telemetry, runpod) {
 }
 
 // The four workflow cards. `start` names the one that gets "Start here": a base model first, then a first LoRA.
-function dashboardHub({models, runs, gallery, jobs = []}) {
+function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
   const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
@@ -102,6 +102,11 @@ function dashboardHub({models, runs, gallery, jobs = []}) {
     : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
     : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
 
+  const running = jobs.filter(job => job.kind === "generate").length;
+  const made = Number.isFinite(images) ? images : null;
+  const generateState = running ? `${made === null ? "" : `${made} image${made === 1 ? "" : "s"} · `}${running} generating`
+    : fresh ? "Get a base model first" : made === null ? "Ready when you are" : `${made} image${made === 1 ? "" : "s"}`;
+
   // Counts over the whole history from the API, never from the one page of runs it sent.
   const succeeded = Number.isFinite(runs?.succeeded_count) ? runs.succeeded_count : 0;
   const trainState = total === null ? "Status unavailable" : total === 0 ? "No training runs yet"
@@ -110,7 +115,7 @@ function dashboardHub({models, runs, gallery, jobs = []}) {
   return {
     intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",
     start,
-    generate: {state: "Coming soon · use ComfyUI meanwhile", cta: "Open Generate", primary: false},
+    generate: {state: generateState, cta: "Open Generate", primary: false},
     train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: start !== "models"},
     gallery: {state: gallery?.available === true ? "Images and videos from this box" : gallery ? "Gallery unavailable" : "Status unavailable", cta: "Open gallery", primary: false},
     models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: start === "models"},
@@ -177,9 +182,11 @@ function renderDashboardRunning() {
 
 async function refreshDashboardHub(screen) {
   const read = url => screen.json(url).catch(error => { screen.check(); return null; });
-  const [models, runs, gallery] = await Promise.all([read("/api/models"), read("/api/training/runs?limit=100"), read("/api/mediapilot/status")]);
+  const [models, runs, gallery, made] = await Promise.all([read("/api/models"), read("/api/training/runs?limit=100"), read("/api/mediapilot/status"), read("/api/generate/jobs")]);
   screen.check();
-  Object.assign(dashboardData, {models: Array.isArray(models) ? models : null, runs, gallery});
+  // Images in Generate's history; null when the list did not load.
+  const images = Array.isArray(made?.jobs) ? made.jobs.filter(job => job.status === "succeeded").length : null;
+  Object.assign(dashboardData, {models: Array.isArray(models) ? models : null, runs, gallery, images});
   renderDashboardHub();
 }
 

@@ -114,7 +114,7 @@ test('leaving Dashboard during its initial refresh cannot resurrect a polling lo
   const {context,timers}=page({document:dom.document,fetchJson:()=>{const pending=deferred();requests.push(pending);return pending.promise;}});
   vm.runInContext(read('dashboard'),context);context.bindShutdownInputs=()=>{};
   const screen=context.createScreenLifecycle();await context.initDashboard(screen);
-  // telemetry + history, RunPod, models + training runs + gallery status
-  assert.equal(requests.length,6);screen.dispose();requests.forEach(request=>request.resolve({}));await flush();
-  assert.equal(timers.size,0);assert.equal(requests.length,6);
+  // telemetry + history, RunPod, models + training runs + gallery status + Generate jobs
+  assert.equal(requests.length,7);screen.dispose();requests.forEach(request=>request.resolve({}));await flush();
+  assert.equal(timers.size,0);assert.equal(requests.length,7);
 });
