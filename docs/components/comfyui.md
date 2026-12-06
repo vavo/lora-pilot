@@ -215,7 +215,7 @@ ComfyUI-GGUF provides the GGUF diffusion-model and text-encoder loaders used by 
 
 #### VideoHelperSuite
 
-VideoHelperSuite adds video loading, frame processing and video-combination nodes. The image bundles commit `4d907bee61e92c2e65af3bd6383a4e4d356126d1`, with OpenCV `4.11.0.86` and imageio-ffmpeg `0.6.0`. These dependencies are installed even when Diffusion Pipe is excluded from the build. System FFmpeg is also included.
+VideoHelperSuite adds video loading, frame processing and video-combination nodes. The image bundles commit `775ae691ecbab6a6d09a2c186f95d130cf8a10d3`, with OpenCV `4.11.0.86` and imageio-ffmpeg `0.6.0`. These dependencies are installed even when Diffusion Pipe is excluded from the build. System FFmpeg is also included.
 
 At startup, missing bundled extensions are copied into `/workspace/apps/comfy/custom_nodes`. Existing copies, symbolic links and folders with a `.disabled` suffix are preserved. A new image does not replace a workspace extension you have updated through Manager. A custom `COMFY_VENV_PATH` needs the same dependencies installed in that environment.
 

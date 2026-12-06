@@ -127,36 +127,45 @@ class BuildPinTests(unittest.TestCase):
         self.assertIn("[[ -x /opt/venvs/core/bin/hf ]]", text)
         self.assertIn("/opt/venvs/core/bin/hf version", text)
 
-    def test_invokeai_6144_uses_required_dependency_pins(self):
+    def test_invokeai_7_uses_required_dependency_pins(self):
         expected = {
-            "INVOKEAI_VERSION": "6.14.4",
-            "INVOKE_DIFFUSERS_VERSION": "0.40.0",
-            "INVOKE_TRANSFORMERS_VERSION": "5.5.4",
+            "INVOKEAI_VERSION": "7.0.0",
+            "INVOKE_DIFFUSERS_VERSION": "0.43.0",
+            "INVOKE_TRANSFORMERS_VERSION": "5.10.4",
         }
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 for name, value in expected.items():
                     self.assertEqual(read_pin(path, name), value)
 
-    def test_invokeai_613_uses_supported_cuda_torch_stack(self):
+    def test_invokeai_7_uses_supported_cuda_torch_stack(self):
         expected = {
-            "INVOKE_TORCH_VERSION": "2.7.1+cu128",
-            "INVOKE_TORCHVISION_VERSION": "0.22.1+cu128",
-            "INVOKE_TORCH_INDEX_URL": "https://download.pytorch.org/whl/cu128",
-            "INVOKE_XFORMERS_VERSION": "0.0.31.post1",
+            "INVOKE_TORCH_VERSION": "2.13.0+cu130",
+            "INVOKE_TORCHVISION_VERSION": "0.28.0+cu130",
+            "INVOKE_TORCH_INDEX_URL": "https://download.pytorch.org/whl/cu130",
+            "INVOKE_XFORMERS_VERSION": "0.0.35",
         }
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 for name, value in expected.items():
                     self.assertEqual(read_pin(path, name), value)
+
+    def test_legacy_profile_selects_matching_invoke_wheels(self):
+        command = subprocess.check_output(
+            ["make", "-n", "build", "CUDA_PROFILE=cu128"], cwd=ROOT, text=True
+        )
+        for arg in ("INVOKE_TORCH_VERSION=\"2.11.0+cu128\"",
+                    "INVOKE_TORCHVISION_VERSION=\"0.26.0+cu128\"",
+                    "INVOKE_TORCH_INDEX_URL=\"https://download.pytorch.org/whl/cu128\""):
+            self.assertIn(arg, command)
 
     def test_comfy_uses_latest_verified_refs(self):
         expected = {
-            "COMFYUI_REF": "v0.46.0",
-            "COMFYUI_MANAGER_REF": "4.4.2",
+            "COMFYUI_REF": "v0.47.0",
+            "COMFYUI_MANAGER_REF": "4.5",
             "COMFYUI_DOWNLOADER_REF": "03146df738191004a8aad8264dca5c3530907f56",
             "COMFYUI_GGUF_REF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
-            "COMFYUI_VHS_REF": "4d907bee61e92c2e65af3bd6383a4e4d356126d1",
+            "COMFYUI_VHS_REF": "775ae691ecbab6a6d09a2c186f95d130cf8a10d3",
             "OPENCV_VERSION": "4.11.0.86",
             "IMAGEIO_FFMPEG_VERSION": "0.6.0",
         }
@@ -183,7 +192,7 @@ class BuildPinTests(unittest.TestCase):
         self.assertNotIn("git clone --depth 1 https://github.com/romandev-codex/ComfyUI-Downloader.git", install_text)
 
     def test_diffpipe_uses_latest_verified_ref(self):
-        expected = "8f83dbf25d03219df705570ec03e62be04bc402f"
+        expected = "c114c67eef87ef3a16eb82e4bb24c8ef700c26e4"
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 self.assertEqual(read_pin(path, "DIFFPIPE_REF"), expected)
@@ -453,8 +462,8 @@ class BuildPinTests(unittest.TestCase):
 
     def test_jupyter_and_ai_toolkit_use_verified_upstream_pins(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
-            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.6.5")
-            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "73c84b091dd0f5647fc6a4b59122a2efc1c8147b")
+            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.6.7")
+            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "e811eda3e4ab1684542eafc63ad3648d8dc532d9")
 
     def test_invoke_installs_local_xformers_to_shadow_core(self):
         text = (ROOT / "scripts/build/install-invoke.sh").read_text()

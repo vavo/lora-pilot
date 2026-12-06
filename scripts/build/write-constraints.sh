@@ -88,7 +88,7 @@ torch==${INVOKE_TORCH_VERSION}
 torchvision==${INVOKE_TORCHVISION_VERSION}
 xformers==${INVOKE_XFORMERS_VERSION}
 numpy<2
-pillow<11
+pillow==13.0.0
 diffusers==${INVOKE_DIFFUSERS_VERSION}
 transformers==${INVOKE_TRANSFORMERS_VERSION}
 accelerate==${INVOKE_ACCELERATE_VERSION}
