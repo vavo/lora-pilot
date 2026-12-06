@@ -156,6 +156,9 @@ def lora_triggers(metadata):
         return []
 
 
+NOT_SENT = 'ComfyUI did not get the stop request. Stop it again.'
+
+
 class Generator:
     def __init__(self, workspace, models, base_models, run_family=lambda run_id: None):
         self.workspace, self.models = Path(workspace).resolve(), Path(models).resolve()
@@ -168,6 +171,7 @@ class Generator:
         self.stopping = threading.Event()
         self.progress = {}
         self.submitting = set()
+        self.cancelling = set()  # Jobs whose stop request is on its way to ComfyUI.
         self.registry_cache = (0.0, None)
         self.lora_cache = {}
         self.threads = []
@@ -383,25 +387,27 @@ class Generator:
                 raise HTTPException(409, 'This image job has already ended')
             if job_id in self.submitting:
                 raise HTTPException(409, 'The job is being sent to ComfyUI. Stop it again in a moment.')
-            job['cancel_requested'] = True
-            job['cancel_failed'] = False
-            job['status'] = 'stopping'
+            job.update(cancel_requested=True, cancel_sent=False, status='stopping', error=None)
             self.save(job)
+            self.cancelling.add(job_id)
         try:
             # Dequeues a waiting prompt or interrupts only this prompt when it runs; other ComfyUI work goes on.
             self.comfy('POST', f'api/jobs/{job["prompt_id"]}/cancel', timeout=10)
-        except (ConnectionError, TimeoutError, HTTPException):
-            # The job may have ended first. The next refresh resolves it either way.
-            # If ComfyUI still has the prompt then, resolve() lets the user stop it again.
+            job['cancel_sent'] = True
             with self.lock:
                 try:
                     current = self.get(job_id)
                     if current['status'] == 'stopping':
-                        current['cancel_failed'] = True
+                        current['cancel_sent'] = True
                         self.save(current)
-                        job = current
                 except HTTPException:
                     pass  # Deleted meanwhile.
+        except (ConnectionError, TimeoutError, HTTPException):
+            # The job may have ended first. The next refresh resolves it either way.
+            # If ComfyUI still has the prompt then, resolve() lets the user stop it again.
+            pass
+        finally:
+            self.cancelling.discard(job_id)
         self.wake.set()
         return self.public(job)
 
@@ -453,14 +459,14 @@ class Generator:
     def resolve(self, job, entry):
         """Apply what ComfyUI said about one job. Call with the lock held and a fresh copy of the job."""
         if entry in ('running', 'queued'):
-            if job['status'] == 'stopping' and job.get('cancel_failed'):
-                # The stop request did not reach ComfyUI and the prompt is still active: allow Stop again.
+            if job['status'] == 'stopping' and not job.get('cancel_sent') and job['id'] not in self.cancelling:
+                # The stop request never reached ComfyUI (failed POST or restart) and the prompt is still active.
                 job.update(status=entry, cancel_requested=False,
-                           error='ComfyUI did not get the stop request. Stop it again.')
+                           error=NOT_SENT)
                 return self.save(job)
             if job['status'] != 'stopping':
                 job['status'] = entry
-            if not job.get('cancel_failed'):  # Keep the note until the user stops the job again.
+            if job['error'] != NOT_SENT:  # Keep the note until the user stops the job again.
                 job['error'] = None
             return self.save(job)
         if not entry:
