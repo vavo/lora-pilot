@@ -41,15 +41,8 @@ def comparison_unavailable(family):
         return 'Built-in comparisons are not available for this model family.'
     return None
 
-def graph(run, request, lora_name, registry):
-    nodes = {}
-    config = run['template']
-    family = run['spec']['family']
-    if reason := comparison_unavailable(family):
-        raise HTTPException(400, reason)
-    flux = family == 'flux1'
-    sd3 = family in {'sd35_medium', 'sd35_large'}
-
+def node_adder(nodes, registry):
+    """Return add(node_id, kind, **inputs): it checks each node and input against the live ComfyUI registry."""
     def add(node_id, kind, **inputs):
         if kind not in registry:
             raise HTTPException(400, f'ComfyUI node {kind} is unavailable. Check the installed ComfyUI version.')
@@ -63,6 +56,13 @@ def graph(run, request, lora_name, registry):
                 raise HTTPException(400, f'{kind}: {value} is unavailable. Refresh ComfyUI models or check the training base model.')
         nodes[node_id] = {'class_type': kind, 'inputs': inputs}
         return [node_id, 0]
+    return add
+
+
+def loaders(family, config, add):
+    """Add the base model, text encoder and VAE nodes of a family. Return (model, clip, vae)."""
+    flux = family == 'flux1'
+    sd3 = family in {'sd35_medium', 'sd35_large'}
 
     def model_name(key, folder):
         path = Path(config[key])
@@ -100,19 +100,42 @@ def graph(run, request, lora_name, registry):
                 vae = ['3', 2]
             else:
                 vae = add('3', 'VAELoader', vae_name=model_name('vae', 'vae'))
+    return model, clip, vae
+
+
+def sampling(family):
+    """Family defaults: (size, latent node, steps, cfg, sampler, scheduler)."""
+    flux = family == 'flux1'
+    sd3 = family in {'sd35_medium', 'sd35_large'}
     size = 512 if family == 'sd15' else 2048 if family == 'hunyuan_image21' else 1024
     latent_type = 'EmptyLatentImage'
     if flux or sd3 or family == 'lumina2':
         latent_type = 'EmptySD3LatentImage'
     if family == 'hunyuan_image21':
         latent_type = 'EmptyHunyuanImageLatent'
-    latent = add('5', latent_type, width=size, height=size, batch_size=1)
     steps, cfg, sampler, scheduler = {
         'anima': (30, 4.0, 'euler', 'simple'),
         'lumina2': (25, 4.0, 'res_multistep', 'simple'),
         'hunyuan_image21': (20, 3.5, 'euler', 'simple'),
     }.get(family, (20, 1.0 if flux else 4.5 if sd3 else 7.0,
                    'euler' if flux or sd3 else 'dpmpp_2m', 'simple' if flux or sd3 else 'normal'))
+    return size, latent_type, steps, cfg, sampler, scheduler
+
+
+def lumina_prompt(config, text):
+    return config.get('system_prompt', 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
+
+
+def graph(run, request, lora_name, registry):
+    nodes = {}
+    config = run['template']
+    family = run['spec']['family']
+    if reason := comparison_unavailable(family):
+        raise HTTPException(400, reason)
+    add = node_adder(nodes, registry)
+    model, clip, vae = loaders(family, config, add)
+    size, latent_type, steps, cfg, sampler, scheduler = sampling(family)
+    latent = add('5', latent_type, width=size, height=size, batch_size=1)
     names = [lora_name] if isinstance(lora_name, str) else lora_name
     for index, name in enumerate([None, *names]):
         base = 10 + index * 10
@@ -125,10 +148,10 @@ def graph(run, request, lora_name, registry):
             branch_clip = [loader, 1]
         text = request.prompt
         if family == 'lumina2':
-            text = config.get('system_prompt', 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
+            text = lumina_prompt(config, text)
         positive = add(str(base), 'CLIPTextEncode', text=text, clip=branch_clip)
         negative = add(str(base + 1), 'CLIPTextEncode', text='', clip=branch_clip)
-        if flux:
+        if family == 'flux1':
             positive = add(str(base + 2), 'FluxGuidance', conditioning=positive, guidance=3.5)
         samples = add(str(base + 3), 'KSampler', model=branch_model, positive=positive, negative=negative,
                       latent_image=latent, seed=request.seed, steps=steps, cfg=cfg,

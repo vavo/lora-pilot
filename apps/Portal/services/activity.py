@@ -20,7 +20,19 @@ def progress(lines):
     return None
 
 
-def create_router(training, downloads, other_training, datasets=list):
+def wait_reason(reasons):
+    """One short line on why the next queued training run does not start."""
+    if not isinstance(reasons, list) or not reasons or not isinstance(reasons[0], str):
+        return None
+    first = reasons[0]
+    if first.startswith('ComfyUI has running or queued'):
+        first = 'ComfyUI is making images. Training starts when its queue is empty.'
+    elif first.startswith('GPU workload:'):
+        first = 'Another program uses the GPU. Training starts when it ends.'
+    return 'Waiting: ' + first + (f' (+{len(reasons) - 1} more)' if len(reasons) > 1 else '')
+
+
+def create_router(training, downloads, other_training, datasets=list, generate=list):
     router = APIRouter()
 
     @router.get('/api/activity')
@@ -32,7 +44,10 @@ def create_router(training, downloads, other_training, datasets=list):
                 training.start()
                 with training.lock:
                     paused = training.paused
+                    reason = None if paused else wait_reason(training.reason)
                     runs = training.list()
+                    queued = [run['id'] for run in runs if run['status'] == 'queued']
+                    next_run = queued[-1] if queued and not any(run['status'] in {'running', 'stopping'} for run in runs) else None
                     active = {'queued', 'running', 'stopping'}
                     visible = [run for run in runs if run['status'] in active]
                     visible += [run for run in runs if run['status'] not in active][:100]
@@ -40,7 +55,7 @@ def create_router(training, downloads, other_training, datasets=list):
                         items.append(dict(id='training:' + run['id'], kind='training', run_id=run['id'],
                             label=run['spec']['output_name'], state=run['status'], created_at=run['created_at'],
                             progress=progress(training.logs(run['id'])) if run['status'] == 'running' else None,
-                            section='trainpilot'))
+                            detail=reason if run['id'] == next_run else None, section='trainpilot'))
         except Exception:
             unavailable.append('Guided training')
         try:
@@ -54,6 +69,10 @@ def create_router(training, downloads, other_training, datasets=list):
             items.extend(datasets())
         except Exception:
             unavailable.append('Dataset creation')
+        try:
+            items.extend(generate())
+        except Exception:
+            unavailable.append('Image generation')
         try:
             items.extend(other_training())
         except Exception:

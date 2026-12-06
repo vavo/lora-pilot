@@ -1,5 +1,9 @@
 Unreleased (November 23rd 2026)
 
+- A stop request that does not reach ComfyUI no longer leaves an image job stuck on Stopping. The job shows its real state again with a note, and you can stop it again. An image that was already moved to its job folder when ControlPilot restarted now finishes as done, not failed.
+
+- ControlPilot has a Generate API for single images from SDXL, SD 1.5 or FLUX.1 with up to four LoRAs. The Generate page comes in the next update. Image jobs show in the jobs tray with "Step N of M" and can be stopped without stopping other ComfyUI work. A ComfyUI or ControlPilot restart ends a job as Interrupted, never as Running. A queued training run in the tray now says why it waits, for example while ComfyUI makes images.
+
 - The ControlPilot Services page shows tools in three groups: Training, Inference and Tools. Each group has its own colour and icon. Every row shows the installed version, a "Start after reboot" switch and a log you can open in place. An "Update available" label and an "Update to" button appear only for tools that can update (InvokeAI); other tools say "Comes with the image". A header label counts the updates. A note tells you when ComfyUI holds part of the GPU. The All, Running and Stopped filter and the detail panel are gone.
 
 - On a RunPod pod, the Dashboard Storage cell and the status bar now show the workspace disk instead of "Unavailable": free space of the pod volume, or used of total on a network volume. The Models page shows the "Started download" message once. On a phone, the first Settings tab is no longer cut off.

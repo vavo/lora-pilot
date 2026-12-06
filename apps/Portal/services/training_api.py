@@ -38,6 +38,7 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
     queue = TrainingRuns(under(workspace, workspace / 'config/training'), recipe.prepare, recipe.launch,
                          legacy_conflicts)
     router.include_router(create_first_lora_router(workspace, queue, recipe, invalidate_datasets))
+    queue.base_models = recipe.base_models  # Generate offers the same installed base models.
 
     def managed_conflicts():
         reasons = legacy_conflicts()
