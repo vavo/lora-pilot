@@ -87,8 +87,9 @@ def create_router(workspace_root: Path, auth_checker=None, gateway_checker=None,
             return JSONResponse({"detail": "ComfyUI login or API token required"}, status_code=401,
                                 headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})
         # Stream uploads and video responses; never forward ControlPilot credentials.
+        # The browser Origin is checked above. ComfyUI compares it to its own 127.0.0.1 Host and refuses a proxy origin.
         excluded = {"host", "authorization", "cookie", "connection", "keep-alive", "proxy-authenticate",
-                    "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", INTERNAL_HEADER.lower()}
+                    "proxy-authorization", "origin", "te", "trailer", "transfer-encoding", "upgrade", INTERNAL_HEADER.lower()}
         excluded.update(x.strip().lower() for x in request.headers.get("connection", "").split(","))
         headers = {k: v for k, v in request.headers.items() if k.lower() not in excluded}
         headers.update(internal_headers())

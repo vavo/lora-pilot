@@ -204,6 +204,7 @@ class ComfyAccessTests(unittest.TestCase):
             self.assertNotIn('authorization', headers)
             self.assertNotIn('cookie', headers)
             self.assertNotIn('x-secret', headers)
+            self.assertNotIn('origin', headers)
 
     def test_websocket_relays_binary_and_text_and_preserves_client_id(self):
         import asyncio
