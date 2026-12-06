@@ -8,7 +8,7 @@ Use the catalog to prepare for a specific project. You can search by family, ins
 
 ## Choose a family and review its requirements
 
-Open **Models** in ControlPilot. The **Catalog** view groups entries by model family and provides search, task, and family filters. Select a row to open its details panel. For LTX-2.5 and MiniMax H3, choose **Text to video** or **Image to video**, then select **Review installation**.
+Open **Models** in ControlPilot. It has two tabs. **Installed** (`#models`) lists what is on this box. **Add new models** (`#models/add`) lists every catalog entry, with search, type chips, task and family filters, and a sort. Select a model name to open its family's details panel. For LTX-2.5 and MiniMax H3, choose **Text to video** or **Image to video**, then select **Review installation**.
 
 The review shows required files, installed files it can reuse, download sizes, destinations, available space, and source access. For LTX, the prompt enhancer is optional. Read the review before choosing **Download missing files**, especially if you are working with limited storage or a source that requires Hugging Face approval.
 
@@ -20,11 +20,11 @@ The requirements come from the four bundled workflow graphs. If you edit a graph
 
 ## Follow the download through to completion
 
-**Download missing files** queues the missing components and reuses active jobs. Access or disk-space failures block installation. Use **Downloads** to follow progress and inspect errors. After resolving a failure, retry the affected download or review the workflow again to skip components that have finished.
+**Download missing files** queues the missing components and reuses active jobs. Access or disk-space failures block installation. A downloads card at the top of **Installed** and the jobs tray show progress and errors. After resolving a failure, retry the affected download or review the workflow again to skip components that have finished.
 
 The queue belongs to the running ControlPilot process. Restarting ControlPilot loses that queue, while completed files remain on the persistent volume. After a restart, reopen the review and queue the remaining files. Avoid treating a queued job as a completed installation.
 
-Open **Installed** to inspect downloaded entries, their file paths, and removal controls. Installation status describes file checks. You still need compatible nodes, an appropriate GPU setup, and a completed generation to establish that the workflow runs on your machine. The [inference guide](inference.md) covers that next stage.
+Open **Installed** to inspect downloaded entries and their file paths. It groups them as base models, LoRAs, and helper files and add-ons. **Other files** lists weight files in `/workspace/models` that the catalog does not know, for example files you copied by hand or got through ComfyUI Manager. Each row says what uses the file: training families (a shared file such as the FLUX autoencoder lists every family), dataset images, local captions, bundled workflows, and LoRAs trained on it. **Delete** lists these users first. It refuses while a queued or running training run, a ComfyUI job, or a download needs the file. Installation status describes file checks. You still need compatible nodes, an appropriate GPU setup, and a completed generation to establish that the workflow runs on your machine. The [inference guide](inference.md) covers that next stage.
 
 ## Understand what the file checks establish
 
@@ -79,7 +79,7 @@ Some catalog names also changed. `realistic-vision-v6-sd15` replaces the mislead
 
 ## Diagnose a failed download or catalog load
 
-For a failed download, read its job output in **Downloads** and check the active manifest with `models where`. Run `df -h /workspace/models` inside the container to inspect available space. The ControlPilot logs at `/workspace/logs/controlpilot.err.log` and `/workspace/logs/controlpilot.out.log` provide additional context.
+For a failed download, read its error in the downloads card on **Installed** or in the jobs tray and check the active manifest with `models where`. Run `df -h /workspace/models` inside the container to inspect available space. The ControlPilot logs at `/workspace/logs/controlpilot.err.log` and `/workspace/logs/controlpilot.out.log` provide additional context.
 
 For a 404 from a model source, compare the repository and file path in the active manifest with the current upstream source. Preserve your custom catalog and correct the affected entry rather than replacing unrelated entries. The [debugging guide](../development/debugging.md) explains the relevant API checks.
 
