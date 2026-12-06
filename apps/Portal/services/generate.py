@@ -384,13 +384,24 @@ class Generator:
             if job_id in self.submitting:
                 raise HTTPException(409, 'The job is being sent to ComfyUI. Stop it again in a moment.')
             job['cancel_requested'] = True
+            job['cancel_failed'] = False
             job['status'] = 'stopping'
             self.save(job)
         try:
             # Dequeues a waiting prompt or interrupts only this prompt when it runs; other ComfyUI work goes on.
             self.comfy('POST', f'api/jobs/{job["prompt_id"]}/cancel', timeout=10)
         except (ConnectionError, TimeoutError, HTTPException):
-            pass  # The job may have ended first. The next refresh resolves it either way.
+            # The job may have ended first. The next refresh resolves it either way.
+            # If ComfyUI still has the prompt then, resolve() lets the user stop it again.
+            with self.lock:
+                try:
+                    current = self.get(job_id)
+                    if current['status'] == 'stopping':
+                        current['cancel_failed'] = True
+                        self.save(current)
+                        job = current
+                except HTTPException:
+                    pass  # Deleted meanwhile.
         self.wake.set()
         return self.public(job)
 
@@ -401,6 +412,12 @@ class Generator:
 
     def collect(self, job, files):
         """Move the image out of ComfyUI's output folder, which the Gallery scans, into the job folder."""
+        # A restart after the move and before the save leaves the image in the job folder. Use it.
+        for moved in sorted(self.directory(job['id']).glob('image.*')):
+            if moved.is_file() and not moved.is_symlink():
+                job['image'] = moved.name
+                self.finish(job, 'succeeded')
+                return True
         root = self.comfy_output
         for source in files:
             try:
@@ -436,9 +453,15 @@ class Generator:
     def resolve(self, job, entry):
         """Apply what ComfyUI said about one job. Call with the lock held and a fresh copy of the job."""
         if entry in ('running', 'queued'):
+            if job['status'] == 'stopping' and job.get('cancel_failed'):
+                # The stop request did not reach ComfyUI and the prompt is still active: allow Stop again.
+                job.update(status=entry, cancel_requested=False,
+                           error='ComfyUI did not get the stop request. Stop it again.')
+                return self.save(job)
             if job['status'] != 'stopping':
                 job['status'] = entry
-            job['error'] = None
+            if not job.get('cancel_failed'):  # Keep the note until the user stops the job again.
+                job['error'] = None
             return self.save(job)
         if not entry:
             if self.collect(job, self.files_on_disk(job)):
