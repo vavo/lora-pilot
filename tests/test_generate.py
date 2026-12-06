@@ -248,6 +248,80 @@ class GenerateTests(unittest.TestCase):
             self.assertEqual(self.generator.get(job['id'])['status'], 'cancelled')
         self.assertEqual(self.client.post(f'/api/generate/jobs/{queued["id"]}/cancel').status_code, 409)
 
+    def test_cancel_post_timeout_then_healthy_queue_allows_stop_again(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        real = self.generator.comfy
+        def timeout_on_cancel(method, path, **kwargs):
+            if path.startswith('api/jobs/'):
+                raise TimeoutError('ComfyUI did not answer')
+            return real(method, path, **kwargs)
+        with patch.object(self.generator, 'comfy', timeout_on_cancel):
+            self.assertEqual(self.client.post(f'/api/generate/jobs/{job["id"]}/cancel').status_code, 200)
+        self.assertEqual(self.comfy.cancelled, [])
+        self.generator.refresh()  # The queue is healthy and still lists the prompt as running.
+        current = self.generator.get(job['id'])
+        self.assertEqual(current['status'], 'running')
+        self.assertIn('Stop it again', current['error'])
+        self.generator.refresh()
+        self.assertIn('Stop it again', self.generator.get(job['id'])['error'])
+        self.assertEqual(self.client.post(f'/api/generate/jobs/{job["id"]}/cancel').json()['status'], 'stopping')
+        self.assertEqual(self.comfy.cancelled, [job['prompt_id']])
+        self.generator.refresh()
+        self.assertEqual(self.generator.get(job['id'])['status'], 'cancelled')
+
+    def test_restart_before_the_cancel_post_allows_stop_again_but_an_in_flight_post_keeps_stopping(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        saved = self.generator.get(job['id'])
+        saved.update(status='stopping', cancel_requested=True)  # What a crash right before the POST leaves.
+        self.generator.save(saved)
+        self.generator.cancelling.add(job['id'])  # The POST is still in flight: do not revert.
+        self.generator.refresh()
+        self.assertEqual(self.generator.get(job['id'])['status'], 'stopping')
+        self.generator.cancelling.clear()
+        restarted = Generator(self.root, self.models, self.generator.base_models)
+        restarted.comfy = self.comfy
+        restarted.refresh()
+        current = restarted.get(job['id'])
+        self.assertEqual(current['status'], 'running')
+        self.assertIn('Stop it again', current['error'])
+        restarted.cancel(job['id'])
+        self.assertEqual(self.comfy.cancelled, [job['prompt_id']])
+        self.assertEqual(restarted.get(job['id'])['status'], 'stopping')
+        restarted.refresh()
+        self.assertEqual(restarted.get(job['id'])['status'], 'cancelled')
+
+    def test_restart_after_the_image_move_finishes_the_job_from_the_job_folder(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        self.comfy.succeed(job['prompt_id'])
+        for file in (self.root / 'outputs/comfy').rglob('*.png'):
+            file.unlink()  # The move already happened, so the output folder is empty.
+        (self.generator.directory(job['id']) / 'image.png').write_bytes(b'\x89PNG moved')
+        restarted = Generator(self.root, self.models, self.generator.base_models)
+        restarted.comfy = self.comfy
+        restarted.refresh()
+        done = restarted.get(job['id'])
+        self.assertEqual((done['status'], done['image']), ('succeeded', 'image.png'))
+        # ComfyUI is gone too: it is down, so there is no queue and no history.
+        gone = self.submit().json()
+        (self.generator.directory(gone['id']) / 'image.png').write_bytes(b'\x89PNG moved')
+        self.comfy.down = True
+        restarted = Generator(self.root, self.models, self.generator.base_models)
+        restarted.comfy = self.comfy
+        restarted.refresh()
+        self.assertEqual(restarted.get(gone['id'])['status'], 'succeeded')
+        # ComfyUI answers but knows nothing of the prompt.
+        self.comfy.down = False
+        again = self.submit().json()
+        (self.generator.directory(again['id']) / 'image.png').write_bytes(b'\x89PNG moved')
+        self.comfy.pending.clear()
+        restarted = Generator(self.root, self.models, self.generator.base_models)
+        restarted.comfy = self.comfy
+        restarted.refresh()
+        self.assertEqual(restarted.get(again['id'])['status'], 'succeeded')
+
     def test_comfy_restart_or_stop_never_leaves_a_job_running(self):
         lost, stopped = self.submit().json(), self.submit().json()
         self.comfy.start(lost['prompt_id'])
