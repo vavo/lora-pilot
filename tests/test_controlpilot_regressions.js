@@ -159,22 +159,40 @@ test('View run opens configuration and logs for queued runs without starting ano
 
 test('Comfy workflow stays pending until its own frame confirms loading and listeners are cleaned up',()=>{
   const {node,document}=dom(), listeners={}, cleanups=[], timers=[];
-  const handoff={runId:'a'.repeat(32),token:'handoff-token',workflow:{}};
+  const handoff={kind:'comparison',download:'/api/training/runs/'+'a'.repeat(32)+'/comparison/workflow',token:'handoff-token',workflow:{}};
   const frame=node('comfy-iframe');frame.src='https://example.test/comfy/';frame.contentWindow={};
-  const page=vm.createContext({URL,document,window:{pendingComfyWorkflow:handoff,
+  const page=vm.createContext({URL,URLSearchParams,document,window:{pendingComfyWorkflow:handoff,
     addEventListener(type,fn){listeners[type]=fn;},removeEventListener(type,fn){assert.equal(listeners[type],fn);delete listeners[type];}},
     screen:{onCleanup(fn){cleanups.push(fn);},timeout(fn){timers.push(fn);}},iframeEl:frame});
+  vm.runInContext(extract('comfyui','const COMFY_HANDOFF_LIMIT','\nfunction isComfyViewMounted'),page);
   vm.runInContext(extract('comfyui','  const handoff = window.pendingComfyWorkflow;','\n  const toggleBtn'),page);
-  const event={source:frame.contentWindow,origin:'https://example.test',data:{type:'controlpilot-comparison',token:'handoff-token',error:null}};
+  const event={source:frame.contentWindow,origin:'https://example.test',data:{type:'controlpilot-workflow',token:'handoff-token',error:null}};
   listeners.message({...event,source:{}});
   listeners.message({...event,origin:'https://untrusted.test'});
   listeners.message({...event,data:{...event.data,token:'old-handoff'}});
   assert.equal(page.window.pendingComfyWorkflow,handoff);
   listeners.message(event);
   assert.equal(page.window.pendingComfyWorkflow,null);
-  assert.match(node('comfy-workflow-message').textContent,/workflow loaded/);
-  timers[0]();assert.match(node('comfy-workflow-message').textContent,/workflow loaded/);
+  assert.match(node('comfy-workflow-message').textContent,/workflow is loaded/);
+  timers[0]();assert.match(node('comfy-workflow-message').textContent,/workflow is loaded/);
   cleanups[0]();assert.equal(listeners.message,undefined);
+  assert.equal(node('comfy-workflow-download').href,handoff.download);
+});
+
+test('a Generate workflow too large for the URL keeps only the download link',()=>{
+  const {node,document}=dom(), cleanups=[], revoked=[];
+  const handoff={kind:'generate',token:'t',workflow:{'1':{class_type:'CLIPTextEncode',inputs:{text:'x'.repeat(1000001)}}}};
+  const frame=node('comfy-iframe');frame.src='https://example.test/comfy/';
+  const page=vm.createContext({URL:{createObjectURL:()=>'blob:workflow',revokeObjectURL:url=>revoked.push(url)},Blob,URLSearchParams,document,
+    window:{pendingComfyWorkflow:handoff,addEventListener(){},removeEventListener(){}},
+    screen:{onCleanup(fn){cleanups.push(fn);},timeout(){}},iframeEl:frame});
+  vm.runInContext(extract('comfyui','const COMFY_HANDOFF_LIMIT','\nfunction isComfyViewMounted'),page);
+  vm.runInContext(extract('comfyui','  const handoff = window.pendingComfyWorkflow;','\n  const toggleBtn'),page);
+  assert.equal(page.window.pendingComfyWorkflow,null);
+  assert.match(node('comfy-workflow-message').textContent,/too large/);
+  assert.equal(node('comfy-workflow-download').href,'blob:workflow');
+  assert.equal(node('comfy-workflow-download').download,'controlpilot-image.json');
+  cleanups.forEach(fn=>fn());assert.deepEqual(revoked,['blob:workflow']);
 });
 
 function themePage(systemIsDark) {

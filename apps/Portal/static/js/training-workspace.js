@@ -390,7 +390,7 @@ window.trainingWorkspace = (() => {
     try {
       const result = await api(screen, `/runs/${id}/comparison${open ? '/prepare' : ''}`, request);
       if (open) {
-        window.pendingComfyWorkflow = {workflow: result.workflow, runId: id, token: crypto.randomUUID()};
+        window.pendingComfyWorkflow = {workflow: result.workflow, kind: 'comparison', download: `/api/training/runs/${id}/comparison/workflow`, token: window.randomHexId()};
         window.loadSection('comfyui');
       } else if ($('tp-page') && current.id === id) {
         renderComparison(result);

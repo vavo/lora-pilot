@@ -41,7 +41,7 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const source = fs.readFileSync(process.argv[1], 'utf8').replace(/^import .*;\n/, '');
 let extension, loads = [], errors = [];
 const initial = {'1': {class_type:'KSampler', inputs:{seed:42}}};
-const location = { hash: '#controlpilot-comparison=' + encodeURIComponent(JSON.stringify(initial)), pathname: '/', search: '' };
+const location = { hash: '#controlpilot-workflow=' + encodeURIComponent(JSON.stringify(initial)), pathname: '/', search: '' };
 const listeners = {};
 const context = {
   URLSearchParams, URL, location, document:{referrer:''},
@@ -63,20 +63,30 @@ vm.runInNewContext(source, context);
   assert.equal(location.hash, '');
   await listeners.hashchange();
   assert.equal(loads.length, 1);
-  location.hash = '#controlpilot-comparison=' + encodeURIComponent(JSON.stringify({'1': {class_type:'UnknownCustomNode'}}));
+  location.hash = '#controlpilot-workflow=' + encodeURIComponent(JSON.stringify({'1': {class_type:'UnknownCustomNode'}}));
   await listeners.hashchange();
   assert.equal(loads.length, 1);
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /Unsupported comparison workflow/);
+  assert.match(errors[0], /Unsupported workflow/);
   const grid = Object.fromEntries(Array.from({length:100}, (_,i) => [String(i), {class_type:'KSampler', inputs:{seed:42}}]));
-  location.hash = '#controlpilot-comparison=' + encodeURIComponent(JSON.stringify(grid));
+  location.hash = '#controlpilot-workflow=' + encodeURIComponent(JSON.stringify(grid));
   await listeners.hashchange();
   assert.equal(loads.length, 2);
   for (const class_type of ['CLIPLoader', 'TripleCLIPLoader', 'ModelSamplingSD3', 'ModelSamplingAuraFlow', 'EmptyHunyuanImageLatent']) {
-    location.hash = '#controlpilot-comparison=' + encodeURIComponent(JSON.stringify({'1': {class_type, inputs:{}}}));
+    location.hash = '#controlpilot-workflow=' + encodeURIComponent(JSON.stringify({'1': {class_type, inputs:{}}}));
     await listeners.hashchange();
   }
   assert.equal(loads.length, 7);
+  assert.equal(loads[6][1], 'ControlPilot LoRA comparison');
+  location.hash = '#' + new URLSearchParams({'controlpilot-workflow': JSON.stringify(initial), 'controlpilot-kind': 'generate'});
+  await listeners.hashchange();
+  assert.equal(loads.length, 8);
+  assert.equal(loads[7][1], 'ControlPilot image');
+  const big = {'1': {class_type:'CLIPTextEncode', inputs:{text:'x'.repeat(1000001)}}};
+  location.hash = '#controlpilot-workflow=' + encodeURIComponent(JSON.stringify(big));
+  await listeners.hashchange();
+  assert.equal(loads.length, 8);
+  assert.match(errors.at(-1), /too large/);
 })().catch(error => { console.error(error); process.exit(1); });
 '''
         result = subprocess.run(['node', '-e', script, str(bridge)], capture_output=True, text=True)
