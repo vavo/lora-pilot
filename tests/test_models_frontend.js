@@ -120,3 +120,42 @@ test('a file in the models root reads as Other, a folder maps to its type', () =
   assert.equal(logic.fileType({ path: 'loras/sd15/a.safetensors' }), 'LoRA');
   assert.equal(logic.fileType({ path: 'unknown_dir/a.pt' }), 'Other');
 });
+
+test('Required files: label, count and size count only what is missing and not downloading', () => {
+  const GB = 1e9;
+  const list = [
+    m('fx', 'checkpoint', { expected_size_bytes: 10 * GB }), m('fx-vae', 'vae', { installed: true, size_bytes: GB }),
+    m('fx-t5', 'text_encoder', { expected_size_bytes: 5 * GB }), m('fx-clip', 'text_encoder', { expected_size_bytes: 2 * GB }),
+  ];
+  const table = { fx: ['fx-vae', 'fx-t5', 'fx-clip'], sdxl: [] };
+  const view = (l, jobs = [], start = new Set(), stale = false) => js(logic.requiredView('fx', table, l, jobs, start, stale));
+  let v = view(list);
+  assert.match(v.label, /^Get fx and 2 required files · /);
+  assert.equal(v.count, 3); assert.equal(v.bytes, 17 * GB);
+  v = view(list, [{ name: 'fx-t5', state: 'running', progress_pct: 40.4 }]);
+  assert.equal(v.items.find(i => i.name === 'fx-t5').state, 'downloading');
+  assert.equal(v.items.find(i => i.name === 'fx-t5').pct, 40);
+  assert.equal(v.bytes, 12 * GB); assert.match(v.label, /^Get fx and 1 required file · /);
+  v = view(list, [{ name: 'fx-t5', state: 'error', error: 'disk full' }]);
+  const t5 = v.items.find(i => i.name === 'fx-t5');
+  assert.equal(t5.state, 'failed'); assert.equal(t5.error, 'disk full'); assert.match(v.label, /^Get fx and 2 required files/);
+  const withBase = list.map(x => x.name === 'fx' ? { ...x, installed: true, size_bytes: 1 } : x);
+  v = view(withBase);
+  assert.match(v.label, /^Get 2 missing files · /); assert.equal(v.count, 2);
+  v = view(list, [{ name: 'fx-t5', state: 'running', progress_pct: 40 }], new Set(), true);
+  assert.equal(v.items.find(i => i.name === 'fx-t5').pct, null);
+  assert.equal(v.items.find(i => i.name === 'fx-t5').last, 'Last known: downloading');
+  v = view(list.map(x => ({ ...x, installed: true, size_bytes: 1 })));
+  assert.equal(v.label, ''); assert.equal(v.complete, true);
+  assert.equal(js(logic.requiredView('sdxl', table, list, [], new Set(), false)).empty, true);
+  assert.equal(logic.requiredView('nope', table, list, [], new Set(), false), null);
+  assert.equal(logic.missingFileCount('fx', table, list), 2);
+  assert.equal(logic.pickBase(list.slice(0, 1), undefined, 'x'), 'fx');
+});
+test('"Needed by" appears in the delete dialog and the Used by line', () => {
+  const users = [{ kind: 'base_model', label: 'FLUX.1 dev' }, { kind: 'base_model', label: 'Lumina 2' }];
+  const usage = { comfy_checked: true, files: [], models: { 'sd3-clip-g': { blockers: [], users } } };
+  const plan = js(logic.deletePlan({ kind: 'model', value: 'sd3-clip-g' }, { models: catalog, usage }));
+  assert.deepEqual(plan.users, ['Needed by FLUX.1 dev and Lumina 2']);
+  assert.equal(logic.usedByLine({ users }), 'Needed by FLUX.1 dev and Lumina 2');
+});

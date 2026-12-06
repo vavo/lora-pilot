@@ -1,5 +1,9 @@
 Unreleased (November 23rd 2026)
 
+- The ControlPilot Models detail now lists the `vae-ft-mse` VAE as a required file for the Realistic Vision SD 1.5 base models, which have no built-in VAE. Get missing downloads it. Get missing also refuses a download when Hugging Face reports another size than the exact size in the catalog, so a finished download no longer shows as missing.
+
+- The ControlPilot Models detail shows the files a base model needs before it can make an image, such as the FLUX.1 autoencoder and text encoders, with each file's state. One button gets the base model and every missing file. It checks Hugging Face access and free disk space first, and a file that another download already gets is not downloaded twice. On Installed, a base model that misses files says so. Delete names every base model that needs a shared file.
+
 - ControlPilot Models: Delete now refuses while a queued ComfyUI job names the model folder, such as a DiffusersLoader with `model_path` set to the repository folder. Delete also refuses when ComfyUI answers the queue check with an incomplete reply or a queued job whose prompt graph it cannot read, instead of treating it as an empty queue.
 
 - The ControlPilot Models page has two tabs: Installed and Add new models. Installed groups base models, LoRAs and helper files, and shows files on disk that the catalog does not know as "Other files". Each row says what uses the file. Delete lists every user, including all families that share a file, such as the FLUX autoencoder for FLUX.1 and Lumina-Image 2.0. It refuses while a training run, a ComfyUI job or a download needs the file. Add new models lists every catalog entry with search, type, task and family filters and a sort; `#models/add` opens it. Downloads show as a card on Installed and in the jobs tray, so the Downloads tab is gone.
