@@ -21,6 +21,20 @@
   .models-badge--missing { color:var(--accent); background:var(--models-selected); border:1px solid color-mix(in srgb,var(--accent) 15%,transparent); }
   .models-badge--installed, .models-badge--available { color:var(--models-green); background:var(--models-green-bg); }
   .models-badge--pending { color:var(--accent); }
+  .models-badge--failed { color:var(--warn-ink); background:var(--warn-bg); }
+  .models-needs { margin:18px 0; }
+  .models-needs-list { list-style:none; margin:12px 0; padding:0; border:1px solid var(--border); border-radius:10px; overflow:hidden; }
+  .models-need { padding:12px 14px; border-bottom:1px solid var(--border); }
+  .models-need:last-child { border-bottom:0; }
+  .models-need-head { display:flex; align-items:center; gap:10px; }
+  .models-need-head strong { flex:1; min-width:0; overflow-wrap:anywhere; font-weight:600; }
+  .models-need-size { font-size:12px; color:var(--muted); white-space:nowrap; }
+  .models-need small { color:var(--muted); }
+  .models-needs .models-error { margin:8px 0 0; }
+  .models-needs .models-review { flex:none; min-height:52px; margin-top:12px; }
+  .models-page .models-review[aria-disabled="true"] { opacity:.6; cursor:default; }
+  .models-page .pill.models-pill-missing { border:0; cursor:pointer; background:var(--warn-bg); color:var(--warn-ink); }
+  .models-page .pill.models-pill-missing:hover { text-decoration:underline; }
   .models-count { margin:16px 0; text-align:center; font-size:12px; line-height:1.5; color:var(--muted); }
   .models-detail { position:sticky; top:24px; background:var(--card); border:1px solid var(--border); border-radius:13px; box-shadow:0 1px 2px #0000000a; min-width:0; overflow:hidden; }
   .models-detail-header { display:flex; justify-content:space-between; align-items:flex-start; padding:24px 24px 12px; gap:12px; }
