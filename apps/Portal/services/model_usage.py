@@ -44,9 +44,12 @@ def read_comfy_queue() -> dict:
 
 
 def _comfy_strings(queue: dict) -> list[tuple[str, set[str]]]:
+    # A reply without both lists is not an answer. Raise so the check counts as unavailable.
+    if not isinstance(queue, dict) or not all(isinstance(queue.get(key), list) for key in ("queue_running", "queue_pending")):
+        raise ValueError("Malformed ComfyUI queue")
     jobs = []
     for state, key in (("running", "queue_running"), ("waiting", "queue_pending")):
-        for item in queue.get(key) or []:
+        for item in queue[key]:
             prompt = item[2] if isinstance(item, (list, tuple)) and len(item) > 2 else {}
             values = {value for node in (prompt.values() if isinstance(prompt, dict) else [])
                       if isinstance(node, dict) and isinstance(node.get("inputs"), dict)
@@ -142,6 +145,11 @@ class Usage:
             wanted.add(parts[-1])
             if len(parts) > 1:
                 wanted.add("/".join(parts[1:]))
+            # A DiffusersLoader names the repository folder, so match each folder above the file.
+            # Skip the category folder alone (such as "diffusers"): it is too generic.
+            for end in range(2, len(parts)):
+                for name in ("/".join(parts[1:end]), "/".join(parts[:end])):
+                    wanted.update((name, name + "/"))
         for state, values in self.comfy_jobs:
             if wanted & values:
                 blockers.append({"kind": "comfy_job", "label": f"A ComfyUI job is {state} and uses this file."})
