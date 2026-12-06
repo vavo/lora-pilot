@@ -344,6 +344,27 @@ def delete_model(name: str, manifest_path: Path, models_dir: Path) -> int:
     return deleted
 
 
+def owned_files(entry: ModelEntry, models_dir: Path) -> List[Path]:
+    """List the files a manifest entry owns, installed or not.
+
+    A single-file entry owns its canonical and legacy paths. A repository entry in a nested
+    folder owns that whole folder. Other repository entries own the files delete_model() removes.
+    """
+    target_dir = contained_path(models_dir, entry.subdir)
+    if entry.kind in ("hf_file", "url"):
+        canonical, legacy = file_paths(entry.kind, entry.source, entry.subdir, models_dir)
+        return [canonical, *legacy]
+    if entry.kind != "hf_repo":
+        return []
+    if len(Path(entry.subdir).parts) > 1:
+        return [Path(base) / name for base, _, names in os.walk(target_dir, followlinks=False) for name in names]
+    completed = _completed_repo_files(entry.name, entry.source, entry.include or "", target_dir, models_dir)
+    if completed:
+        return completed
+    patterns = [p.strip() for p in (entry.include or "").split(",") if p.strip()]
+    return _select_hf_repo_files(target_dir, patterns, entry.name, models_dir)
+
+
 def model_name_for_expected_path(
     required_path: Path,
     manifest_path: Path,

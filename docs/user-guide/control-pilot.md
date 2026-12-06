@@ -60,9 +60,9 @@ For a running tool with a browser interface, choose **Open full tool** on its ro
 
 **Start with workspace** controls whether Supervisor starts that service on boot. The Version section identifies the installed version and offers an update only when the integration supports it. Image-managed applications receive their bundled updates through a new image. Restarting or stopping ControlPilot disconnects the interface you are using. The [Supervisor guide](../configuration/supervisor.md#keeping-service-definitions-consistent) explains how the shared service registry keeps these names, links and logs aligned.
 
-In **Models**, browse the Catalog, filter by task or family, and select a row for details. Bundled LTX-2.5 and MiniMax H3 workflows offer **Review installation**, where you can inspect required files, optional components, source access, and available storage before downloading. **Download missing files** reuses installed components and queues the remaining files.
+In **Models**, open **Add new models** to search the catalog, filter by type, task or family, and select a model name for its family's details. Bundled LTX-2.5 and MiniMax H3 workflows offer **Review installation**, where you can inspect required files, optional components, source access, and available storage before downloading. **Download missing files** reuses installed components and queues the remaining files.
 
-Use **Installed** to inspect paths and remove model files, or **Downloads** to follow progress and retry failures. An installed file still needs a compatible workflow and a successful GPU run before you can judge the result. The [model management guide](model-management.md) covers downloads and existing-file migration.
+Use **Installed** to inspect paths, see what uses each file and delete files. A downloads card on **Installed** and the jobs tray show progress and let you retry failures. An installed file still needs a compatible workflow and a successful GPU run before you can judge the result. The [model management guide](model-management.md) covers downloads and existing-file migration.
 
 ## Follow a training run through to its files
 
