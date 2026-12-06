@@ -14,6 +14,7 @@ from .dataset_generation import MODEL_FILES as DATASET_FILES, REFERENCE_MODELS
 from .guided_training import MODEL_FILES as TRAINING_FILES
 from .model_files import file_paths
 from .model_install import catalog
+from .model_requirements import needed_by
 from .service_registry import local_url
 
 WEIGHT_SUFFIXES = {".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft"}
@@ -95,6 +96,10 @@ class Usage:
         for family, files in TRAINING_FILES.items():
             for name, _ in files.values():
                 self.families.setdefault(name, []).append(FAMILY_LABELS.get(family, family))
+        installed = {entry.name for entry in entries if entry.installed}
+        self.needing = needed_by()
+        self.bases = {name: [base for base in bases if base in installed] for name, bases in self.needing.items()}
+        self.pulling = {job.get("name") for job in self.pulls}
         self.features: dict[str, list[str]] = {}
         for name, _ in DATASET_FILES.values():
             self.features.setdefault(name, []).append("Dataset images")
@@ -172,6 +177,10 @@ class Usage:
                 blockers.append({"kind": "download", "label": f'Download "{job["name"]}" is {job["state"]} and uses the same file.'})
         for name in names:
             users += [{"kind": "family", "label": f"{label} training"} for label in self.families.get(name, [])]
+            users += [{"kind": "base_model", "label": base} for base in self.bases.get(name, [])]
+            for base in self.needing.get(name, []):
+                if base in self.pulling:
+                    blockers.append({"kind": "download", "label": f'Download "{base}" is running and needs this file.'})
             users += [{"kind": "feature", "label": label} for label in dict.fromkeys(self.features.get(name, []))]
         if entry.kind == "hf_file":
             for label in self.workflows.get((entry.subdir, entry.source), []):
