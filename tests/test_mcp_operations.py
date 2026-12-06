@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from test_mcp_access import Workspace
+from comfy_queue_shapes import job as comfy_job, malformed_queues
 from apps.Portal.mcp_server.contracts import SCOPES
 from apps.Portal.mcp_server.files import Rejected, canonical
 from apps.Portal.mcp_server.operations import Execution, GIB
@@ -443,6 +444,28 @@ class OperationsTests(Workspace):
             self.assertNotIn('secret-canary', json.dumps(result))
             self.facade.call(self.a, 'comparison_start', execute)
         self.assertEqual(len(calls), 1)
+
+    def test_C04_malformed_or_slow_queue_keeps_a_running_comparison(self):
+        op = dict(id='op', tool='comparison_start', state='running', provider_id='p')
+        for bad in list(malformed_queues()) + [OSError('ComfyUI did not answer')]:
+            def provider(method, path, **kwargs):
+                if path.startswith('history/'):
+                    return {}
+                if isinstance(bad, Exception):
+                    raise bad
+                return bad
+            self.execution.provider = provider
+            with patch.object(self.store, 'update_operation') as update:
+                self.assertIs(self.execution.observe(op), op, bad)
+            update.assert_not_called()
+        for queue, marked in (({'queue_running': [comfy_job('p')], 'queue_pending': []}, False),
+                              ({'queue_running': [], 'queue_pending': []}, True)):
+            self.execution.provider = lambda method, path, **kwargs: {} if path.startswith('history/') else queue
+            with patch.object(self.store, 'update_operation') as update:
+                self.execution.observe(op)
+            self.assertEqual(update.called, marked)
+            if marked:
+                update.assert_called_once_with('op', state='unknown', error='OUTCOME_UNKNOWN')
 
     def test_W04_process_kill_after_acceptance_and_dispatch_never_repeats(self):
         self.store.close()

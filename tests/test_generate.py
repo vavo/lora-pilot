@@ -12,6 +12,7 @@ from apps.Portal.services import gpu_guard
 from apps.Portal.services.activity import create_router as create_activity_router, wait_reason
 from apps.Portal.services.generate import Generator, create_router, generate_graph, lora_family, lora_triggers, with_triggers
 import test_guided_training
+from comfy_queue_shapes import job as comfy_job, malformed_queues
 
 
 def safetensors(path, metadata, keys=()):
@@ -29,6 +30,7 @@ class FakeComfy:
         self.prompts, self.running, self.pending, self.history = {}, [], [], {}
         self.down = self.timeout = self.lose_answer = False
         self.cancelled = []
+        self.queue_answer = ()  # A tuple is never a queue answer here: build one from running and pending.
 
     def __call__(self, method, path, timeout=30, **kwargs):
         if self.down:
@@ -45,7 +47,10 @@ class FakeComfy:
                 raise TimeoutError('ComfyUI did not answer')
             return {'prompt_id': body['prompt_id'], 'number': len(self.prompts), 'node_errors': {}}
         if path == 'queue':
-            return {'queue_running': [[0, pid] for pid in self.running], 'queue_pending': [[1, pid] for pid in self.pending]}
+            if self.queue_answer != ():
+                return self.queue_answer
+            return {'queue_running': [[0, pid, {}, {}, []] for pid in self.running],
+                    'queue_pending': [[1, pid, {}, {}, []] for pid in self.pending]}
         if path.startswith('history/'):
             pid = path.split('/', 1)[1]
             return {pid: self.history[pid]} if pid in self.history else {}
@@ -348,6 +353,21 @@ class GenerateTests(unittest.TestCase):
         self.comfy.timeout = False
         self.generator.refresh()
         self.assertFalse(self.client.get(f'/api/generate/jobs/{job["id"]}').json()['stale'])
+
+    def test_a_malformed_queue_keeps_the_job_and_marks_it_stale(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        self.generator.refresh()
+        for bad in malformed_queues():
+            self.comfy.queue_answer = bad
+            self.generator.slow_since = None
+            self.generator.refresh()
+            self.assertEqual(self.generator.get(job['id'])['status'], 'running', bad)
+            self.assertIsNotNone(self.generator.slow_since, bad)
+        self.comfy.queue_answer = {'queue_running': [comfy_job(job['prompt_id'])], 'queue_pending': []}
+        self.generator.refresh()
+        self.assertEqual(self.generator.get(job['id'])['status'], 'running')
+        self.assertIsNone(self.generator.slow_since)
 
     def test_a_new_job_after_idle_time_is_not_stale(self):
         with patch('apps.Portal.services.generate.time.monotonic', return_value=10**9):

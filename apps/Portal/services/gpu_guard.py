@@ -5,6 +5,7 @@ import threading
 import httpx
 
 from .comfy_access import internal_headers
+from .comfy_queue import queue_jobs
 from .service_registry import local_url
 
 LAUNCH_LOCK = threading.RLock()
@@ -30,8 +31,7 @@ def conflicts():
         with httpx.Client(timeout=2, trust_env=False) as client:
             response = client.get(f'{local_url("comfy")}/queue', headers=internal_headers())
             response.raise_for_status()
-            data = response.json()
-            if data.get('queue_running') or data.get('queue_pending'):
+            if queue_jobs(response.json()):
                 reasons.append('ComfyUI has running or queued generation jobs.')
     except httpx.ConnectError:
         pass  # A stopped ComfyUI service cannot own queued work.

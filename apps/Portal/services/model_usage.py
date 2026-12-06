@@ -10,6 +10,7 @@ import httpx
 
 from . import models as models_service
 from .comfy_access import internal_headers
+from .comfy_queue import queue_jobs
 from .dataset_generation import MODEL_FILES as DATASET_FILES, REFERENCE_MODELS
 from .guided_training import MODEL_FILES as TRAINING_FILES
 from .model_files import file_paths
@@ -45,20 +46,9 @@ def read_comfy_queue() -> dict:
 
 
 def _comfy_strings(queue: dict) -> list[tuple[str, set[str]]]:
-    # A reply without both lists, or a job whose prompt graph we cannot read, is not an answer.
-    # Raise so the check counts as unavailable and Delete refuses.
-    if not isinstance(queue, dict) or not all(isinstance(queue.get(key), list) for key in ("queue_running", "queue_pending")):
-        raise ValueError("Malformed ComfyUI queue")
-    jobs = []
-    for state, key in (("running", "queue_running"), ("waiting", "queue_pending")):
-        for item in queue[key]:
-            if not isinstance(item, (list, tuple)) or len(item) < 3 or not isinstance(item[2], dict):
-                raise ValueError("Unreadable ComfyUI job")
-            if not all(isinstance(node, dict) and isinstance(node.get("inputs"), dict) for node in item[2].values()):
-                raise ValueError("Unreadable ComfyUI prompt graph")
-            values = {value for node in item[2].values() for value in node["inputs"].values() if isinstance(value, str)}
-            jobs.append((state, values))
-    return jobs
+    # queue_jobs raises on a malformed reply, so the check counts as unavailable and Delete refuses.
+    return [(state, {value for node in prompt.values() for value in node["inputs"].values() if isinstance(value, str)})
+            for state, _, prompt in queue_jobs(queue)]
 
 
 def _run_name(run: dict) -> str:

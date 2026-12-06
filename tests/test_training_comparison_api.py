@@ -1,3 +1,4 @@
+import json
 import subprocess
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from apps.Portal.services import gpu_guard
 from apps.Portal.services.training_api import create_router
 import test_guided_training
 from test_lora_conversion import converter_environment, checkpoint
+from comfy_queue_shapes import job as comfy_job, malformed_queues
 
 
 class TrainingComparisonApiTests(unittest.TestCase):
@@ -210,7 +212,7 @@ class TrainingComparisonApiTests(unittest.TestCase):
                 return {'prompt_id': 'job-1'}
             if path == 'history/job-1':
                 return {}
-            return {'queue_running': [], 'queue_pending': [[0, 'job-1']]}
+            return {'queue_running': [], 'queue_pending': [[0, 'job-1', {}, {}, []]]}
         with patch('apps.Portal.services.training_api.comfy', side_effect=comfy):
             result = self.client.post(self.prefix + '/comparison', json=self.request)
             self.assertEqual(result.status_code, 200, result.text)
@@ -235,10 +237,35 @@ class TrainingComparisonApiTests(unittest.TestCase):
             self.assertEqual(self.client.post(self.prefix + '/comparison', json=self.request).status_code, 503)
             self.assertEqual(self.client.get(self.prefix + '/comparison').json()['status'], 'unknown')
             self.assertEqual(self.client.post(self.prefix + '/comparison', json=self.request).status_code, 409)
-        with patch('apps.Portal.services.training_api.comfy', return_value={'queue_running': [[0, 'job-1']]}):
+        with patch('apps.Portal.services.training_api.comfy', return_value={'queue_running': [[0, 'job-1', {}, {}, []]], 'queue_pending': []}):
             self.assertEqual(self.client.post(self.prefix + '/comparison/reset').status_code, 409)
         with patch('apps.Portal.services.training_api.comfy', return_value={'queue_running': [], 'queue_pending': []}):
             self.assertEqual(self.client.post(self.prefix + '/comparison/reset').json()['status'], 'none')
+
+    def queued_comparison(self):
+        path = self.queue.directory(self.run['id']) / 'comparison.json'
+        path.write_text(json.dumps({'status': 'queued', 'prompt_id': 'job-1', 'images': [], 'outputs': []}))
+        return path
+
+    def test_malformed_or_slow_queue_keeps_a_queued_comparison_and_blocks_reset(self):
+        path = self.queued_comparison()
+        answers = list(malformed_queues()) + [HTTPException(503, 'ComfyUI is unavailable')]
+        for bad in answers:
+            def comfy(method, path, **kwargs):
+                if path.startswith('history/'):
+                    return {}
+                if isinstance(bad, Exception):
+                    raise bad
+                return bad
+            with patch('apps.Portal.services.training_api.comfy', side_effect=comfy):
+                self.assertEqual(self.client.get(self.prefix + '/comparison').status_code, 503, bad)
+                self.assertEqual(self.client.post(self.prefix + '/comparison', json=self.request).status_code, 503, bad)
+                self.assertEqual(self.client.post(self.prefix + '/comparison/reset').status_code, 503, bad)
+            self.assertEqual(json.loads(path.read_text())['status'], 'queued', bad)
+        good = {'queue_running': [], 'queue_pending': [comfy_job('job-1')]}
+        with patch('apps.Portal.services.training_api.comfy', side_effect=lambda m, p, **k: {} if p.startswith('history/') else good):
+            self.assertEqual(self.client.get(self.prefix + '/comparison').json()['status'], 'queued')
+            self.assertEqual(self.client.post(self.prefix + '/comparison/reset').status_code, 409)
 
     def test_comparison_can_generate_during_managed_training(self):
         self.queue.proc = Mock()
@@ -292,7 +319,7 @@ class TrainingComparisonApiTests(unittest.TestCase):
 class GpuGuardTests(unittest.TestCase):
     def test_gpu_processes_and_comfy_jobs_are_reported_for_warnings_and_cleanup(self):
         response = Mock()
-        response.json.return_value = {'queue_running': [[0, 'generation']], 'queue_pending': []}
+        response.json.return_value = {'queue_running': [[0, 'generation', {}, {}, []]], 'queue_pending': []}
         with patch('subprocess.run', return_value=Mock(returncode=0, stdout='12, python, 4096\n')), patch('httpx.Client') as client:
             client.return_value.__enter__.return_value.get.return_value = response
             reasons = gpu_guard.conflicts()
@@ -305,3 +332,19 @@ class GpuGuardTests(unittest.TestCase):
             self.assertEqual(gpu_guard.conflicts(), [])
             gpu.side_effect = subprocess.TimeoutExpired('nvidia-smi', 5)
             self.assertTrue(gpu_guard.conflicts())
+
+    def test_malformed_or_slow_comfy_queue_is_reported_as_unavailable(self):
+        def reasons(answer):
+            response = Mock()
+            if isinstance(answer, Exception):
+                response.raise_for_status.side_effect = answer
+            response.json.return_value = answer
+            with patch('subprocess.run', return_value=Mock(returncode=0, stdout='')), patch('httpx.Client') as client:
+                client.return_value.__enter__.return_value.get.return_value = response
+                return gpu_guard.conflicts()
+        for bad in list(malformed_queues()) + [httpx.ReadTimeout('slow')]:
+            self.assertEqual(reasons(bad), ['ComfyUI queue status unavailable. Check Services.'], bad)
+        self.assertEqual(reasons({'queue_running': [], 'queue_pending': []}), [])
+        self.assertEqual(reasons({'queue_running': [], 'queue_pending': [comfy_job('p')]}),
+                         ['ComfyUI has running or queued generation jobs.'])
+        self.assertEqual(reasons(httpx.ConnectError('stopped')), [])
