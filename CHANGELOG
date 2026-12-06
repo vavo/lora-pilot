@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- ControlPilot reads the ComfyUI queue the same way everywhere. An incomplete queue reply, or a job it cannot read, now counts as "queue unavailable", never as an empty queue. A queued LoRA comparison keeps its state and cannot be reset until the queue is readable. A Generate job keeps its state and shows as stale instead of Interrupted. Storage cleanup, MCP training runs and MCP comparisons wait. A guided training run from the page still gets only a warning.
+
 - The ControlPilot Models detail now lists the `vae-ft-mse` VAE as a required file for the Realistic Vision SD 1.5 base models, which have no built-in VAE. Get missing downloads it. Get missing also refuses a download when Hugging Face reports another size than the exact size in the catalog, so a finished download no longer shows as missing.
 
 - The ControlPilot Models detail shows the files a base model needs before it can make an image, such as the FLUX.1 autoencoder and text encoders, with each file's state. One button gets the base model and every missing file. It checks Hugging Face access and free disk space first, and a file that another download already gets is not downloaded twice. On Installed, a base model that misses files says so. Delete names every base model that needs a shared file.

@@ -13,6 +13,7 @@ from starlette.background import BackgroundTask
 from pydantic import BaseModel
 
 from . import gpu_guard
+from .comfy_queue import queue_jobs
 from .training_timing import timing
 from .guided_training import GuidedTraining, TrainingRequest, FAMILY_NOTES
 from .lora_comparison import ComparisonRequest, checkpoint_order, comparison_outputs, comparison_unavailable, comfy, graph, result_images
@@ -351,6 +352,12 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             raise HTTPException(404, 'Prepare a comparison first')
         return JSONResponse(json.loads(path.read_text()), headers={'Content-Disposition': 'attachment; filename="lora-comparison.json"'})
 
+    def comfy_queue():
+        try:
+            return queue_jobs(comfy('GET', 'queue'))
+        except ValueError:
+            raise HTTPException(503, 'ComfyUI sent an unreadable queue. Check Services and try again.')
+
     @router.get('/runs/{run_id}/comparison')
     def comparison_status(run_id: str):
         ready()
@@ -374,9 +381,9 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
                     if len(data['images']) != expected_count:
                         data['error'] = 'ComfyUI completed without all comparison images.'
             else:
-                jobs = comfy('GET', 'queue')
-                running = [item[1] for item in jobs.get('queue_running', [])]
-                pending = [item[1] for item in jobs.get('queue_pending', [])]
+                jobs = comfy_queue()
+                running = [prompt_id for state, prompt_id, _ in jobs if state == 'running']
+                pending = [prompt_id for state, prompt_id, _ in jobs if state == 'waiting']
                 data['status'] = 'running' if data['prompt_id'] in running else 'queued' if data['prompt_id'] in pending else 'unavailable'
                 if data['status'] == 'unavailable':
                     data['error'] = 'ComfyUI no longer has this job. Check its history before generating again.'
@@ -388,8 +395,7 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
         ready()
         with queue.lock:
             queue.get(run_id)
-            jobs = comfy('GET', 'queue')
-            if jobs.get('queue_running') or jobs.get('queue_pending'):
+            if comfy_queue():
                 raise HTTPException(409, 'Wait until the ComfyUI queue is empty before resetting an unconfirmed comparison')
             state = {'status': 'none', 'images': []}
             write_json(comparison_file(run_id), state)

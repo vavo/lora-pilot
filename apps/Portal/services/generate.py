@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 
 from . import gpu_guard
 from .comfy_access import internal_headers
+from .comfy_queue import queue_jobs
 from .guided_training import MODEL_FILES
 from .lora_comparison import loaders, node_adder, sampling
 from .service_registry import local_url
@@ -444,9 +445,12 @@ class Generator:
 
     def lookup(self, prompt_ids):
         """Read ComfyUI's queue and the history of each prompt, without the lock. Raise when ComfyUI does not answer."""
-        queue = self.comfy('GET', 'queue', timeout=10)
-        running = {item[1] for item in queue.get('queue_running', []) if isinstance(item, list) and len(item) > 1}
-        pending = {item[1] for item in queue.get('queue_pending', []) if isinstance(item, list) and len(item) > 1}
+        try:
+            jobs = queue_jobs(self.comfy('GET', 'queue', timeout=10))
+        except ValueError:
+            raise TimeoutError('ComfyUI sent an unreadable queue') from None
+        running = {prompt_id for state, prompt_id, _ in jobs if state == 'running'}
+        pending = {prompt_id for state, prompt_id, _ in jobs if state == 'waiting'}
         found = {}
         for prompt_id in prompt_ids:
             entry = self.comfy('GET', 'history/' + prompt_id, timeout=10).get(prompt_id)

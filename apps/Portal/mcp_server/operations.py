@@ -20,10 +20,12 @@ from .files import Rejected, canonical, digest
 from .store import ROOT
 try:
     from ..services import gpu_guard
+    from ..services.comfy_queue import queue_jobs
     from ..services.lora_comparison import ComparisonRequest, comfy, graph, comparison_outputs
     from ..services.training_runs import process_identity
 except ImportError:
     from services import gpu_guard
+    from services.comfy_queue import queue_jobs
     from services.lora_comparison import ComparisonRequest, comfy, graph, comparison_outputs
     from services.training_runs import process_identity
 
@@ -447,7 +449,7 @@ class Execution:
                 history = self.provider('GET', 'history/' + op['provider_id']).get(op['provider_id'])
                 if not history:
                     jobs = self.provider('GET', 'queue')
-                    ids = {item[1] for group in ('queue_running', 'queue_pending') for item in jobs.get(group, [])}
+                    ids = {prompt_id for _, prompt_id, _ in queue_jobs(jobs)}
                     if op['provider_id'] not in ids:
                         return self.store.update_operation(op['id'], state='unknown', error='OUTCOME_UNKNOWN')
                 elif history.get('status', {}).get('status_str') == 'error':
