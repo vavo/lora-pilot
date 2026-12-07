@@ -74,6 +74,14 @@ class VendorScriptTests(unittest.TestCase):
             self.assertNotEqual(missing.returncode, 0)
             self.assertIn("does not exist", missing.stderr)
             self.assertEqual((out / "index.html").read_text(), "first\n")
+            # A failed run leaves no staging folders next to apps/TagPilot.
+            self.assertEqual(sorted(p.name for p in (tmp / "apps").iterdir()), ["TagPilot"])
+
+    def test_script_keeps_the_old_copy_until_the_new_one_is_complete(self):
+        text = SCRIPT.read_text()
+        self.assertNotIn("-delete", text)
+        swap = text.index('mv "${STAGE}" "${TARGET_DIR}"')
+        self.assertLess(text.index('> "${STAGE}/UPSTREAM"'), swap, "every file is written before the swap")
 
 
 if __name__ == "__main__":
