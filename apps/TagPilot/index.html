@@ -1465,13 +1465,19 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const counts = this.pendingProgress;
                 this.pendingProgress = null;
                 this.lastProgressAt = Date.now();
-                this.send({type: 'tagpilot:progress', dataset: datasetNameInput.value, ...counts, state: 'running'});
+                this.send({type: 'tagpilot:progress', dataset: this.datasetName(), ...counts, state: 'running'});
+            },
+
+            // The contract allows only a valid dataset name; the parent then uses the dataset it opened.
+            datasetName() {
+                const name = datasetNameInput.value.trim();
+                return isValidDatasetName(name) ? name : '';
             },
 
             finish(state, done, total, failed) {
                 if (!this.embed) return;
                 this.flushProgress();
-                this.send({type: 'tagpilot:done', dataset: datasetNameInput.value, done, total, failed, state});
+                this.send({type: 'tagpilot:done', dataset: this.datasetName(), done, total, failed, state});
             },
 
             // Keeps the embedded Captions view in step with the dataset.
@@ -1482,6 +1488,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                     ? `Caption ${missing} image${missing === 1 ? '' : 's'}`
                     : dataset.length ? `Caption all ${dataset.length} again` : 'Caption images';
                 document.getElementById('embed-caption-button').disabled = !dataset.length || batchBusy;
+                document.getElementById('embed-captioner').value = captionDefaultModel.value;
                 const local = captionDefaultModel.value === 'local';
                 document.getElementById('embed-intro-note').textContent = !dataset.length ? 'This dataset has no images yet.'
                     : local ? 'Written by the local Qwen3-VL captioner on this machine. No API key is needed, and nothing leaves it.'
@@ -2127,7 +2134,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 form.append('provider', 'local');
                 form.append('mode', mode);
                 form.append('prompt', promptText);
-                const response = await fetch('/api/tagpilot/generate', {method: 'POST', body: form});
+                const response = await fetchWithTimeout('/api/tagpilot/generate', {method: 'POST', body: form}, 300000);
                 if (!response.ok) throw new Error(await parseResponseError(response));
                 const result = await response.json();
                 if (!result.text?.trim()) throw new Error('Local TagPilot returned no text');
@@ -2300,6 +2307,16 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         async function calculateFileHash(file) {
             const arrayBuffer = await file.arrayBuffer();
+            // Plain HTTP on a LAN address has no crypto.subtle. Two 32-bit FNV-1a lanes and the size find duplicates.
+            if (!globalThis.crypto?.subtle) {
+                const bytes = new Uint8Array(arrayBuffer);
+                let a = 0x811c9dc5, b = 0x050c5d1f;
+                for (let i = 0; i < bytes.length; i++) {
+                    a = Math.imul(a ^ bytes[i], 0x01000193);
+                    b = Math.imul(b ^ bytes[i] ^ (i & 0xff), 0x01000193);
+                }
+                return `fnv-${bytes.length}-${(a >>> 0).toString(16)}-${(b >>> 0).toString(16)}`;
+            }
             const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
             const hashArray = Array.from(new Uint8Array(hashBuffer));
             return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
@@ -2329,6 +2346,20 @@ Limit the caption to ${maxWords} words or fewer.`;
             return byteCharacters;
         }
 
+        // LoRA Pilot API calls give up after a time limit, so a stalled server ends as an error, not a stuck loader.
+        async function fetchWithTimeout(url, options = {}, ms = 120000) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), ms);
+            try {
+                return await fetch(url, {...options, signal: controller.signal});
+            } catch (error) {
+                if (error?.name === 'AbortError') throw new Error(`LoRA Pilot did not answer within ${Math.round(ms / 1000)} s.`);
+                throw error;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
         async function loadDatasetFromServer(dsName) {
             if (!dsName || !hostAdapter.active) return;
             const errorBox = document.getElementById('load-error');
@@ -2337,12 +2368,13 @@ Limit the caption to ${maxWords} words or fewer.`;
             showLoader(`Loading dataset ${dsName}...`);
             try {
                 clearFileObjectUrls();
-                const response = await fetch(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}`);
+                const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}`);
                 if (!response.ok) {
                     throw new Error(await parseResponseError(response));
                 }
                 const data = await response.json();
-                const files = Array.isArray(data?.files) ? data.files : [];
+                if (!Array.isArray(data?.files)) throw new Error('LoRA Pilot sent an incomplete dataset answer.');
+                const files = data.files;
                 generationRecord = data.generation || null;
                 if (generationRecord?.spec?.trigger) {
                     currentTriggerWord = generationRecord.preparation?.trigger ?? generationRecord.spec.trigger;
@@ -2587,7 +2619,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             try {
                 const form = new FormData();
                 form.append('file', await datasetArchive(), 'dataset.zip');
-                const response = await fetch(`/api/tagpilot/save?name=${encodeURIComponent(name)}`, {method: 'POST', body: form});
+                const response = await fetchWithTimeout(`/api/tagpilot/save?name=${encodeURIComponent(name)}`, {method: 'POST', body: form});
                 if (!response.ok) throw new Error(await parseResponseError(response));
                 const saved = await response.json();
                 datasetNameInput.value = saved.name;

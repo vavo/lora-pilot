@@ -45,10 +45,14 @@ fi
 RECORD_REPO="${TAGPILOT_RECORD_URL:-${REPO}}"
 SHA256="$(sha256sum "${SOURCE}" | cut -d' ' -f1)"
 
-mkdir -p "${TARGET_DIR}"
-find "${TARGET_DIR}" -mindepth 1 -delete
-cp "${SOURCE}" "${TARGET_DIR}/index.html"
-printf '{"host":"lora-pilot","version":1}\n' > "${TARGET_DIR}/lora-pilot.json"
-printf 'repo=%s\ncommit=%s\nsha256=%s\n' "${RECORD_REPO}" "${COMMIT}" "${SHA256}" > "${TARGET_DIR}/UPSTREAM"
+# Build the new folder next to the old one, then swap, so a stop half way never leaves apps/TagPilot empty.
+STAGE="$(mktemp -d "${TARGET_DIR}.new.XXXXXX")"
+cp "${SOURCE}" "${STAGE}/index.html"
+printf '{"host":"lora-pilot","version":1}\n' > "${STAGE}/lora-pilot.json"
+printf 'repo=%s\ncommit=%s\nsha256=%s\n' "${RECORD_REPO}" "${COMMIT}" "${SHA256}" > "${STAGE}/UPSTREAM"
+chmod 755 "${STAGE}"
+if [[ -d "${TARGET_DIR}" ]]; then mv "${TARGET_DIR}" "${STAGE}.old"; fi
+mv "${STAGE}" "${TARGET_DIR}"
+rm -rf "${STAGE}.old"
 
 echo "TagPilot ${COMMIT} vendored to ${TARGET_DIR}"
