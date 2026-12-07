@@ -610,7 +610,7 @@ class Generator:
         return items
 
 
-def create_router(generator):
+def create_router(generator, gallery=None):
     router = APIRouter(prefix='/api')
 
     @router.get('/generate/options')
@@ -692,7 +692,9 @@ def create_router(generator):
             # A move whose record was not saved before is adopted here.
             job['gallery'] = target.relative_to(generator.comfy_output).as_posix()
             generator.save(job)
-            return generator.public(job)
+        if gallery is not None:
+            gallery.add('comfy', job['gallery'])  # Shown at once; if this fails, the next scan adds it.
+        return generator.public(job)
 
     @router.delete('/generate/jobs/{job_id}')
     def delete(job_id: str):

@@ -173,6 +173,39 @@ These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes ea
 
 Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed`, `cancelled` and `interrupted`. ControlPilot chooses the ComfyUI `prompt_id` and saves it before the submission. A lost answer is resolved from ComfyUI's `/history` and `/queue`; the prompt is never sent twice. When ComfyUI restarts or stops, its jobs end as `interrupted`. A LoRA of another known family is refused; a LoRA of an unknown family adds a warning. FLUX.1 uses `FluxGuidance` and ignores the negative prompt and CFG. Trigger words are added to the prompt once, only when the prompt does not have them yet. A running training run adds a warning, not a block.
 
+## Gallery API
+
+These routes use ControlPilot's `/api/*` authentication. One SQLite index with FTS5, `/workspace/config/gallery/gallery.db` (WAL mode), lists every image and video under `/workspace/outputs/comfy` and `/workspace/outputs/invoke`. A background thread scans both folders at start and every 60 s and reads only new or changed files. Files never move: likes, tags and collections are rows in the index. Save to Gallery and a finished upscale add their file at once. The page comes in a later update; MediaPilot stays until then.
+
+| Method | Path | Input and result |
+|---|---|---|
+| `GET` | `/api/gallery` | `q` (search), `source` (comma list of `generate`, `lora_test`, `upscaled`, `comfy`, `invoke`), `favourites`, `lora`, `collection` (id), `tag`, `kind` (`image` or `video`), `sort` (`newest`, `oldest`, `name`), `cursor`, `limit` (1–200, default 60). Returns `items`, `next_cursor` (`null` on the last page) and `total` |
+| `GET` | `/api/gallery/counts` | Counts for the filter rail: `total`, `sources`, `favourites`, `videos`, `collections`, `tags`, `loras` (top 500), and `status` (scan state, skipped file names, folders that could not be read, the MediaPilot import) |
+| `POST` | `/api/gallery/scan` | Starts a scan now |
+| `GET` | `/api/gallery/files/{id}` | One file with its settings, `negative` and `has_graph` |
+| `GET` | `/api/gallery/files/{id}/file` | The original file. 404 when it is gone from disk; 400 when its path now leads outside its media folder |
+| `GET` | `/api/gallery/files/{id}/thumb` | A 600 px WebP thumbnail, made on first use. 422 for an image that cannot be read |
+| `POST` | `/api/gallery/like` | `ids` (1–1000), `liked` |
+| `POST` | `/api/gallery/tags` | `ids`, `add`, `remove` (tag names, 1–100 characters). A tag with no files is removed |
+| `POST` | `/api/gallery/collections` | `name`. 409 when the name exists (case does not count) |
+| `PATCH`, `DELETE` | `/api/gallery/collections/{id}` | Renames (`name`) or deletes a collection. The files stay |
+| `POST` | `/api/gallery/collections/{id}/files` | `ids`, `remove` |
+| `POST` | `/api/gallery/delete` | `ids`. Deletes each file from disk, then from the index. Returns `deleted` and `failed` |
+| `POST` | `/api/gallery/download` | `ids` (at most 500). A ZIP; two files with one name get distinct names |
+| `POST`, `GET` | `/api/gallery/upscale` | `ids` (at most 50 images). Sends each image through the upscale workflow in ComfyUI and returns the jobs; `GET` lists the newest 100. The result goes to `outputs/comfy/LoRA-Pilot/Upscaled/` |
+
+Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`.
+
+Search keeps MediaPilot's syntax: free words, `prompt:`, `lora:`, `model:`, `sampler:`, `scheduler:`, `tag:` and `name:` with a word, and `steps`, `cfg` or `seed` with `=`, `<`, `>`, `<=` or `>=` (for example `lora:robot steps>20`). Words match from their start, and accents do not count.
+
+Sources: `LoRA-Pilot/Generate/` is `generate`, `LoRA-Pilot/<run>/` is `lora_test`, `LoRA-Pilot/Upscaled/` and `mediapilot-upscaled/` are `upscaled`, `outputs/invoke` is `invoke`, and the rest is `comfy`. Generate's work folder `LoRA-Pilot/generate/` is not listed.
+
+The scan skips links, hidden files, files younger than 2 s and file names that are not UTF-8 (counted in `status.skipped_names`). An image that cannot be read gets 2 minutes to finish, then shows with `readable=false`. A file is dropped only after a complete read of its folder, so a folder that cannot be read, or an unmounted media folder, keeps its rows. A renamed file keeps its id, like, tags and collections. A damaged `gallery.db` is moved aside as `gallery.db.damaged-<time>` and built again; its likes, tags and collections stay in that copy. A locked index answers 503.
+
+On the first complete scan, the index imports MediaPilot's likes from `/workspace/config/mediapilot/data.db` and makes one collection for each folder under `outputs/comfy` (except LoRA Pilot's own). The files stay where they are. The import is one transaction and runs once; a crash rolls it back and the next start runs it again.
+
+The upscale workflow is MediaPilot's default (`ImageScaleBy`, lanczos, ×2). `/workspace/config/gallery/upscale-workflow.json` replaces it; it needs a `LoadImage` node and can use `__INPUT_IMAGE__` and `__OUTPUT_PREFIX__`. Upscales show in the jobs tray. Their statuses are `submitting`, `queued`, `running`, `succeeded`, `failed` and `interrupted`; as in Generate, ControlPilot chooses the `prompt_id`, so a lost answer is resolved from ComfyUI's `/queue` and `/history` and never sent twice.
+
 ## Dataset builder API
 
 These routes use ControlPilot's existing `/api/*` authentication. Generation is asynchronous, with one process-local worker and persistent job state under `/workspace/config/dataset-builder`. Native ComfyUI handles image generation. TagPilot's offline core-venv CPU worker supplies consistency checks in review mode; caption/tag generation and editing belong to TagPilot.

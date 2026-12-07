@@ -61,6 +61,7 @@ try:
     from .services.dataset_quality import review_dataset
     from .services.dataset_builder import create_router as create_dataset_builder_router
     from .services.generate import Generator, create_router as create_generate_router
+    from .services.gallery import Gallery, create_router as create_gallery_router
     from .services import service_registry, code_server
 except (ImportError, ValueError):
     try:
@@ -81,6 +82,7 @@ except (ImportError, ValueError):
         from services.dataset_quality import review_dataset
         from services.dataset_builder import create_router as create_dataset_builder_router
         from services.generate import Generator, create_router as create_generate_router
+        from services.gallery import Gallery, create_router as create_gallery_router
         from services import service_registry, code_server
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -100,6 +102,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.dataset_quality import review_dataset
         from apps.Portal.services.dataset_builder import create_router as create_dataset_builder_router
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
+        from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
         from apps.Portal.services import service_registry, code_server
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -4071,21 +4074,25 @@ _diagnostic_specs.update({
 app.include_router(create_diagnostics_router(get_gpus, _diagnostic_specs, SUPERVISORCTL))
 _generator = Generator(WORKSPACE_ROOT, MODELS_DIR, _training_queue.base_models,
                        lambda run_id: _training_queue.get(run_id)['spec']['family'])
-app.include_router(create_generate_router(_generator))
+_gallery = Gallery(WORKSPACE_ROOT)
+app.include_router(create_generate_router(_generator, _gallery))
+app.include_router(create_gallery_router(_gallery))
 
 
 @app.on_event("startup")
 def _start_generator() -> None:
     _generator.start()
+    _gallery.start()
 
 
 @app.on_event("shutdown")
 def _stop_generator() -> None:
     _generator.close()
+    _gallery.close()
 
 
 app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity,
-                                          _dataset_builder.activity, _generator.activity))
+                                          _dataset_builder.activity, _generator.activity, _gallery.activity))
 
 
 def _storage_conflicts():

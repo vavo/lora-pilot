@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- ControlPilot has a Gallery index, the base for the new Gallery page in the next update. It lists all images and videos in `outputs/comfy` and `outputs/invoke` in one SQLite index and keeps it current with a background scan, so a search no longer opens every image. Search keeps MediaPilot's syntax (`lora:`, `steps>20`) and also finds every LoRA of a chain and the base model. Your MediaPilot likes are imported once, and each MediaPilot folder becomes a collection; no file moves. Images saved from Generate show at once. MediaPilot works as before until the new page replaces it.
+
 - ControlPilot reads the ComfyUI queue the same way everywhere. An incomplete queue reply, or a job it cannot read, now counts as "queue unavailable", never as an empty queue. A queued LoRA comparison keeps its state and cannot be reset until the queue is readable. A Generate job keeps its state and shows as stale instead of Interrupted. Storage cleanup, MCP training runs and MCP comparisons wait. A guided training run from the page still gets only a warning.
 
 - The ControlPilot Models detail now lists the `vae-ft-mse` VAE as a required file for the Realistic Vision SD 1.5 base models, which have no built-in VAE. Get missing downloads it. Get missing also refuses a download when Hugging Face reports another size than the exact size in the catalog, so a finished download no longer shows as missing.
