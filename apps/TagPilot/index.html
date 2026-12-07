@@ -7,8 +7,214 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" integrity="sha384-AMJcAgMUmNt1Zo4ranquGLeT5m7yOrVbtNsNk0oZohvxqKk6RRzXHqlEaS9gFXR7" crossorigin="anonymous" referrerpolicy="no-referrer">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js" integrity="sha384-jzwsV9ieM/KUDMeo+d8dc+jm0GEl7ywPNwg10alB5BodVuC/Kx9RpEnyrl2Om9zH" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="/css/preparation-steps.css">
+    <style>
+/* Feather v4.29.2 icons (MIT), used as CSS masks so they follow the theme. */
+:root {
+    --i-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    --i-chevron-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='15 18 9 12 15 6'/%3E%3C/svg%3E");
+    --i-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
+    --i-crop: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.13 1L6 16a2 2 0 0 0 2 2h15'/%3E%3Cpath d='M1 6.13L16 6a2 2 0 0 1 2 2v15'/%3E%3C/svg%3E");
+    --i-download: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'/%3E%3Cpolyline points='7 10 12 15 17 10'/%3E%3Cline x1='12' y1='15' x2='12' y2='3'/%3E%3C/svg%3E");
+    --i-external-link: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'/%3E%3Cpolyline points='15 3 21 3 21 9'/%3E%3Cline x1='10' y1='14' x2='21' y2='3'/%3E%3C/svg%3E");
+    --i-eye: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+    --i-file-text: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'/%3E%3Cpolyline points='14 2 14 8 20 8'/%3E%3Cline x1='16' y1='13' x2='8' y2='13'/%3E%3Cline x1='16' y1='17' x2='8' y2='17'/%3E%3Cpolyline points='10 9 9 9 8 9'/%3E%3C/svg%3E");
+    --i-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='12' y1='5' x2='12' y2='19'/%3E%3Cline x1='5' y1='12' x2='19' y2='12'/%3E%3C/svg%3E");
+    --i-refresh-cw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='23 4 23 10 17 10'/%3E%3Cpolyline points='1 20 1 14 7 14'/%3E%3Cpath d='M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15'/%3E%3C/svg%3E");
+    --i-save: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z'/%3E%3Cpolyline points='17 21 17 13 7 13 7 21'/%3E%3Cpolyline points='7 3 7 8 15 8'/%3E%3C/svg%3E");
+    --i-settings: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z'/%3E%3C/svg%3E");
+    --i-tag: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z'/%3E%3Cline x1='7' y1='7' x2='7.01' y2='7'/%3E%3C/svg%3E");
+    --i-trash-2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='3 6 5 6 21 6'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3Cline x1='10' y1='11' x2='10' y2='17'/%3E%3Cline x1='14' y1='11' x2='14' y2='17'/%3E%3C/svg%3E");
+    --i-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='18' y1='6' x2='6' y2='18'/%3E%3Cline x1='6' y1='6' x2='18' y2='18'/%3E%3C/svg%3E");
+}
+:root {
+    color-scheme: dark;
+    --bg: #15181e;
+    --surface: #1b2028;
+    --text: #f1f3f7;
+    --muted: #a8b2c3;
+    --border: #343b47;
+    --chip: #2c3441;
+    --accent: #ef765a;
+    --primary: #cf4222;
+    --danger: #ff9696;
+    --link: #8cbcff;
+}
+:root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8fafc;
+    --surface: #fff;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #dbe3ee;
+    --chip: #edf1f6;
+    --accent: #b8381a;
+    --danger: #bd2525;
+    --link: #175dc7;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+button, input, select, textarea { font: inherit; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); padding: 9px 14px; cursor: pointer; min-height: 40px; }
+button:hover:not(:disabled) { background: var(--chip); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.primary:hover:not(:disabled) { background: #b8381a; }
+button.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.icon { display: inline-block; width: 20px; height: 20px; flex: 0 0 20px; background: currentColor; mask: var(--icon) center / contain no-repeat; -webkit-mask: var(--icon) center / contain no-repeat; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(30px, 4vw, 42px); line-height: 1.1; letter-spacing: -1.1px; font-weight: 750; }
+h2 { font-size: 23px; letter-spacing: -.6px; line-height: 1.3; }
+.workspace, .settings-page { max-width: 1600px; margin: 0 auto; padding: 24px 12px; }
+.embedded .workspace, .embedded .settings-page { padding-top: 0; }
+.page-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 20px; margin-bottom: 22px; }
+.eyebrow { color: var(--muted); font-size: 13px; line-height: 1.4; margin-bottom: 2px; }
+.subtitle { color: var(--muted); font-size: 18px; line-height: 1.4; margin-top: 4px; }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.hint { font-size: 13px; color: var(--muted); }
+input:not([type=radio]), select, textarea { width: 100%; min-width: 0; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 9px 12px; }
+input:not([type=radio]), select { padding-top: 7px; padding-bottom: 7px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: .8; }
+input:disabled { background: var(--chip); color: var(--muted); }
+input[type=radio] { width: 20px; height: 20px; accent-color: var(--primary); flex-shrink: 0; }
+textarea { min-height: 122px; resize: vertical; }
+.dataset-details { display: flex; align-items: baseline; gap: 28px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }
+.dataset-field { display: flex; align-items: baseline; gap: 16px; flex: 1; min-width: 0; }
+.dataset-field:first-child { flex: 1.35; }
+.dataset-field > label { white-space: nowrap; font-weight: 550; }
+.dataset-field > div { flex: 1; min-width: 0; }
+.dataset-field .hint { margin-top: 4px; }
+#image-count { white-space: nowrap; color: var(--muted); font-size: 14px; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.toolbar button { padding: 8px 12px; font-size: 14px; }
+.import-hint { margin: 8px 0 22px; }
+.tag-viewer { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); margin-bottom: 14px; }
+.tag-viewer-header { width: 100%; justify-content: flex-start; flex-wrap: wrap; text-align: left; padding: 14px 18px; border: 0; background: transparent; gap: 16px; }
+#total-tags-badge { font-size: 13px; color: var(--muted); }
+.collapsible-content { display: none; }
+.collapsible-content.expanded { display: block; }
+.rotate-icon { display: flex; transform: rotate(-90deg); }
+.rotate-icon.expanded { transform: none; }
+#tag-viewer-list { display: flex; flex-wrap: wrap; gap: 9px; padding: 0 18px 16px; max-height: 200px; overflow-y: auto; }
+.tag-pill { display: inline-flex; align-items: center; gap: 9px; padding: 5px 10px; border-radius: 6px; background: var(--chip); font-size: 14px; overflow-wrap: anywhere; max-width: 100%; }
+.tag-pill .tag-count { color: var(--muted); }
+.tag-pill button { padding: 0; min-height: 24px; min-width: 24px; border: 0; background: transparent; color: var(--muted); }
+.tag-pill .icon { width: 14px; height: 14px; flex-basis: 14px; }
+#image-grid { border: 1px solid var(--border); background: var(--surface); border-radius: 7px; padding: 0 18px; }
+.image-card { display: grid; grid-template-columns: minmax(150px, 25%) minmax(180px, 1fr) 180px; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--border); }
+.image-card:last-child { border-bottom: 0; }
+.image-thumbnail { display: block; width: 100%; border: 0; padding: 0; background: var(--chip); overflow: hidden; }
+.image-thumbnail img { width: 100%; aspect-ratio: 1.2; object-fit: contain; display: block; border-radius: 5px; }
+.text-button { border: 0; padding: 0; background: transparent; min-height: 30px; color: var(--link); justify-content: flex-start; font-size: 13px; }
+.text-button:hover:not(:disabled) { background: transparent; text-decoration: underline; }
+.preview-link { margin-top: 4px; }
+.image-info { min-width: 0; }
+.image-metadata { overflow-wrap: anywhere; margin: 4px 0 12px; font-size: 14px; }
+.image-resolution { color: var(--muted); margin-left: 8px; white-space: nowrap; }
+.editor-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+.editor-tabs button { border: 0; border-radius: 0; background: transparent; padding: 8px 24px; border-bottom: 2px solid transparent; }
+.editor-tabs button[aria-pressed=true] { color: var(--accent); border-bottom-color: var(--primary); }
+.tag-area-wrapper { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 8px; }
+.tag-area-wrapper textarea { min-height: 130px; }
+.tag-area-wrapper input { margin-top: 2px; }
+.image-actions { display: flex; flex-direction: column; gap: 8px; align-self: start; }
+.image-actions button { width: 100%; }
+.single-processing-status { font-size: 12px; color: var(--muted); min-height: 0; }
+.single-processing-status.invisible { display: none; }
+.workspace-footer { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+.workspace-footer nav { display: flex; align-items: center; gap: 14px; font-size: 14px; }
+.empty-state { border: 1px dashed var(--border); text-align: center; padding: 70px 20px; border-radius: 8px; background: var(--surface); }
+.empty-state p { margin-top: 12px; }
+.settings-page > .text-button { margin-bottom: 12px; }
+.settings-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.settings-columns > div + div { border-left: 1px solid var(--border); padding-left: 28px; }
+.settings-columns .settings-section:last-child { margin-bottom: 0; }
+.settings-page .workspace-footer { margin-top: 12px; }
+.settings-section { margin-bottom: 28px; }
+.settings-section h2 { border-bottom: 1px solid var(--border); margin-bottom: 14px; padding-bottom: 9px; font-size: 21px; }
+.field { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(130px, 1.15fr); align-items: center; gap: 14px; margin-bottom: 12px; }
+.field label { color: var(--muted); font-size: 14px; }
+.field-wide { display: block; margin-top: 18px; }
+.field-wide label { display: block; margin-bottom: 6px; }
+.field-wide textarea { min-height: 120px; font-size: 14px; }
+.key-input { display: flex; position: relative; }
+.key-input input { padding-right: 42px; }
+.key-input button { position: absolute; right: 1px; top: 1px; border: 0; background: transparent; padding: 6px; min-height: 34px; }
+.field:has(.key-input) { position: relative; }
+.field:has(.key-input) small { position: absolute; left: 0; top: calc(50% + 9px); font-size: 10px; }
+.field small { color: var(--muted); font-size: 12px; }
+.overlay { position: fixed; inset: 0; background: #0f172a99; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.dialog { position: relative; width: 100%; max-width: 550px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 28px; max-height: calc(100dvh - 48px); overflow: auto; box-shadow: 0 16px 50px #0003; }
+.dialog h2 { font-size: 26px; padding-right: 26px; }
+.dialog .subtitle { font-size: 16px; margin-bottom: 12px; }
+fieldset { padding: 0; border: 0; margin: 20px 0; }
+.radio-option { display: flex; align-items: flex-start; gap: 18px; padding: 12px 0; cursor: pointer; }
+.radio-option strong { display: block; font-size: 17px; }
+.radio-option small { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.batch-details { border-top: 1px solid var(--border); padding: 16px 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 10px; }
+.batch-details p { white-space: pre-line; }
+.dialog-close { position: absolute; top: 14px; right: 14px; padding: 5px; min-height: 30px; border: 0; background: transparent; }
+.dialog-actions { display: flex; gap: 14px; margin-top: 12px; }
+.dialog-actions button { flex: 1; }
+.progress-track { height: 10px; border-radius: 5px; background: var(--chip); margin: 20px 0 10px; overflow: hidden; }
+.progress-bar { height: 100%; background: var(--primary); }
+.preview { flex-direction: column; gap: 20px; background: #080c13ed; color: #fff; }
+.preview-toolbar { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.preview-toolbar p { overflow-wrap: anywhere; min-width: 0; }
+.preview-toolbar .actions { flex-shrink: 0; }
+#preview-image { max-width: 100%; min-height: 0; flex: 1; object-fit: contain; }
+.preview-navigation { display: flex; align-items: center; gap: 24px; font-size: 13px; }
+.crop { flex-direction: column; gap: 20px; }
+.crop-canvas { width: min(100%, 1000px); height: 75dvh; min-height: 0; }
+#crop-image { display: block; max-width: 100%; max-height: 100%; }
+.notification { position: fixed; top: 16px; right: 16px; max-width: min(460px, calc(100% - 32px)); z-index: 100; padding: 14px 18px; border: 1px solid var(--border); border-left: 4px solid var(--primary); border-radius: 7px; background: var(--surface); box-shadow: 0 6px 28px #0003; }
+.hidden, [hidden] { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 1050px) {
+    .image-card { grid-template-columns: minmax(150px, 26%) minmax(180px, 1fr) 150px; gap: 18px; }
+    .dataset-details { flex-wrap: wrap; gap: 16px; }
+    .dataset-field { min-width: 250px; }
+    .settings-columns { gap: 24px; }
+}
+@media (max-width: 650px) {
+    .workspace, .settings-page { padding: 16px 8px; }
+    .page-header { margin-bottom: 22px; }
+    .page-header .actions { width: 100%; }
+    .page-header .actions button { flex: 1 1 auto; font-size: 13px; padding: 8px; }
+    .dataset-field { flex-basis: 100%; min-width: 0; display: grid; grid-template-columns: 100px 1fr; }
+    .dataset-field:first-child { flex-basis: 100%; }
+    .image-card { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .image-thumbnail img { max-height: 320px; aspect-ratio: 1.4; }
+    .image-actions { display: grid; grid-template-columns: 1fr 1fr; }
+    .single-processing-status { grid-column: 1 / -1; }
+    .tag-viewer-header .hint { display: none; }
+    .settings-columns { display: block; }
+    .settings-columns > div + div { border: 0; padding: 0; }
+    .field { grid-template-columns: minmax(110px, 1fr) minmax(120px, 1.2fr); }
+    .dialog { padding: 22px; }
+    .overlay { padding: 12px; }
+    .preview-navigation { gap: 10px; }
+    .preview-navigation > span { display: none; }
+    .preview-toolbar { align-items: flex-start; flex-direction: column; }
+    .workspace-footer nav { width: 100%; justify-content: space-between; gap: 8px; }
+}
+
+
+.draft-recovery { border:1px solid var(--border); border-radius:10px; padding:12px 18px; margin-bottom:20px; }
+.draft-recovery p { margin:6px 0; overflow-wrap:anywhere; }
+.draft-recovery button { margin:6px 8px 6px 0; }
+
+@media (min-width: 651px) and (max-width: 800px) {
+    .settings-columns { display: block; }
+    .settings-columns > div + div { border: 0; padding: 0; }
+}
+/* Dataset-to-training steps, as LoRA Pilot shows them. */
+.preparation-steps { display:flex; flex-wrap:wrap; gap:8px 18px; list-style:none; padding:0; margin:16px 0 24px; counter-reset:prepare-step; font-size:14px; line-height:1.5; }
+.preparation-steps li { counter-increment:prepare-step; padding:6px 0; border-bottom:2px solid transparent; }
+.preparation-steps li::before { content:counter(prepare-step) ". "; }
+.preparation-steps [aria-current="step"] { border-bottom-color:currentColor; font-weight:700; }
+.preparation-steps[hidden] { display:none; }
+    </style>
     <script>
         (function initTagPilotTheme() {
             document.documentElement.classList.toggle("embedded", window.parent !== window);
@@ -77,17 +283,17 @@
             </div>
             <div class="actions">
                 <button type="button" id="settings-icon" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/settings.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-settings)">
                     </span>
                     TagPilot settings
                 </button>
                 <button type="button" id="export-button" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/download.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-download)">
                     </span>
                     Export ZIP
                 </button>
                 <button type="button" id="save-workspace-button" class="primary">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/save.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-save)">
                     </span>
                     Save to workspace
                 </button>
@@ -128,12 +334,12 @@
         <div class="toolbar">
             <div class="actions">
                 <button type="button" id="add-photos" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/plus.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-plus)">
                     </span>
                     Add photos
                 </button>
                 <button type="button" id="import-zip" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/file-text.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-file-text)">
                     </span>
                     Import dataset ZIP
                 </button>
@@ -142,12 +348,12 @@
             </div>
             <div class="actions">
                 <button type="button" id="tag-all-button" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/tag.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-tag)">
                     </span>
                     Tag all
                 </button>
                 <button type="button" id="caption-all-button" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/file-text.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-file-text)">
                     </span>
                     Caption all
                 </button>
@@ -155,7 +361,7 @@
                     Clear tags/captions
                 </button>
                 <button type="button" id="reset-button" class="danger">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/refresh-cw.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-refresh-cw)">
                     </span>
                     Reset all
                 </button>
@@ -167,7 +373,7 @@
         <section id="tag-viewer-section" class="tag-viewer hidden">
             <button id="tag-viewer-header" class="tag-viewer-header" aria-expanded="true" aria-controls="tag-viewer-content">
                 <span id="tag-viewer-arrow" class="rotate-icon expanded">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-down.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-down)">
                     </span>
                 </span>
                 <strong>
@@ -206,7 +412,7 @@
             </p>
             <nav aria-label="Image pages">
                 <button type="button" id="page-prev" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-left.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-left)">
                     </span>
                     Previous
                 </button>
@@ -214,7 +420,7 @@
                     Page 1 of 1
                 </span>
                 <button type="button" id="page-next" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-right.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-right)">
                     </span>
                     Next
                 </button>
@@ -223,7 +429,7 @@
     </main>
     <section id="settingsModal" class="settings-page" aria-labelledby="settings-title" style="display:none">
         <button id="back-settings" class="text-button">
-            <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-left.svg)">
+            <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-left)">
             </span>
             Back to Caption images
         </button>
@@ -466,7 +672,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-gemini">
                                 <button type="button" class="icon-button reveal-key" data-key="gemini" aria-label="Show Gemini API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -483,7 +689,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-grok">
                                 <button type="button" class="icon-button reveal-key" data-key="grok" aria-label="Show Grok API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -500,7 +706,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-openai">
                                 <button type="button" class="icon-button reveal-key" data-key="openai" aria-label="Show OpenAI API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -517,7 +723,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-claude">
                                 <button type="button" class="icon-button reveal-key" data-key="claude" aria-label="Show Claude API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -534,7 +740,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-vllm" placeholder="sk-pod-id">
                                 <button type="button" class="icon-button reveal-key" data-key="vllm" aria-label="Show vLLM API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -561,7 +767,7 @@
                             <div class="key-input">
                                 <input type="password" id="api-key-wd14">
                                 <button type="button" class="icon-button reveal-key" data-key="wd14" aria-label="Show WD1.4 API key">
-                                    <span class="icon" aria-hidden="true" style="--icon:url(icons/eye.svg)">
+                                    <span class="icon" aria-hidden="true" style="--icon:var(--i-eye)">
                                     </span>
                                 </button>
                             </div>
@@ -605,7 +811,7 @@
         <div class="dialog">
             <div id="tag-settings-config">
                 <button type="button" id="close-tagging" class="dialog-close" aria-label="Close tag options">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/x.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-x)">
                     </span>
                 </button>
                 <h2 id="tag-dialog-title">
@@ -694,7 +900,7 @@
         <div class="dialog">
             <div id="caption-settings-config">
                 <button type="button" id="close-captioning" class="dialog-close" aria-label="Close caption options">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/x.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-x)">
                     </span>
                 </button>
                 <h2 id="caption-dialog-title">
@@ -785,12 +991,12 @@
             </p>
             <div class="actions">
                 <button type="button" id="preview-crop" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/crop.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-crop)">
                     </span>
                     Crop
                 </button>
                 <button type="button" id="preview-close" class="">
-                    <span class="icon" aria-hidden="true" style="--icon:url(icons/x.svg)">
+                    <span class="icon" aria-hidden="true" style="--icon:var(--i-x)">
                     </span>
                     Close
                 </button>
@@ -799,7 +1005,7 @@
         <img id="preview-image" alt="">
         <nav class="preview-navigation" aria-label="Preview images">
             <button type="button" id="preview-prev" class="">
-                <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-left.svg)">
+                <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-left)">
                 </span>
                 Previous
             </button>
@@ -807,7 +1013,7 @@
                 Use left and right arrow keys
             </span>
             <button type="button" id="preview-next" class="">
-                <span class="icon" aria-hidden="true" style="--icon:url(icons/chevron-right.svg)">
+                <span class="icon" aria-hidden="true" style="--icon:var(--i-chevron-right)">
                 </span>
                 Next
             </button>
@@ -826,7 +1032,65 @@
             </button>
         </div>
     </div>
-    <script src="draft.js"></script>
+    <script>
+/* One private browser draft. Workspace files change only when the user saves. */
+function createTagPilotDraftStore() {
+    let database, files = new Map(), queue = Promise.resolve();
+    const completed = transaction => new Promise((resolve, reject) => {
+        transaction.oncomplete = resolve;
+        transaction.onabort = () => reject(transaction.error || new Error('Browser draft could not be saved.'));
+        transaction.onerror = () => {}; // onabort reports the final transaction failure.
+    });
+    const value = request => new Promise((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+    return {
+        async open() {
+            if (!navigator.locks) throw new Error('Draft recovery needs a secure browser connection (HTTPS or localhost).');
+            await new Promise((resolve, reject) => {
+                navigator.locks.request('tagpilot-draft', {ifAvailable: true}, lock => {
+                    if (!lock) { reject(new Error('Another TagPilot tab is using draft recovery. Close it, then reload.')); return; }
+                    resolve();
+                    return new Promise(() => {}); // Released automatically when this page closes.
+                }).catch(reject);
+            });
+            const request = indexedDB.open('tagpilot-draft', 1);
+            request.onupgradeneeded = () => {
+                request.result.createObjectStore('draft');
+                request.result.createObjectStore('images');
+            };
+            database = await value(request);
+            const draft = await value(database.transaction('draft').objectStore('draft').get('current'));
+            if (!draft) return null;
+            const images = database.transaction('images').objectStore('images');
+            draft.items = await Promise.all(draft.items.map(async item => {
+                const file = await value(images.get(item.id));
+                if (!file) throw new Error('The browser draft is incomplete. Open your saved dataset instead.');
+                files.set(item.id, file);
+                return {...item, file};
+            }));
+            return draft;
+        },
+        save(snapshot) {
+            // Capture text now; a queued write must not pick up later edits or batch progress.
+            const items = snapshot.items.map(({id, tags, type, file}) => ({id, tags, type, file}));
+            const metadata = structuredClone({...snapshot, items: items.map(({file, ...item}) => item)});
+            queue = queue.catch(() => {}).then(async () => {
+                const transaction = database.transaction(['draft', 'images'], 'readwrite');
+                const done = completed(transaction), images = transaction.objectStore('images');
+                const next = new Map(items.map(item => [item.id, item.file]));
+                for (const id of files.keys()) if (!next.has(id)) images.delete(id);
+                for (const item of items) if (files.get(item.id) !== item.file) images.put(item.file, item.id);
+                transaction.objectStore('draft').put(metadata, 'current');
+                await done;
+                files = next;
+            });
+            return queue;
+        }
+    };
+}
+    </script>
     <script>
         let dataset = [];
         let generationRecord = null;
@@ -2360,7 +2624,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 card.innerHTML = `
                     <div>
                         <button class="image-thumbnail" data-id="${itemId}" aria-label="Preview image"><img loading="lazy" alt=""></button>
-                        <button class="text-button preview-link"><span class="icon" aria-hidden="true" style="--icon:url(icons/external-link.svg)"></span>Preview image</button>
+                        <button class="text-button preview-link"><span class="icon" aria-hidden="true" style="--icon:var(--i-external-link)"></span>Preview image</button>
                     </div>
                     <div class="image-info">
                         <p class="image-metadata"><span class="image-filename"></span><span class="image-resolution" id="resolution-${itemId}"></span></p>
@@ -2371,10 +2635,10 @@ Limit the caption to ${maxWords} words or fewer.`;
                     </div>
                     <div class="image-actions">
                         <div class="single-processing-status ${item.processing ? '' : 'invisible'}" data-id="${itemId}" aria-hidden="${item.processing ? 'false' : 'true'}" role="status"><span class="single-processing-text">${item.processing ? 'Processing...' : ''}</span></div>
-                        <button class="crop-btn" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:url(icons/crop.svg)"></span>Crop</button>
-                        <button class="autotag-single-button" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:url(icons/tag.svg)"></span>Tag image</button>
-                        <button class="caption-single-button" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:url(icons/file-text.svg)"></span>Caption image</button>
-                        <button class="remove-btn danger" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:url(icons/trash-2.svg)"></span>Remove image</button>
+                        <button class="crop-btn" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:var(--i-crop)"></span>Crop</button>
+                        <button class="autotag-single-button" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:var(--i-tag)"></span>Tag image</button>
+                        <button class="caption-single-button" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:var(--i-file-text)"></span>Caption image</button>
+                        <button class="remove-btn danger" data-id="${itemId}"><span class="icon" aria-hidden="true" style="--icon:var(--i-trash-2)"></span>Remove image</button>
                     </div>`;
                 imageGrid.appendChild(card);
                 card.querySelector('.image-filename').textContent = item.file.name;
@@ -2426,7 +2690,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 const deleteButton = document.createElement('button');
                 deleteButton.type = 'button';
                 deleteButton.setAttribute('aria-label', `Remove ${tag} from all tagged images`);
-                deleteButton.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:url(icons/x.svg)"></span>';
+                deleteButton.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:var(--i-x)"></span>';
                 deleteButton.addEventListener('click', () => deleteTagGlobally(tag));
                 pill.appendChild(deleteButton);
 
@@ -2464,7 +2728,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                     const removeButton = document.createElement('button');
                     removeButton.type = 'button';
                     removeButton.setAttribute('aria-label', `Remove tag ${tag}`);
-                    removeButton.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:url(icons/x.svg)"></span>';
+                    removeButton.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:var(--i-x)"></span>';
                     removeButton.addEventListener('click', () => removeTagFromImage(itemId, ti));
                     pill.appendChild(removeButton);
 

@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- Caption images in ControlPilot now shows the TagPilot Captions step inside the page. When you open a dataset, you see its name, its trigger word and the four preparation steps above the captions, and the page follows the light or dark theme. Caption batches show in the jobs tray with "N of M images" and end as Completed, Failed, Stopped or Interrupted. TagPilot is now one file taken unchanged from the TagPilot repository.
+
 - ControlPilot reads the ComfyUI queue the same way everywhere. An incomplete queue reply, or a job it cannot read, now counts as "queue unavailable", never as an empty queue. A queued LoRA comparison keeps its state and cannot be reset until the queue is readable. A Generate job keeps its state and shows as stale instead of Interrupted. Storage cleanup, MCP training runs and MCP comparisons wait. A guided training run from the page still gets only a warning.
 
 - The ControlPilot Models detail now lists the `vae-ft-mse` VAE as a required file for the Realistic Vision SD 1.5 base models, which have no built-in VAE. Get missing downloads it. Get missing also refuses a download when Hugging Face reports another size than the exact size in the catalog, so a finished download no longer shows as missing.
