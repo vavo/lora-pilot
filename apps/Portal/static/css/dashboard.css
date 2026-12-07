@@ -107,7 +107,6 @@
 @media (max-width:720px) { .dash-gpu-row { grid-template-columns:1fr; } }
 @media (max-width:640px) {
   .dash-wfs { grid-template-columns:1fr; }
-  .dash-wf.rec { order:-1; }
   .dash-hw { grid-template-columns:1fr 1fr; }
   .dash-hw > div { border-left:0; border-top:1px solid var(--line); padding:12px 14px; }
   .dash-hw > div:nth-child(-n+2) { border-top:0; }

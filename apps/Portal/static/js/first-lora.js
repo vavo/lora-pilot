@@ -17,7 +17,7 @@ window.firstLora = (() => {
     const actions = document.createElement('div'); actions.className = 'row wrap gap-12';
     const action = document.createElement('button'); action.className = 'btn ghost'; action.type = 'button';
     const reviewed = document.createElement('button'); reviewed.className = 'journey-link'; reviewed.type = 'button'; reviewed.textContent = 'I reviewed the captions'; reviewed.hidden = true;
-    const note = document.createElement('p'); note.className = 'journey-note'; note.textContent = 'Sample inputs, not trained results. Trigger word: pilotceramic.';
+    const note = document.createElement('p'); note.className = 'journey-note'; note.textContent = 'Trigger word: pilotceramic.';
     actions.append(action, reviewed); content.append(copy, steps, progress, status, actions, note); body.append(image, content); details.append(summary, body); host.replaceChildren(details);
     let busy = false;
     function render(data) {

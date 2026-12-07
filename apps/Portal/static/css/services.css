@@ -74,6 +74,9 @@
 .svc-log > summary:hover { color:var(--text); }
 .svc-log-body { padding-top:6px; }
 .svc-log-pre { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; line-height:1.55; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; max-height:240px; overflow:auto; }
+#svc-log-modal .modal-card { height:710px; max-height:calc(100dvh - 32px); }
+#svc-log-modal .modal-body { display:flex; flex:1; min-height:0; }
+#svc-log-content { flex:1; min-width:0; max-height:none; }
 .svc-link { background:none; border:0; padding:4px 0 0; font:inherit; font-size:12.5px; color:var(--accent); cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
 
 .svc-openq { display:flex; gap:10px; align-items:flex-start; border:1.5px dashed var(--line2); border-radius:var(--rc); padding:10px 14px; margin:22px 0 0; font-size:13px; color:var(--muted); }
