@@ -14,6 +14,8 @@ from starlette.testclient import TestClient
 
 from test_mcp_access import Workspace
 from apps.Portal.mcp_server.admin import create_app
+from apps.Portal.mcp_server.files import Rejected
+from apps.Portal.mcp_server.store import Store
 from apps.Portal.mcp_server.server import Runtime, public_origin
 
 
@@ -135,10 +137,48 @@ class SetupTests(Workspace):
         with patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': '34567'}):
             self.assertFalse(Runtime(self.facade, '').accepts_transport({'scheme': 'http'}))
 
+    def test_runpod_template_peers_replace_image_defaults(self):
+        env = {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': '',
+               'MCP_RUNPOD_PROXY_PEERS': '100.64.1.2,100.64.1.65'}
+        with patch.dict(os.environ, env):
+            runtime = Runtime(self.facade, '')
+        for peer, allowed in [('100.64.1.2', True), ('100.64.1.65', True),
+                              ('100.64.1.64', False), ('100.64.1.3', False)]:
+            with self.subTest(peer=peer):
+                scope = {'scheme': 'http', 'client': (peer, 41234)}
+                normalized = runtime.proxy_scope(scope, {b'host': runtime.host})
+                self.assertEqual(runtime.accepts_transport(normalized), allowed)
+
+    def test_runpod_fallback_refuses_existing_records_or_execution(self):
+        workspace = self.root / 'pod'
+        directory = workspace / 'config/mcp'
+        directory.mkdir(parents=True)
+        directory.chmod(0o777)
+        local = self.root / 'local'
+        with patch('apps.Portal.mcp_server.store.POD_WORKSPACE', workspace), \
+             patch('apps.Portal.mcp_server.store.LOCAL_LEDGER', local), \
+             patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'MCP_EXECUTION_ENABLED': '1'}):
+            with self.assertRaises(Rejected):
+                Store(workspace).initialize()
+            (directory / 'state.json').write_text('{}')
+            os.environ['MCP_EXECUTION_ENABLED'] = '0'
+            with self.assertRaises(Rejected):
+                Store(workspace).initialize()
+            self.assertFalse(local.exists())
+
     def test_runpod_rewritten_host_owner_setup_and_sdk_roundtrip(self):
         async def run():
-            with patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': ''}):
-                self.runtime = Runtime(self.facade, '')
+            workspace = self.root / 'pod'
+            directory = workspace / 'config/mcp'
+            directory.mkdir(parents=True)
+            directory.chmod(0o777)
+            local = self.root / 'local'
+            self.enterContext(patch('apps.Portal.mcp_server.store.POD_WORKSPACE', workspace))
+            self.enterContext(patch('apps.Portal.mcp_server.store.LOCAL_LEDGER', local))
+            self.enterContext(patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': ''}))
+            self.store = Store(workspace)
+            self.facade.store, self.facade.files = self.store, self.store.files
+            self.runtime = Runtime(self.facade, '')
             app = self.app()
             await self.runtime.start()
             origin = self.runtime.origin
@@ -167,6 +207,10 @@ class SetupTests(Workspace):
                         'Authorization': 'Bearer ' + created.json()['token']}) as http:
                     async with Client(streamable_http_client(origin + '/mcp', http_client=http)) as agent:
                         self.assertEqual([t.name for t in (await agent.list_tools()).tools], ['workspace_status'])
+                        self.assertFalse((await agent.call_tool('workspace_status', {})).is_error)
+                self.assertEqual((local / 'config/mcp/state.json').stat().st_mode & 0o777, 0o600)
+                self.assertFalse(list(directory.iterdir()))
+                self.assertEqual(Store(workspace).authenticate(created.json()['token'])['scopes'], ['workspace:read'])
             finally:
                 await self.runtime.stop()
         asyncio.run(run())

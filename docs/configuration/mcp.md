@@ -43,6 +43,10 @@ A custom HTTPS proxy must preserve Host and Authorization, forward the original 
 
 If RunPod rewrites Host to an internal shared-network IPv4 address and port, ControlPilot accepts it only from a known proxy peer with a single matching public `X-Forwarded-Host` and `X-Forwarded-Proto: https`. The RunPod launcher preserves the socket peer. The default peers observed on the tested deployment were `100.64.1.64,100.64.1.67,100.64.1.68`; these are not a provider-wide guarantee. If your deployment uses other verified ingress peers, set `MCP_RUNPOD_PROXY_PEERS` to the complete comma-separated list of exact peer IPs and restart ControlPilot. Do not add client or shared network ranges.
 
+In a RunPod template, add `MCP_RUNPOD_PROXY_PEERS` under **Environment Variables** so each new pod inherits the setting. The value replaces the image list. Verify the exact peers for both routes on that deployment: the external client's connection and ControlPilot's request back through its public URL for **Test public connection**. Recheck the list when changing hosts or regions.
+
+On a fresh RunPod, ControlPilot uses the workspace ledger when the volume supports a private directory. If the empty `/workspace/config/mcp` directory cannot provide private permissions, read-only MCP uses `/var/lib/lorapilot-mcp/config/mcp` inside the container. Connections survive a ControlPilot restart. Replacing the container clears those connections and their audit history. Existing workspace records and deployments with `MCP_EXECUTION_ENABLED=1` require private workspace storage.
+
 One configured origin is accepted. Browser `Origin: null` and foreign origins are refused; authenticated clients without Origin are supported. MCP has its own boundary and does not inherit Portal's wildcard CORS. Protect other exposed service ports separately.
 
 ## Choose permissions
