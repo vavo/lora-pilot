@@ -2016,6 +2016,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 if (typeof responseData.error === 'string') return responseData.error;
                 if (typeof responseData.error?.message === 'string') return responseData.error.message;
                 if (typeof responseData.message === 'string') return responseData.message;
+                if (typeof responseData.detail === 'string') return responseData.detail; // LoRA Pilot (FastAPI) errors
             } catch (_) {}
 
             return responseText;
