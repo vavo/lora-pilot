@@ -1,5 +1,17 @@
 <style>
-  .tagpilot-frame { display:block; width:100%; height:calc(100dvh - var(--bar-h) - 48px); min-height:480px; border:0; background:transparent; }
-  @media (max-width:768px) { .tagpilot-frame { height:calc(100dvh - var(--bar-h) - 32px); } }
+  .tagpilot-page { display:flex; flex-direction:column; height:calc(100dvh - var(--bar-h) - 48px); min-height:480px; }
+  .tagpilot-head { flex:none; }
+  .tagpilot-head .preparation-steps { margin:8px 0 12px; }
+  .tagpilot-crumb { margin:0 0 8px; font-size:14px; color:var(--muted); }
+  .tagpilot-crumb a { color:inherit; }
+  .tagpilot-frame { display:block; flex:1; width:100%; min-height:0; border:0; background:transparent; }
+  @media (max-width:768px) { .tagpilot-page { height:calc(100dvh - var(--bar-h) - 32px); } }
 </style>
-<iframe class="tagpilot-frame" title="Caption images — TagPilot" src="/tagpilot/"></iframe>
+<div class="tagpilot-page">
+  <header id="tagpilot-head" class="tagpilot-head" hidden>
+    <nav class="tagpilot-crumb" aria-label="Breadcrumb"><a href="#datasets">Datasets</a> / <span id="tagpilot-crumb-name"></span></nav>
+    <div class="journey-heading"><h2 id="tagpilot-title"></h2><p id="tagpilot-trigger" hidden></p></div>
+    <ol class="preparation-steps" aria-label="Dataset to training"><li>Reference</li><li>Review images</li><li aria-current="step">Caption in TagPilot</li><li>Train</li></ol>
+  </header>
+  <iframe class="tagpilot-frame" title="Caption images — TagPilot"></iframe>
+</div>

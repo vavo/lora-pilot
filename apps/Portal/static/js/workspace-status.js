@@ -152,7 +152,10 @@ window.workspaceStatus = (() => {
   }
   // Other screens read the same feed: no second poll.
   let activeItems = [];
-  function render(items, message = '') {
+  const local = new Map();
+  function render(polled, message = '') {
+    // Jobs that run in this page (see setLocal) show next to the server's jobs.
+    const items = [...polled, ...local.values()];
     statusMessage = message;
     const notices = tracker.notifications;
     const active = items.filter(item => tracker.active.has(item.state));
@@ -194,6 +197,20 @@ window.workspaceStatus = (() => {
     $('statusbar-jobs').classList.add('is-flash');
     $('statusbar-jobs-live').textContent = flashText;
     clearTimeout(flashTimer); flashTimer = setTimeout(endFlash, 5000);
+  }
+  // A job that runs in this page only, such as captions made inside the TagPilot frame. No server call.
+  function setLocal(item) {
+    if (!tracker || !item || typeof item.id !== 'string') return;
+    const entry = {created_at: Date.now() / 1000, ...item};
+    if (tracker.active.has(entry.state)) local.set(entry.id, entry);
+    else local.delete(entry.id);
+    const incoming = tracker.update([entry]);
+    if (incoming.length && showFlash && !isOpen()) flash(incoming);
+    render(last, statusMessage);
+  }
+  function clearLocal(id) {
+    if (!local.delete(id) || !tracker) return;
+    render(last, statusMessage);
   }
   async function poll(generation) {
     try {
@@ -267,5 +284,5 @@ window.workspaceStatus = (() => {
     document.removeEventListener('keydown', escapeTray);
     if ($('workspace-diagnostics')?.open) $('workspace-diagnostics').close();
   }
-  return {start, stop, applySettings, runningRow, activeItems: () => activeItems};
+  return {start, stop, applySettings, setLocal, clearLocal, runningRow, activeItems: () => activeItems};
 })();

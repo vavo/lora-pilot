@@ -1,23 +1,91 @@
+// Hosts TagPilot in an iframe. With a dataset it shows the embedded Captions step with a native header.
+// Messages follow the TagPilot host contract, version 1.
 window.initTagpilot = function (screen) {
-  const iframe = document.querySelector("iframe[src^=\"/tagpilot\"]");
+  const iframe = document.querySelector('iframe.tagpilot-frame');
   if (!iframe) return;
-  const handoff = event => {
-    if (event.origin !== window.location.origin || event.source !== iframe.contentWindow || !screen.active) return;
-    if (event.data?.type === 'tagpilot:train' && typeof event.data.dataset === 'string') {
-      window.pendingTrainDataset = event.data.dataset;
+  const origin = window.location.origin;
+  const MAX_MESSAGE = 4096;
+  const batchStates = new Set(['succeeded', 'failed', 'stopped']);
+  const dataset = window.pendingTagDataset;
+  const trigger = String(window.pendingTagTrigger || '').slice(0, 200);
+  const image = window.pendingTagImage;
+  window.pendingTagDataset = null;
+  window.pendingTagImage = null;
+  window.pendingTagTrigger = null;
+  const validName = name => typeof name === 'string' && name.length >= 1 && name.length <= 200 &&
+    !/[\u0000-\u001f\u007f/\\]/.test(name) && name !== '.' && name !== '..';
+  const embed = validName(dataset);
+  const theme = () => document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const isInt = value => Number.isInteger(value) && value >= 0;
+  let ready = false, batch = null;
+
+  const accept = event => {
+    if (event.origin !== origin || event.source !== iframe.contentWindow || !screen.active) return null;
+    const data = event.data;
+    if (!data || typeof data !== 'object' || typeof data.type !== 'string') return null;
+    try { if (JSON.stringify(data).length > MAX_MESSAGE) return null; } catch { return null; }
+    return data;
+  };
+  const send = message => iframe.contentWindow?.postMessage(message, origin);
+  const jobs = window.workspaceStatus;
+  const endBatch = state => {
+    if (!batch) return;
+    jobs?.setLocal({...batch.item, state});
+    batch = null;
+  };
+  const progressItem = (data, name) => {
+    const percent = data.total > 0 ? Math.min(100, Math.round(data.done / data.total * 100)) : 0;
+    return {id: `tagpilot:${name}`, kind: 'dataset', label: `Captions · ${name}`, state: 'running', progress: percent,
+      detail: `${data.done} of ${data.total} images${data.state === 'paused' ? ' · paused' : ''}`};
+  };
+  const validBatch = data => typeof data.dataset === 'string' && data.dataset.length <= 200 &&
+    isInt(data.done) && isInt(data.total) && isInt(data.failed);
+
+  const receive = event => {
+    const data = accept(event);
+    if (!data) return;
+    if (data.type === 'tagpilot:train') {
+      if (typeof data.dataset !== 'string') return;
+      window.pendingTrainDataset = data.dataset;
       window.loadSection('trainpilot');
+      return;
+    }
+    if (!embed) return;
+    if (data.type === 'tagpilot:ready') {
+      ready = true;
+      const message = {dataset, trigger};
+      if (typeof image === 'string' && image && image.length <= 255) message.image = image;
+      send({type: 'tagpilot:open', ...message});
+    } else if (data.type === 'tagpilot:progress') {
+      if (!validBatch(data) || (data.state !== 'running' && data.state !== 'paused')) return;
+      const item = progressItem(data, data.dataset || dataset);
+      batch = {item};
+      jobs?.setLocal(item);
+    } else if (data.type === 'tagpilot:done') {
+      if (!validBatch(data) || !batchStates.has(data.state)) return;
+      const item = progressItem(data, data.dataset || dataset);
+      batch = {item};
+      endBatch(data.state);
     }
   };
-  window.addEventListener('message', handoff);
-  screen.onCleanup(() => window.removeEventListener('message', handoff));
-  const ds = window.pendingTagDataset;
-  if (ds) {
-    const params = new URLSearchParams({dataset:ds});
-    if (window.pendingTagImage) params.set('image', window.pendingTagImage);
-    if (window.pendingTagTrigger) params.set('trigger', window.pendingTagTrigger);
-    iframe.src = `/tagpilot/?${params}`;
-    window.pendingTagDataset = null;
-    window.pendingTagImage = null;
-    window.pendingTagTrigger = null;
-  }
+  window.addEventListener('message', receive);
+  screen.onCleanup(() => {
+    window.removeEventListener('message', receive);
+    endBatch('interrupted');
+  });
+
+  if (!embed) { iframe.src = '/tagpilot/'; return; }
+
+  // A reload of the frame ends a running batch. Progress only comes after ready, so a first load has none.
+  iframe.addEventListener('load', () => endBatch('interrupted'));
+  document.getElementById('tagpilot-head').hidden = false;
+  document.getElementById('tagpilot-crumb-name').textContent = dataset;
+  document.getElementById('tagpilot-title').textContent = dataset;
+  const triggerEl = document.getElementById('tagpilot-trigger');
+  triggerEl.textContent = trigger ? `Trigger word: ${trigger}` : '';
+  triggerEl.hidden = !trigger;
+  const observer = new MutationObserver(() => { if (ready) send({type: 'tagpilot:theme', theme: theme()}); });
+  observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+  screen.onCleanup(() => observer.disconnect());
+  iframe.src = `/tagpilot/?${new URLSearchParams({embed: '1', theme: theme()})}`;
 };
