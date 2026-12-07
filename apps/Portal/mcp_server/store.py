@@ -10,11 +10,14 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 
 from .contracts import Automation, READ_SCOPES, SCOPES
 from .files import Files, Rejected, canonical, digest
 
 ROOT = 'config/mcp'
+POD_WORKSPACE = Path('/workspace')
+LOCAL_LEDGER = Path('/var/lib/lorapilot-mcp')
 MAX_BYTES = 8 * 1024 * 1024
 CONTROL_RESERVE_BYTES = 64 * 1024
 MAX_OPERATIONS = 2048
@@ -23,15 +26,35 @@ MAX_OPERATIONS = 2048
 class Store:
     def __init__(self, workspace, clock=time.time):
         self.files = Files(workspace)
+        self.ledger = self.files
         self.clock = clock
         self.lock = threading.RLock()
         self.owner = None
         self.high_clock = 0
         self.deadlines = {}
 
+    def _select_ledger(self, create=False):
+        if self.ledger is not self.files or self.files.root != POD_WORKSPACE or not os.getenv('RUNPOD_POD_ID'):
+            return
+        local_exists = LOCAL_LEDGER.exists()
+        if not local_exists:
+            try:
+                with self.files.directory(ROOT, create=create, private=True):
+                    return
+            except Rejected as error:
+                if error.code != 'STORAGE_UNAVAILABLE':
+                    raise
+        # Never abandon workspace records or keep execution history on ephemeral storage.
+        if self.files.listdir(ROOT) or os.getenv('MCP_EXECUTION_ENABLED') == '1':
+            raise Rejected('STORAGE_UNAVAILABLE')
+        with Files(LOCAL_LEDGER.parent).directory(LOCAL_LEDGER.name, create=not local_exists, private=True):
+            self.ledger = Files(LOCAL_LEDGER)
+
     def initialize(self):
-        with self.lock, self.files.directory(ROOT, create=True, private=True):
-            names = {name for name, _ in self.files.listdir(ROOT)}
+        with self.lock:
+            self._select_ledger(create=True)
+        with self.lock, self.ledger.directory(ROOT, create=True, private=True):
+            names = {name for name, _ in self.ledger.listdir(ROOT)}
             if names and 'state.json' not in names:
                 raise Rejected('STORAGE_UNAVAILABLE')
             with self.transaction(create=True, control=True) as data:
@@ -69,8 +92,10 @@ class Store:
         return data
 
     def read(self):
-        with self.lock, self.files.directory(ROOT, private=True):
-            data = self._validate(self.files.json(ROOT + '/state.json', MAX_BYTES + CONTROL_RESERVE_BYTES, private=True))
+        with self.lock:
+            self._select_ledger()
+        with self.lock, self.ledger.directory(ROOT, private=True):
+            data = self._validate(self.ledger.json(ROOT + '/state.json', MAX_BYTES + CONTROL_RESERVE_BYTES, private=True))
             now = self.clock()
             if now + 2 < max(self.high_clock, data.get('last_clock', 0)):
                 raise Rejected('CLOCK_UNAVAILABLE')
@@ -79,7 +104,7 @@ class Store:
 
     @contextmanager
     def transaction(self, create=False, control=False):
-        with self.lock, self.files.directory(ROOT, private=True) as directory:
+        with self.lock, self.ledger.directory(ROOT, private=True) as directory:
             fd = os.open('state.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
             try:
                 info = os.fstat(fd)
@@ -111,7 +136,7 @@ class Store:
                 if len(encoded) > limit:
                     raise Rejected('LIMIT_EXCEEDED')
                 if encoded != original:
-                    self.files.write(ROOT + '/state.json', encoded, replace=bool(original != b'{}'))
+                    self.ledger.write(ROOT + '/state.json', encoded, replace=bool(original != b'{}'))
             finally:
                 os.close(fd)
 
@@ -119,7 +144,7 @@ class Store:
         with self.lock:
             if self.owner is not None:
                 return
-            with self.files.directory(ROOT, private=True) as directory:
+            with self.ledger.directory(ROOT, private=True) as directory:
                 fd = os.open('owner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
             try:
                 import stat
