@@ -134,14 +134,17 @@ test('a late Delete answer for one LoRA does not close the dialog opened since f
   const a = lora({id: 'a'.repeat(32), name: 'A'}), b = lora({id: 'b'.repeat(32), name: 'B'});
   let list = [a, b], release, lists = 0;
   const usage = {removes: {checkpoints: 1, size_bytes: 5, runs: 1}, dataset: null, blockers: [], comfy_checked: true};
-  const screen = {active: true, onCleanup() {}, json: async (url, options = {}) => {
+  const screen = {active: true, onCleanup() {}, poll() {}, json: async (url, options = {}) => {
     if (url === '/api/lora-library') { lists += 1; return {loras: list}; }
     if (url.endsWith('/usage')) return usage;
     if (options.method === 'DELETE') { await new Promise(resolve => { release = resolve; }); list = [b]; return {status: 'deleted'}; }
     throw new Error(url);
   }};
-  const window = {formatBytes: n => `${n} B`};
-  vm.runInNewContext(file('js/loras.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
+  const window = {formatBytes: n => `${n} B`, addEventListener() {}, removeEventListener() {}};
+  const location = {hash: '#loras'};
+  vm.runInNewContext(file('js/lora-flow-logic.js'), {window});
+  vm.runInNewContext(file('js/loras.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location, history: {replaceState(_, __, hash) { location.hash = hash; }}, formatBytes: window.formatBytes});
+  for (const id of ['lp-page', 'lw-root']) { const el = doc.createElement('div'); el.id = id; doc.body.append(el); }
   await window.initLoras(screen);
   const dialog = doc.getElementById('lp-delete'), body = doc.getElementById('lp-delete-body');
   const openDelete = async target => {
