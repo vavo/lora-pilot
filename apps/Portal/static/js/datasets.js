@@ -376,8 +376,7 @@ function wireUpload() {
 }
 
 function openTrainingDataset(name) {
-  window.pendingTrainDataset = name;
-  window.loadSection("trainpilot");
+  window.lorasTrain({dataset: name});
 }
 
 function wireLibrary(screen) {

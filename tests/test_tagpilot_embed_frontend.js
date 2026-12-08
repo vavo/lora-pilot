@@ -19,7 +19,7 @@ function setup({dataset = 'portraits', trigger = 'ohwx', theme = 'light'} = {}) 
     document: {documentElement: html, getElementById: get, querySelector: () => frame},
     window: {location: {origin}, pendingTagDataset: dataset, pendingTagTrigger: trigger, pendingTagImage: 'a.png',
       addEventListener: (name, fn) => { handlers[name] = fn; }, removeEventListener: name => { delete handlers[name]; },
-      loadSection: name => opened.push(name), workspaceStatus: {setLocal: item => local.push(item)}},
+      loadSection: name => opened.push(name), lorasTrain: arg => opened.push(['train', arg.dataset]), workspaceStatus: {setLocal: item => local.push(item)}},
   });
   vm.runInContext(fs.readFileSync('apps/Portal/static/js/tagpilot.js', 'utf8'), context);
   context.window.initTagpilot(screen);
@@ -127,18 +127,16 @@ test('ControlPilot accepts the train handoff only from its active same-origin Ta
   t.send(event, {origin: 'https://other.test'}); t.send(event, {source: {}});
   assert.equal(t.opened.length, 0);
   t.send(event);
-  assert.equal(t.context.window.pendingTrainDataset, '1_generated');
-  assert.deepEqual(t.opened, ['trainpilot']);
+  assert.deepEqual(JSON.parse(JSON.stringify(t.opened)), [['train', '1_generated']]);
   t.screen.active = false; t.send(event);
   assert.equal(t.opened.length, 1);
 });
 
-test('the full app from the Caption images link (no dataset, no embed=1) keeps the train handoff', () => {
+test('the full app from Datasets "Open TagPilot" (no dataset, no embed=1) keeps the train handoff', () => {
   const t = setup({dataset: null});
   assert.equal(t.frame.src, '/tagpilot/');
   t.send({type: 'tagpilot:train', dataset: 'portraits'});
-  assert.equal(t.context.window.pendingTrainDataset, 'portraits');
-  assert.deepEqual(t.opened, ['trainpilot']);
+  assert.deepEqual(JSON.parse(JSON.stringify(t.opened)), [['train', 'portraits']]);
   const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
   // The vendored page shows the button in any same-origin parent frame, not only in embed mode.
   assert.match(html, /saveTrainingButton\.hidden = !\(this\.active && this\.sameOriginParent\(\)\)/);

@@ -246,6 +246,22 @@ test('a running image shows its step, a waiting run its reason, and the row open
   assert.equal(ui.page.window.pendingDatasetJob,undefined);
 });
 
+test('a guided training row opens the page of its LoRA; the old TrainPilot row keeps the classic page', async()=>{
+  const ui=trayPage();await ui.start();
+  const trained=[];ui.page.window.lorasTrain=arg=>trained.push(arg);
+  ui.setItems([{id:'training:'+'d'.repeat(32),kind:'training',run_id:'d'.repeat(32),state:'running',section:'trainpilot',label:'robot',created_at:2,progress:10},
+    {id:'legacy:1',kind:'training',state:'running',section:'trainpilot',label:'Legacy TrainPilot',created_at:1,progress:5}]);
+  await ui.poll();ui.get('statusbar-jobs').onclick();
+  ui.button(ui.rows('jobs-tray-running')[0],'job-open').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(trained)),[{runId:'d'.repeat(32)}]);
+  assert.deepEqual(ui.opened,[]);
+  assert.equal(ui.page.window.pendingTrainingRun,undefined);
+  ui.get('statusbar-jobs').onclick();
+  ui.button(ui.rows('jobs-tray-running')[1],'job-open').onclick();
+  assert.deepEqual(ui.opened,['trainpilot']);
+  assert.equal(trained.length,1);
+});
+
 test('open tray takes new notices without a flash; stop hides the tray and clears timers and listeners', async()=>{
   const ui=trayPage();await ui.start();ui.get('statusbar-jobs').onclick();
   ui.transition('succeeded');await ui.poll();

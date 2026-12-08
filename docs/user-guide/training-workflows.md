@@ -12,7 +12,7 @@ Choose a short run that can tell you whether the subject or style is being learn
 
 ## Use guided training for SDXL or FLUX.1 dev
 
-Open **Guided training**, or choose **Train a LoRA** beside a prepared dataset. Select the model family, review the dataset, name the output, and choose Quick test, Balanced, or Extended. SDXL uses your configured checkpoint and VAE. FLUX.1 dev uses a separate Kohya recipe with its full-size diffusion model, autoencoder, CLIP-L, and FP16 T5 encoder.
+Open a LoRA's Runs stage, or choose **Train** in the menu of a prepared dataset. The older guided training form, described here, opens from the link on the Advanced training page. Select the model family, review the dataset, name the output, and choose Quick test, Balanced, or Extended. SDXL uses your configured checkpoint and VAE. FLUX.1 dev uses a separate Kohya recipe with its full-size diffusion model, autoencoder, CLIP-L, and FP16 T5 encoder.
 
 The preflight checks required files and detects competing GPU work. If a missing file has a catalog entry, ControlPilot offers a download. Choose **Add to training queue** to save the experiment. The queue dispatches one guided run at a time and waits when it detects a managed trainer, NVIDIA compute process, or ComfyUI job. It does not stop other applications for you.
 

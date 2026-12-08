@@ -559,6 +559,12 @@
     }
     async function loadDatasets() {
       S.datasetsError = ""; try { S.datasets = await screen.json("/api/datasets"); } catch (error) { if (!screen.active) return; S.datasets = null; S.datasetsError = `Your datasets did not load. ${P.sh.errorText(error)}`; }
+      if (!screen.active) return;
+      // A chosen dataset that was deleted or renamed meanwhile is not kept: Create would only fail.
+      if (S.dataset && Array.isArray(S.datasets) && !S.datasets.some(d => d.name === S.dataset)) {
+        S.error = `The dataset “${S.dataset.replace(/^\d+_/, "")}” is no longer in your library. Choose another one.`;
+        S.dataset = "";
+      }
       draw();
     }
     async function create() {
@@ -592,7 +598,7 @@
     function sourceCards() {
       const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); draw(); }}}, h("strong", {text: label}), h("small", {text}));
       const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}) : (() => {
-        const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
+        const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; S.error = ""; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
         sel.value = S.dataset; return sel;
       })()) : S.source === "upload" ? (() => {
         const file = h("input", {type: "file", accept: ".zip,application/zip", hidden: true, on: {change: event => { S.file = event.target.files[0] || null; draw(); }}});
@@ -643,6 +649,10 @@
       const help = mount.querySelector("#lw-trigger + small");
       if (help) { help.className = triggerBad() ? "lp-err" : "lw-faint"; help.textContent = triggerBad() || "A rare word that calls your LoRA in a prompt. We suggest one."; }
     }
+    // A dataset from Datasets "Train" or TagPilot's hand-off is chosen already.
+    const preset = window.pendingNewLoraDataset;
+    window.pendingNewLoraDataset = null;
+    if (typeof preset === "string" && preset) { S.source = "existing"; S.dataset = preset; loadDatasets(); }
     draw();
     document.getElementById("lw-name")?.focus({preventScroll: true});
     await loadBases();
