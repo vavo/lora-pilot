@@ -3889,7 +3889,9 @@ app.include_router(create_generate_router(_generator, _gallery))
 _lora_records = LoraRecords(WORKSPACE_ROOT, MODELS_DIR, _training_queue, lambda: _generator.list(),
                             owned_paths=lambda: {str(p) for e in models_service.parse_manifest(
                                 MANIFEST if MANIFEST.exists() else DEFAULT_MANIFEST, DEFAULT_MANIFEST, MODELS_DIR, CONFIG_DIR, read_only=True)
-                                for p in models_service.owned_files(e, MODELS_DIR)})
+                                for p in models_service.owned_files(e, MODELS_DIR)},
+                            datasets=lambda: {e.name: e.model_dump() for e in _list_dataset_entries()},
+                            publish=lambda run_id, name: _training_queue.publish(run_id, name))
 app.include_router(create_loras_router(_lora_records))
 
 

@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
+from .activity import progress as log_progress
 from .generate import lora_family, lora_triggers, safetensors_metadata
 from .lora_comparison import checkpoint_order
 from .model_usage import _comfy_strings, read_comfy_queue
@@ -26,6 +27,10 @@ ID = re.compile(r'[a-f0-9]{32}')
 RECORD_FILE = re.compile(r'([a-f0-9]{32})\.json')
 JOB_ACTIVE = {'submitting', 'queued', 'running', 'stopping'}
 VERSION = 1
+KINDS = {'', 'person', 'character', 'style'}
+FAMILIES = {'sdxl', 'flux1', 'sd15', 'sd35_medium', 'sd35_large', 'anima', 'lumina2', 'hunyuan_image21'}
+TRIGGER = re.compile(r'[A-Za-z][A-Za-z0-9_]{0,39}')
+BASE_MODEL = re.compile(r'[a-z0-9.-]{0,100}')
 
 
 def record_id(kind, key):
@@ -41,6 +46,21 @@ def iso(timestamp):
     return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
 
 
+def output_slug(name):
+    """A run output name from a shown name: letters, digits, _ and -, as TrainingRequest needs."""
+    slug = re.sub(r'[^A-Za-z0-9_-]+', '_', unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()).strip('_-').lower()
+    return slug[:60] or 'lora'
+
+
+def check_name(name):
+    if not isinstance(name, str):
+        raise HTTPException(400, 'Name must be text')
+    name = name.strip()
+    if not 1 <= len(name) <= 80 or any(unicodedata.category(c).startswith('C') for c in name):
+        raise HTTPException(400, 'Name must be 1 to 80 characters with no control characters')
+    return name
+
+
 def run_of_path(rel):
     parts = Path(rel).parts
     return parts[1] if len(parts) == 3 and parts[0] == 'ControlPilot' and ID.fullmatch(parts[1]) else None
@@ -48,12 +68,14 @@ def run_of_path(rel):
 
 class LoraRecords:
     def __init__(self, workspace, models, queue, generate_jobs=lambda: [], comfy_queue=read_comfy_queue,
-                 owned_paths=lambda: set()):
+                 owned_paths=lambda: set(), datasets=lambda: {}, publish=None):
         self.workspace, self.models = Path(workspace), Path(models)
         self.root = self.workspace / 'config/loras'
         self.folder = self.models / 'loras'
         self.queue, self.generate_jobs = queue, generate_jobs
         self.comfy_queue, self.owned_paths = comfy_queue, owned_paths
+        # datasets() -> {dir name: {images, captioned_images, preview_files}}; publish(run_id, name) -> library path.
+        self.datasets, self.publish = datasets, publish
         self.lock = threading.RLock()
 
     # Store
@@ -264,7 +286,12 @@ class LoraRecords:
     def _refresh(self, record, group, files):
         new = dict(record, runs=[run['id'] for run in group], files=sorted(set(record.get('files') or []) | set(files)))
         checkpoint = self._checkpoint(group)
-        if checkpoint is not None:
+        chosen = record.get('checkpoint') or {}
+        ids = [run['id'] for run in group]
+        # A checkpoint the user picked stays until a newer run succeeds, or until its file is gone.
+        keep = (chosen.get('chosen') and chosen.get('run_id') in ids and self._checkpoint_path(record) is not None
+                and not any(run.get('status') == 'succeeded' for run in group[ids.index(chosen['run_id']) + 1:]))
+        if checkpoint is not None and not keep:
             new['checkpoint'] = checkpoint
         if record.get('runs') != new['runs']:  # A new run: take its dataset, family and caption set.
             new.update(self._trained_fields(group))
@@ -388,7 +415,7 @@ class LoraRecords:
                 found[str(path)] = path.stat().st_size
         return found
 
-    def _item(self, record):
+    def _item(self, record, datasets=None):
         runs = self._runs_by_id(record)
         checkpoint = record.get('checkpoint')
         path = self._checkpoint_path(record)
@@ -405,14 +432,63 @@ class LoraRecords:
         else:
             status = 'empty'
         artifacts = self._artifacts(record, runs)
+        latest = runs.get(record['runs'][-1]) if record.get('runs') else None
         return dict(record, status=status, size_bytes=path.stat().st_size if path else 0,
-                    checkpoint_count=len(artifacts), run_count=len(record.get('runs') or []))
+                    checkpoint_count=len(artifacts), run_count=len(record.get('runs') or []),
+                    dataset_info=self._dataset_info(record, datasets), latest_run=self._run_summary(latest),
+                    test=self._test(record))
+
+    def _dataset_info(self, record, datasets):
+        if not record.get('dataset'):
+            return None
+        try:
+            entry = (self.datasets() if datasets is None else datasets).get(record['dataset'])
+        except Exception:
+            log.exception('Dataset list unavailable for LoRA records')
+            entry = None
+        if not entry:
+            return {'name': record['dataset'], 'missing': True, 'images': 0, 'captioned_images': 0, 'preview_files': []}
+        return {'name': record['dataset'], 'missing': False, 'images': entry.get('images', 0),
+                'captioned_images': entry.get('captioned_images', 0), 'preview_files': list(entry.get('preview_files') or [])[:3]}
+
+    def _run_summary(self, run):
+        if not run:
+            return None
+        spec = run.get('spec') or {}
+        summary = {key: run.get(key) for key in ('id', 'status', 'created_at', 'started_at', 'finished_at', 'error')}
+        summary.update(profile=spec.get('profile'), family=spec.get('family'), progress=None)
+        if run.get('status') == 'running':
+            try:
+                summary['progress'] = log_progress(self.queue.logs(run['id']))
+            except (HTTPException, OSError):
+                pass
+        return summary
+
+    def _test(self, record):
+        """The saved LoRA test of the chosen checkpoint's run. Reads the file only; ComfyUI is not asked."""
+        run_id = (record.get('checkpoint') or {}).get('run_id')
+        if not run_id:
+            return None
+        try:
+            path = self.queue.directory(run_id) / 'comparison.json'
+            if path.is_symlink() or not path.is_file():
+                return None
+            data = json.loads(path.read_text())
+            return {'run_id': run_id, 'status': data.get('status'), 'artifact': (data.get('request') or {}).get('artifact'),
+                    'images': [i for i in data.get('images') or [] if isinstance(i, dict)][:8]}
+        except (HTTPException, OSError, ValueError, AttributeError):
+            return None
 
     def list(self):
         self.sync()
+        try:
+            datasets = self.datasets()
+        except Exception:
+            log.exception('Dataset list unavailable for LoRA records')
+            datasets = {}
         with self.lock:
             records = sorted(self._load().values(), key=lambda r: (r.get('updated_at', ''), r['id']), reverse=True)
-            return [self._item(record) for record in records]
+            return [self._item(record, datasets) for record in records]
 
     def _record(self, rid):
         record = self._load().get(rid) if ID.fullmatch(rid) else None
@@ -426,16 +502,109 @@ class LoraRecords:
             return self._item(self._record(rid))
 
     def rename(self, rid, name):
-        if not isinstance(name, str):
-            raise HTTPException(400, 'Name must be text')
-        name = name.strip()
-        if not 1 <= len(name) <= 80 or any(unicodedata.category(c).startswith('C') for c in name):
-            raise HTTPException(400, 'Name must be 1 to 80 characters with no control characters')
+        return self.update(rid, {'name': name})
+
+    def _dataset_dir(self, name):
+        if not isinstance(name, str) or not name or '/' in name or '\\' in name or name in {'.', '..'} or len(name) > 200:
+            raise HTTPException(400, 'Choose a dataset from the list')
+        path = self.workspace / 'datasets' / name
+        if path.is_symlink() or not path.is_dir():
+            raise HTTPException(404, 'Dataset not found')
+        return name
+
+    def _fields(self, payload, trained):
+        """The editable fields of a payload, checked. Unknown fields are refused, so a typo never passes silently."""
+        allowed = {'name', 'kind', 'trigger', 'family', 'base_model', 'dataset', 'builder_job', 'checkpoint'}
+        if not isinstance(payload, dict) or set(payload) - allowed:
+            raise HTTPException(400, 'Unknown LoRA field: ' + ', '.join(sorted(set(payload) - allowed)) if isinstance(payload, dict) else 'Send an object')
+        if not trained and set(payload) - {'name', 'kind', 'trigger'}:
+            raise HTTPException(400, 'A downloaded LoRA has no dataset, runs or checkpoints to change')
+        fields = {}
+        if 'name' in payload:
+            fields['name'] = check_name(payload['name'])
+        if 'kind' in payload:
+            if payload['kind'] not in KINDS:
+                raise HTTPException(400, 'Kind must be person, character or style')
+            fields['kind'] = payload['kind']
+        if 'trigger' in payload:
+            trigger = payload['trigger'].strip() if isinstance(payload['trigger'], str) else None
+            if trigger is None or (trigger and not TRIGGER.fullmatch(trigger)):
+                raise HTTPException(400, 'A trigger word starts with a letter and has up to 40 letters, digits or _')
+            fields['trigger'] = trigger
+        if 'family' in payload:
+            if payload['family'] not in FAMILIES:
+                raise HTTPException(400, 'Unknown training model family')
+            fields['family'] = payload['family']
+        if 'base_model' in payload:
+            if not isinstance(payload['base_model'], str) or not BASE_MODEL.fullmatch(payload['base_model']):
+                raise HTTPException(400, 'Unknown base model')
+            fields['base_model'] = payload['base_model']
+        if 'dataset' in payload:
+            fields['dataset'] = None if payload['dataset'] is None else self._dataset_dir(payload['dataset'])
+        if 'builder_job' in payload:
+            job = payload['builder_job']
+            if job is not None and not (isinstance(job, str) and ID.fullmatch(job)):
+                raise HTTPException(400, 'Unknown dataset builder job')
+            fields['builder_job'] = job
+        return fields
+
+    def create(self, payload):
+        """A new LoRA before its first run. Its runs join it through their output name, like migrated runs."""
+        payload = dict(payload) if isinstance(payload, dict) else {}
+        if 'checkpoint' in payload:
+            raise HTTPException(400, 'A new LoRA has no checkpoint yet')
+        payload.setdefault('family', 'sdxl')
+        fields = self._fields(payload, trained=True)
+        if 'name' not in fields:
+            raise HTTPException(400, 'Name your LoRA')
+        with self.lock:
+            records = self._load()
+            taken = {n for r in records.values() for n in r.get('output_names') or []}
+            taken |= {str((run.get('spec') or {}).get('output_name') or '') for run in self.queue.list()}
+            base = output_slug(fields['name'])
+            slug, n = base, 2
+            while slug in taken or self._path(record_id('trained', slug)).exists():
+                slug, n = f'{base}_{n}', n + 1
+            stamp = now()
+            record = self._blank(record_id('trained', slug), fields['name'], 'trained', stamp)
+            record.update(fields, output_names=[slug], builder_job=fields.get('builder_job'))
+            self._save(record)
+            return self._item(record)
+
+    def update(self, rid, payload):
         with self.lock:
             record = self._record(rid)
-            if record['name'] != name:
-                self._save(dict(record, name=name, updated_at=now()))
+            if record.get('deleting'):
+                raise HTTPException(409, 'This LoRA is being deleted')
+            fields = self._fields(payload, record.get('source') == 'trained')
+            if 'checkpoint' in payload:
+                fields['checkpoint'] = self._choose(record, payload['checkpoint'])
+                if fields['checkpoint']['file'] not in (record.get('files') or []):
+                    fields['files'] = sorted(set(record.get('files') or []) | {fields['checkpoint']['file']})
+            if 'dataset' in fields and fields['dataset'] != record.get('dataset'):
+                fields['caption_set'] = None  # The caption set belongs to the old dataset.
+            updated = dict(record, **fields)
+            if updated != record:
+                updated['updated_at'] = now()
+                self._save(updated)
             return self._item(self._record(rid))
+
+    def _choose(self, record, choice):
+        """Publish one checkpoint of one of this LoRA's runs to models/loras and return it as the chosen checkpoint."""
+        if not isinstance(choice, dict) or not isinstance(choice.get('run_id'), str) or not isinstance(choice.get('name'), str):
+            raise HTTPException(400, 'Choose a checkpoint as {run_id, name}')
+        if choice['run_id'] not in (record.get('runs') or []):
+            raise HTTPException(400, 'That run does not belong to this LoRA')
+        run = self.queue.get(choice['run_id'])
+        if run.get('status') != 'succeeded':
+            raise HTTPException(409, 'Choose a checkpoint of a finished run')
+        if choice['name'] not in self._run_artifacts(run):
+            raise HTTPException(404, 'Checkpoint not found')
+        if self.publish is None:
+            raise HTTPException(503, 'Checkpoints cannot be published here')
+        # Lock order: self.lock (held by the caller), then the queue lock inside publish().
+        rel = self.publish(run['id'], choice['name'])
+        return {'run_id': run['id'], 'name': choice['name'], 'file': rel, 'chosen': True}
 
     def download(self, rid):
         self.sync()
@@ -567,13 +736,17 @@ def create_router(records):
     def list_loras():
         return {'loras': records.list()}
 
+    @router.post('')
+    def create_lora(payload: dict):
+        return records.create(payload)
+
     @router.get('/{rid}')
     def get_lora(rid: str):
         return records.get(rid)
 
     @router.patch('/{rid}')
-    def rename_lora(rid: str, payload: dict):
-        return records.rename(rid, payload.get('name'))
+    def update_lora(rid: str, payload: dict):
+        return records.update(rid, payload)
 
     @router.get('/{rid}/download')
     def download_lora(rid: str):

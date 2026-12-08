@@ -23,7 +23,7 @@ test('the LoRAs page is wired into the shell, the sidebar and the Dashboard', ()
   const dash = file('views/dashboard.html');
   assert.match(dash, /href="#loras" data-open-section="loras">Open LoRAs/);
   assert.doesNotMatch(dash, /href="#trainpilot"/);
-  assert.match(file('views/loras.html'), /<h1>LoRAs<\/h1>[\s\S]*href="#trainpilot"[^>]*>New LoRA/);
+  assert.match(file('views/loras.html'), /<h1>LoRAs<\/h1>[\s\S]*href="#loras\/new"[^>]*>New LoRA/);
 });
 
 test('rows are grouped, with family, trigger, checkpoints and dataset in the meta line', () => {
@@ -89,6 +89,10 @@ test('Generate takes a pending LoRA and never submits', () => {
   assert.match(body, /G\.loras\.find\(l => l\.name === file\)/);
   assert.match(body, /chain\.push\(\{name: lora\.name, strength: 1\}\)/);
   assert.match(body, /Install a/);
+  assert.match(body, /if \(!file \|\| !G\.options \|\| !G\.form\.model\) return;/);
   assert.doesNotMatch(body, /submit|postJob/);
   assert.match(js, /takePendingRequest\(\);\n\s*takePendingLora\(\);/);
+  // With no base model the page shows its empty state, and that state names the waiting LoRA.
+  assert.match(js, /const waiting = window\.pendingGenerateLora \? " Your LoRA goes into the chain when a base model is installed\." : "";/);
+  assert.match(js, /setText\(R\.emptyText, \([\s\S]*?\) \+ waiting\)/);
 });

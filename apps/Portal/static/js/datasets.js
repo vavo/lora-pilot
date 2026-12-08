@@ -334,7 +334,10 @@ function tagpilotUrl(datasetName) {
   return `${window.location.origin}/tagpilot/?dataset=${encodeURIComponent(datasetName)}`;
 }
 
-function openTagpilotDataset(name, image = '') {
+function openTagpilotDataset(name, image = '', fromBuilder = false) {
+  // A LoRA waits for the builder: the builder's saved dataset goes on it, and its Captions stage opens instead.
+  const back = fromBuilder && window.pendingLoraReturn;
+  if (back && window.lorasReturn) { window.pendingLoraReturn = null; window.lorasReturn(back, name); return; }
   window.pendingTagDataset = name;
   window.pendingTagImage = image;
   window.pendingTagTrigger = window.firstLora?.current?.dataset === name ? window.firstLora.current.trigger_word : '';
@@ -387,5 +390,7 @@ function wireLibrary(screen) {
   document.getElementById("dl-delete")?.addEventListener("close", () => { const opener = dsDel?.opener; dsDel = null; opener?.isConnected && opener.focus(); });
   const onDoc = event => { if (dsMenu && !event.target.closest?.(".lp-menuwrap")) { dsMenu = null; renderDatasets(); } };
   document.addEventListener("click", onDoc);
+  // A builder hand-off from a LoRA ends when the user leaves Datasets without saving.
+  screen.onCleanup(() => { window.pendingLoraReturn = null; });
   screen.onCleanup(() => { document.removeEventListener("click", onDoc); const dialog = document.getElementById("dl-delete"); if (dialog?.open) dialog.close(); });
 }

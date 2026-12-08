@@ -144,3 +144,15 @@ test('the full app from the Caption images link (no dataset, no embed=1) keeps t
   assert.match(html, /saveTrainingButton\.hidden = !\(this\.active && this\.sameOriginParent\(\)\)/);
   assert.match(html, /saveTrainingButton\.addEventListener\('click', \(\) => handleSaveToWorkspace\(true\)\)/);
 });
+
+test('mountTagpilot serves the page and a stage: the train message goes to the caller, not to the page route', () => {
+  const t = setup();
+  const calls = [];
+  const iframe = {contentWindow: t.frameWindow, addEventListener() {}};
+  const result = t.context.window.mountTagpilot(t.screen, {iframe, dataset: 'stage_ds', trigger: 'rdbt', onTrain: name => calls.push(name)});
+  assert.equal(result.embed, true);
+  assert.equal(iframe.src, '/tagpilot/?embed=1&theme=light');
+  t.send({type: 'tagpilot:train', dataset: 'stage_ds'});
+  assert.deepEqual(calls, ['stage_ds']);
+  assert.equal(t.opened.length, 0, 'the stage mount never opens the old training page');
+});

@@ -269,6 +269,13 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
         queue.save(run)
         return name
 
+    def publish_checkpoint(run_id, name):
+        ready()
+        with queue.lock:
+            return publish_lora(queue.get(run_id), name)
+
+    queue.publish = publish_checkpoint  # The LoRA record publishes the checkpoint the user picks.
+
     @router.post('/runs/{run_id}/library')
     def publish_run(run_id: str, req: LibraryRequest = LibraryRequest()):
         ready()
