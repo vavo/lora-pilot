@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import gpu_guard
 from .comfy_queue import queue_jobs
@@ -21,11 +21,16 @@ from .lora_conversion import comparison_loras
 from .training_runs import TrainingRuns, under, write_json, now
 from .experiment_export import ExportRequest, export_plan, build_archive, preview_token
 from .training_performance import gpu_snapshot, recommendation
+from . import training_estimate
 from .first_lora import create_router as create_first_lora_router
 
 
 class QueueRequest(BaseModel):
     paused: bool
+
+
+class EstimateRequest(TrainingRequest):
+    trigger: str = Field(default='', max_length=40)
 
 
 class LibraryRequest(BaseModel):
@@ -175,6 +180,40 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
     def hardware_recommendation(req: TrainingRequest):
         ready()
         return recommendation(req.family, req.profile, queue.list(), gpu_snapshot())
+
+    @router.post('/estimate')
+    def estimate(req: EstimateRequest):
+        """Per-preset time and cost, free disk and the trigger word in captions. Each part fails alone."""
+        ready()
+        try:
+            dataset = recipe.resolve_dataset(req.dataset_name).resolve()
+            files = recipe.dataset_files(dataset)
+            dataset_bytes, dataset_error = sum(path.stat().st_size for path in files), ''
+        except (OSError, HTTPException) as error:
+            dataset, files, dataset_bytes = None, [], None
+            dataset_error = str(getattr(error, 'detail', None) or error)
+        gpu = gpu_snapshot()
+        rate, rate_reason = training_estimate.hourly_rate()
+        hardware = req.hardware.model_dump()
+        try:
+            runs, runs_error = queue.list(), ''
+        except (OSError, ValueError, HTTPException) as error:
+            runs, runs_error = [], str(getattr(error, 'detail', None) or error)
+        presets = training_estimate.presets(req.family, hardware, runs, gpu, rate, rate_reason, workspace)
+        if runs_error:
+            for entry in presets.values():
+                entry.update(seconds=None, cost_usd=None, checkpoint_bytes=None, basis='',
+                             reason=f'Past runs did not read: {runs_error}')
+        disk = training_estimate.disk(queue.root, dataset_bytes, presets[req.profile]['checkpoint_bytes'])
+        if dataset_error and not disk['error']:
+            disk['error'] = f'The dataset did not read: {dataset_error}'
+        if req.trigger.strip() and dataset is None:
+            trigger = dict(trigger=req.trigger.strip(), captions=None, with_trigger=None, starts=None,
+                           error=f'The dataset did not read: {dataset_error}')
+        else:
+            trigger = training_estimate.trigger(dataset, files, req.trigger.strip())
+        return dict(profile=req.profile, family=req.family, gpu=gpu['name'] if gpu else None, hourly_usd=rate,
+                    presets=presets, disk=disk, trigger=trigger)
 
     @router.post('/runs')
     def submit(req: TrainingRequest):

@@ -1,0 +1,141 @@
+"""Time, cost, disk and trigger-word checks for the guided presets, from local evidence only.
+
+Every part says what it is based on. Missing data and failed reads give None with a reason, never 0.
+"""
+import re
+import shutil
+from pathlib import Path
+
+from fastapi import HTTPException
+
+from . import runpod
+from .guided_training import IMAGE_EXTENSIONS, MODEL_FILES
+from .training_runs import under
+
+PROFILES = ('quick_test', 'regular', 'high_quality')
+# guided_training.launch refuses a run when free space is below the dataset copy plus this margin.
+LAUNCH_MARGIN = 1024 ** 3
+
+
+def preset_steps(family, profile):
+    """Steps of the guided recipe. SDXL goes through the TrainPilot wrapper, which sets steps from the dataset."""
+    if family not in MODEL_FILES:
+        return None
+    return {'quick_test': 600, 'regular': 1200, 'high_quality': 2400}[profile]
+
+
+def hourly_rate():
+    """The pod's $/h: (rate, None), (None, reason) when it is not known."""
+    if not runpod.pod_id():
+        return None, 'Not on a RunPod pod, so there is no hourly price.'
+    try:
+        pod = runpod.client.pod(runpod.pod_id())
+    except runpod.RunpodError as error:
+        return None, f'The pod price did not load: {error}'
+    except (AttributeError, TypeError, ValueError):
+        return None, 'The pod price did not load.'
+    rate = runpod.amount(pod.get('cost')) if isinstance(pod, dict) else None
+    if not rate:
+        return None, 'RunPod did not report the pod price.'
+    return rate, None
+
+
+def _measured(run, family, hardware, gpu_name):
+    performance = run.get('performance') or {}
+    elapsed = performance.get('elapsed_seconds')
+    spec = run.get('spec') or {}
+    return (run.get('status') == 'succeeded' and not run.get('recovery')
+            and spec.get('family') == family
+            and {k: v for k, v in (spec.get('hardware') or {}).items() if v is not None} == hardware
+            and (performance.get('gpu') or {}).get('name') == gpu_name
+            and type(elapsed) is int and elapsed > 0)
+
+
+def _run_steps(run):
+    steps = ((run.get('performance') or {}).get('settings') or {}).get('max_train_steps')
+    return steps if type(steps) is int and steps > 0 else None
+
+
+def checkpoint_bytes(run, workspace):
+    """Bytes of the .safetensors files a run left. None when they can not be read."""
+    try:
+        output = under(Path(workspace) / 'outputs', Path(run['output_dir']))
+        files = [path for path in output.glob('*.safetensors') if not path.is_symlink() and path.is_file()]
+        total = sum(path.stat().st_size for path in files)
+        return total if files else None
+    except (OSError, KeyError, TypeError, ValueError, HTTPException):
+        return None
+
+
+def presets(family, hardware, runs, gpu, rate, rate_reason, workspace):
+    """One entry per preset: steps, seconds, cost_usd, checkpoint_bytes and the basis of each number."""
+    hardware = {k: v for k, v in (hardware or {}).items() if v is not None}
+    result = {}
+    measured = [run for run in runs if gpu and _measured(run, family, hardware, gpu['name'])]
+    for profile in PROFILES:
+        steps = preset_steps(family, profile)
+        entry = dict(steps=steps, seconds=None, cost_usd=None, checkpoint_bytes=None, basis='', reason='', cost_reason='')
+        same = next((run for run in measured if run['spec'].get('profile') == profile), None)
+        if same:
+            entry['seconds'] = same['performance']['elapsed_seconds']
+            entry['steps'] = steps or _run_steps(same)
+            entry['checkpoint_bytes'] = checkpoint_bytes(same, workspace)
+            entry['basis'] = f'Measured: {same["spec"].get("output_name", "a run")} took this on {gpu["name"]}.'
+        elif steps:
+            # Same family, GPU and settings at another step count: time per step stays about the same.
+            other = next((run for run in measured if _run_steps(run)), None)
+            if other:
+                entry['seconds'] = round(other['performance']['elapsed_seconds'] * steps / _run_steps(other))
+                entry['basis'] = (f'Scaled from {other["spec"].get("output_name", "a run")}: '
+                                  f'{_run_steps(other)} steps on {gpu["name"]}.')
+        if entry['seconds'] is None:
+            entry['reason'] = ('The GPU did not read, so past runs can not be compared.' if not gpu
+                               else f'No finished run of this model family with these settings on {gpu["name"]} yet.')
+        elif rate:
+            entry['cost_usd'] = round(entry['seconds'] / 3600 * rate, 2)
+        else:
+            entry['cost_reason'] = rate_reason
+        result[profile] = entry
+    return result
+
+
+def disk(directory, dataset_bytes, checkpoint_bytes_needed):
+    """Free space where guided training writes. block is True only when launch will surely refuse the run."""
+    try:
+        free = shutil.disk_usage(directory).free
+    except OSError as error:
+        return dict(free_bytes=None, error=f'Free space did not read: {error.strerror or error}', block=False)
+    if dataset_bytes is None:
+        return dict(free_bytes=free, error='The dataset size did not read.', block=False)
+    need = dataset_bytes + LAUNCH_MARGIN
+    return dict(free_bytes=free, launch_bytes=need, checkpoint_bytes=checkpoint_bytes_needed, error='',
+                block=free < need,
+                low=free < need + (checkpoint_bytes_needed or 0))
+
+
+def _has_word(text, word):
+    return re.search(r'(?<![\w])' + re.escape(word) + r'(?![\w])', text, re.I) is not None
+
+
+def trigger(dataset, files, word):
+    """How many captioned images name the trigger word. The trainer reads .txt, or .caption when no .txt exists."""
+    if not word:
+        return None
+    images = [path for path in files if path.suffix.lower() in IMAGE_EXTENSIONS]
+    names = {path.name for path in files}
+    captions = with_word = starts = 0
+    try:
+        for image in images:
+            caption = next((image.with_suffix(ext) for ext in ('.txt', '.caption') if image.with_suffix(ext).name in names
+                            and image.with_suffix(ext).parent == image.parent), None)
+            if caption is None:
+                continue
+            text = under(dataset, caption).read_text(encoding='utf-8', errors='strict').strip()
+            captions += 1
+            if _has_word(text, word):
+                with_word += 1
+                starts += _has_word(text.split(',', 1)[0], word)
+    except (OSError, UnicodeError, HTTPException) as error:
+        return dict(trigger=word, captions=None, with_trigger=None, starts=None,
+                    error=f'A caption did not read: {getattr(error, "detail", None) or getattr(error, "strerror", None) or error}')
+    return dict(trigger=word, captions=captions, with_trigger=with_word, starts=starts, error='')
