@@ -2,9 +2,11 @@
 import os
 import re
 import shutil
+import stat
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import List, Optional
 
@@ -39,6 +41,34 @@ def _resolve_model_name(raw: str, entries: list[models_service.ModelEntry]) -> s
         if entry.name == normalized:
             return entry.name
     raise HTTPException(status_code=404, detail="Unknown model")
+
+
+@contextmanager
+def _model_file(root: Path, relative: Path):
+    """Keep the selected parent directory open through the usage checks and unlink."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as stack:
+        path = root
+        try:
+            parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, parent)
+            for index, component in enumerate(relative.parts):
+                name = next((entry for entry in os.listdir(parent) if entry == component), None)
+                if name is None:
+                    raise FileNotFoundError
+                path = path / name
+                mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+                if stat.S_ISLNK(mode):
+                    raise HTTPException(400, "Invalid model file path")
+                if index == len(relative.parts) - 1:
+                    if not stat.S_ISREG(mode):
+                        raise FileNotFoundError
+                else:
+                    parent = os.open(name, flags, dir_fd=parent)
+                    stack.callback(os.close, parent)
+        except (FileNotFoundError, NotADirectoryError):
+            raise HTTPException(404, "Model file not found") from None
+        yield path, parent, name
 
 
 def create_router(
@@ -98,23 +128,18 @@ def create_router(
                 or any(part.startswith(".") for part in relative.parts)
                 or relative.suffix.lower() not in model_usage.WEIGHT_SUFFIXES):
             raise HTTPException(status_code=400, detail="Invalid model file path")
-        path = models_dir / relative
-        real_root = Path(os.path.realpath(models_dir))
-        if path.is_symlink() or not Path(os.path.realpath(path.parent)).is_relative_to(real_root):
-            raise HTTPException(status_code=400, detail="Invalid model file path")
-        if not path.is_file():
-            raise HTTPException(status_code=404, detail="Model file not found")
-        entries = list_models()
-        usage = usage_for(entries, comfy_snapshot())
-        if os.path.normpath(path) in usage.owned_paths:
-            raise HTTPException(status_code=409, detail="A model entry owns this file. Use the manifest entry to remove it.")
-        blockers = usage.for_file(path)["blockers"]
-        if blockers:
-            raise HTTPException(status_code=409, detail=model_usage.blocker_message(blockers))
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            raise HTTPException(status_code=404, detail="Model file not found")
+        with _model_file(models_dir, relative) as (path, parent, name):
+            entries = list_models()
+            usage = usage_for(entries, comfy_snapshot())
+            if os.path.normpath(path) in usage.owned_paths:
+                raise HTTPException(status_code=409, detail="A model entry owns this file. Use the manifest entry to remove it.")
+            blockers = usage.for_file(path)["blockers"]
+            if blockers:
+                raise HTTPException(status_code=409, detail=model_usage.blocker_message(blockers))
+            try:
+                os.unlink(name, dir_fd=parent)
+            except FileNotFoundError:
+                raise HTTPException(404, "Model file not found") from None
         return {"status": "ok", "deleted": 1}
 
     @router.get("/api/models/workflows")
