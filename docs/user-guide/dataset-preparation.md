@@ -72,7 +72,7 @@ Accepted image sets are published under `/workspace/datasets/1_<name>/` with PNG
 
 The dataset row shows previews, an image count, and caption coverage. A caption counts when a nonempty `.txt` or `.caption` file has the same basename as an image in the same directory. Unrelated caption files do not increase the count, and two caption formats for one image still count as one captioned image.
 
-Choose **Review captions** to open that collection in **Caption images**, the TagPilot editor, and review its images and text. You can edit tags or captions by hand, or use a configured AI provider to draft them. Read generated text before saving it. An appealing description can still invent a material, miss a detail, or name the wrong subject.
+Choose **Captions** in the menu of that collection to open it in TagPilot, and review its images and text. You can edit tags or captions by hand, or use a configured AI provider to draft them. Read generated text before saving it. An appealing description can still invent a material, miss a detail, or name the wrong subject.
 
 For the teapot project, a caption might read “ceramic teapot on a wooden table, side view, soft window light.” Describe visible differences that matter to the training task. If your training approach uses a trigger term for the subject, apply that convention throughout the collection. Follow the caption format expected by your trainer and base model rather than assuming that one style of tagging fits them all.
 
@@ -88,7 +88,7 @@ For terminal work, run `ls /workspace/datasets/1_ceramic_teapot` inside the pod 
 
 ## Carry the same collection into training
 
-When the dataset has captions for all its images, choose **Train a LoRA** to open Guided training with that collection selected. You can also select it from the training page. Check the image and caption counts in the form before choosing a profile. Keep the dataset revision and training configuration together in your project notes. After a test run, you can trace an unwanted background or a weak side view back to the examples you supplied and make a targeted revision.
+When the dataset has captions for all its images, choose **Train** in its menu. It opens the Runs stage of the LoRA that uses the dataset, or New LoRA with the dataset chosen. Keep the dataset revision and training configuration together in your project notes. After a test run, you can trace an unwanted background or a weak side view back to the examples you supplied and make a targeted revision.
 
 If a ZIP import fails, check that the archive contains ordinary files with relative paths. ControlPilot rejects paths that escape the dataset directory and rejects symbolic links. Rebuild the archive from the source images instead of trying to preserve those entries.
 

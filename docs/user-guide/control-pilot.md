@@ -10,7 +10,7 @@ Open ControlPilot through your pod's exposed port `7878`, or visit `http://local
 
 The Dashboard puts four starting points ahead of the hardware details: prepare a dataset, train a LoRA, generate with ComfyUI, or explore your outputs. Its compact status strip shows the detected GPU, free workspace storage, and service availability. Expand **Hardware details** when you need resource readings, or **Scheduled shutdown** when you want to configure the existing timer.
 
-The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens the Gallery page. Below them are Caption images and Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
+The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens the LoRAs page; Gallery opens the Gallery page. Below them are Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
 
 A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 
@@ -32,13 +32,13 @@ If a status source becomes unavailable, its last known jobs remain visible with 
 
 Datasets accepts ZIP archives containing images and optional matching captions. A saved collection shows real image previews, its image count, and how many images have a matching nonempty caption file. Coverage is a useful starting signal; it does not assess whether those captions describe the images well.
 
-When captions are missing, **Review captions** opens the selected collection in Caption images. A fully captioned collection offers **Train a LoRA**, carrying the dataset into Guided training. **Manage** keeps rename and delete actions separate from that next step. You can also create an empty dataset and add images through the existing captioning workspace.
+The menu of a dataset has **Captions**, which opens it in TagPilot, and **Train**, which opens the LoRA that uses the dataset. When no LoRA uses it, **Train** opens New LoRA with the dataset chosen. **Open TagPilot** at the top opens the full TagPilot app. You can also create an empty dataset and add images through the existing captioning workspace.
 
 Use **Check quality** to inspect unreadable images, exact duplicates, small images and missing or empty captions before training. The report leaves your files unchanged and links to the affected images. A complete caption count still needs your review: file checks cannot judge whether the descriptions are useful.
 
 For a first experiment, expand **Your first LoRA** in Datasets or Guided training. You can install the eight orange robot images from the LoRA Pilot videos, review their captions, and prepare an SDXL Quick test with the trigger word `pilotceramic`. The guide tracks your saved progress through training and comparison. These are sample training images; you generate the trained result on your own GPU.
 
-Guided training brings SDXL, FLUX.1 dev, SD 1.5, and SD 3.5 Medium/Large into the same setup flow. Choose a dataset, name the LoRA, and select a profile. A persistent queue and history keep the experiment available after a restart, while the result screen lets you move or copy checkpoints into the library and compare their progress against the base model. Read the [TrainPilot guide](../components/trainpilot.md) for the complete workflow.
+Guided training brings SDXL, FLUX.1 dev, SD 1.5, and SD 3.5 Medium/Large into the same setup flow. Choose a dataset, name the LoRA, and select a profile. A persistent queue and history keep the experiment available after a restart, while the result screen lets you move or copy checkpoints into the library and compare their progress against the base model. Read the [TrainPilot guide](../components/trainpilot.md) for the complete workflow. The LoRA page now covers this flow. The older form stays at `#trainpilot`, with a link from Advanced training, for its run history, TOML editor, GPU settings and experiment export.
 
 ![Datasets preview showing ZIP upload and caption coverage](../assets/images/home/datasets.png)
 
@@ -86,7 +86,7 @@ A failed or stopped run keeps its status and logs rather than showing a success 
 
 ## Keep preparation, generation, and review connected
 
-**Caption images** opens TagPilot for image and caption editing. Use its workspace save action before returning to training, then check the caption coverage in Datasets. A complete caption count tells you that matching nonempty files exist; it cannot tell you whether their descriptions are useful.
+**Open TagPilot** in Datasets opens the full TagPilot app for image and caption editing. Its **Save & open guided training** opens the LoRA of the saved dataset, or New LoRA with it. Use its workspace save action before returning to training, then check the caption coverage in Datasets. A complete caption count tells you that matching nonempty files exist; it cannot tell you whether their descriptions are useful.
 
 ![TagPilot caption editor with image previews, editable captions, and workspace save controls](../assets/images/home/caption-images.png)
 

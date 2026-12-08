@@ -90,7 +90,7 @@ window.initTagpilot = function (screen) {
   window.pendingTagImage = null;
   window.pendingTagTrigger = null;
   window.mountTagpilot(screen, {iframe, dataset, trigger, image,
-    onTrain: name => { window.pendingTrainDataset = name; window.loadSection('trainpilot'); },
+    onTrain: name => window.lorasTrain({dataset: name}),
     onHeader: () => {
       document.getElementById('tagpilot-head').hidden = false;
       document.getElementById('tagpilot-crumb-name').textContent = dataset;

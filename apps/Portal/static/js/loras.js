@@ -99,7 +99,12 @@
 
   // Open a LoRA route from anywhere: inside the section it adds a history entry, from another section it loads this one.
   window.lorasOpen = function (hash) {
-    if (L && L.screen.active) { if (location.hash === hash) applyRoute(); else location.hash = hash; return; }
+    if (L && L.screen.active) {
+      // The section is open already, so initLoras does not run: the list takes a waiting note here.
+      if (window.loraFlowLogic.parseRoute(hash).view === "list" && window.pendingLorasNote) { L.note = window.pendingLorasNote; window.pendingLorasNote = null; }
+      if (location.hash === hash) applyRoute(); else location.hash = hash;
+      return;
+    }
     window.pendingLorasRoute = hash;
     window.loadSection("loras");
   };
@@ -111,6 +116,37 @@
       await window.fetchJson(`/api/lora-library/${encodeURIComponent(back.id)}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({dataset})});
     } catch (error) { stage = "dataset"; window.pendingLorasNote = `The dataset “${String(dataset).replace(/^\d+_/, "")}” was saved, but it could not be added to the LoRA. ${errorText(error)} Choose it in the dataset list.`; }
     window.lorasOpen(window.loraFlowLogic.routeHash(back.id, stage));
+  };
+
+  // Training from elsewhere (Datasets "Train", TagPilot "Save & open guided training", a run in the jobs tray)
+  // opens the Runs stage of the LoRA that owns the run, or of the newest LoRA on the dataset (the list is newest first).
+  // With none, New LoRA opens with the dataset chosen. A locked Runs stage says which stage comes first.
+  let trainSeq = 0;
+  window.lorasTrain = async function ({dataset = "", runId = ""} = {}) {
+    // A late answer moves nobody: the user opened another page, or clicked again, while the list loaded.
+    const seq = ++trainSeq, from = location.hash;
+    const stale = () => seq !== trainSeq || location.hash !== from;
+    let loras;
+    try {
+      loras = (await window.fetchJson("/api/lora-library"))?.loras;
+      if (!Array.isArray(loras)) throw new Error("The LoRA list answer has no list.");
+    }
+    catch (error) {
+      if (stale()) return;
+      // A failed read is not "no LoRA": the list says why, and nothing new is made.
+      window.pendingLorasNote = `Could not find the LoRA ${dataset ? `of the dataset “${String(dataset).replace(/^\d+_/, "")}”` : "of this run"}. ${errorText(error)}`;
+      window.lorasOpen("#loras");
+      return;
+    }
+    if (stale()) return;
+    // A malformed item (not an object, runs not a list) is skipped, never thrown on.
+    const live = loras.filter(l => l && typeof l === "object" && l.source === "trained" && l.status !== "deleting");
+    const owner = (runId && live.find(l => Array.isArray(l.runs) && l.runs.includes(runId))) || (dataset && live.find(l => l.dataset === dataset));
+    if (owner) { window.lorasOpen(window.loraFlowLogic.routeHash(owner.id, "train")); return; }
+    // A run that no LoRA lists yet still opens: classic guided training shows every run.
+    if (runId) { window.pendingTrainingRun = runId; window.loadSection("trainpilot"); return; }
+    window.pendingNewLoraDataset = dataset || null;
+    window.lorasOpen("#loras/new");
   };
 
   async function applyRoute() {

@@ -80,15 +80,8 @@ button.danger { background:var(--bad); color:#ffffff; }
 .bar-wrap { background:var(--pill); border-radius:8px; height:12px; width:220px; overflow:hidden; }
 .bar-fill { height:100%; background:var(--primary); transition:width 0.2s ease; }
 .status { font-size:14px; color:var(--status); }
-.dot { width:10px; height:10px; border-radius:50%; display:inline-block; margin-right:6px; }
-.dot.green { background:#16a34a; }
-.dot.orange { background:#f97316; }
-.dot.red { background:#dc2626; }
 button { background:var(--primary); color:#fff; border:none; border-radius:8px; padding:8px 12px; cursor:pointer; }
 button[disabled] { opacity:0.5; cursor:not-allowed; }
-.hf-box { margin-bottom:12px; }
-.hf-box input { width: 320px; max-width:100%; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--card); color:var(--text); }
-.hf-box button { margin-left:8px; }
 .tip { font-size:13px; color:var(--muted); margin-top:4px; }
 .filter { margin:10px 0 8px; }
 .filter button { margin-right:6px; background:var(--pill); color:var(--text); border:1px solid var(--border); }
