@@ -515,9 +515,12 @@ class LoraRecords:
                     continue
                 under(self.folder, path)
                 under(self.folder, path.parent)
-                path.unlink()
-            except (HTTPException, OSError):
+            except HTTPException:
                 continue
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                continue  # Already removed. Any other error stops the delete, so the record and runs stay for a retry.
             parent = path.parent
             while parent != self.folder and parent.is_relative_to(self.folder):
                 try:
@@ -554,8 +557,14 @@ class LoraRecords:
             if not record.get('deleting') and any(run.get('status') in ACTIVE for run in self._runs_by_id(record).values()):
                 raise HTTPException(409, 'A training run of this LoRA started. Stop it first.')
             self._save(dict(record, deleting=True, updated_at=now()))
-            self._delete_files(record)
-            self._delete_runs(record)
+            try:
+                self._delete_files(record)
+                self._delete_runs(record)
+            except OSError as error:
+                # Keep the record and its runs, and let the user try again. A crash keeps "deleting" instead.
+                self._save(dict(record, deleting=False, updated_at=now()))
+                log.warning('LoRA delete %s stopped: %s', rid, error)
+                raise HTTPException(500, 'Could not delete every file of this LoRA. It is kept; check the file permissions and try again.') from error
             self._path(rid).unlink(missing_ok=True)
         return {'status': 'deleted', 'id': rid, 'dataset': record.get('dataset')}
 
