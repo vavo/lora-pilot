@@ -79,6 +79,8 @@
     return {text: "ControlPilot did not answer. Check the connection and try again.", definite: false};
   }
   const isBuilding = error => /Gallery index/i.test(errorText(error).text);
+  // A MediaPilot password from before the upgrade still guards the Gallery (403 with gallery_locked).
+  const isLocked = error => { try { return JSON.parse(String(error?.message || error)).gallery_locked === true; } catch { return false; } };
 
   // Why Upscale is off for these files, or "".
   function upscaleBlock(files) {
@@ -185,7 +187,8 @@
     } catch (error) {
       if (!alive(screen) || token !== G.token) return;
       G.loadingMore = false;
-      if (G.items.length) { G.stale = true; }
+      if (isLocked(error)) { G.items = []; G.next = null; G.total = 0; G.sel.clear(); G.phase = "locked"; G.errorMsg = ""; }
+      else if (G.items.length) { G.stale = true; }
       else {
         G.phase = isBuilding(error) ? "building" : "error";
         G.errorMsg = errorText(error).text;
@@ -490,7 +493,7 @@
   /* ---------- Page chrome: head, meta, notices, state ---------- */
   function renderHead() {
     const c = G.counts;
-    setText(R.total, !c ? "Loading…" : `${num(c.total)} ${c.total === 1 ? "file" : (c.videos ? "files" : "images")}${c.status?.scanning ? " · checking for new files…" : ""}`);
+    setText(R.total, G.phase === "locked" ? "Locked" : !c ? "Loading…" : `${num(c.total)} ${c.total === 1 ? "file" : (c.videos ? "files" : "images")}${c.status?.scanning ? " · checking for new files…" : ""}`);
   }
   function syncMeta() {
     const shown = G.items.length;
@@ -518,12 +521,36 @@
     const kids = [];
     const filtered = isFiltered(G.f);
     if (G.phase === "building") kids.push(stateCard("The Gallery is building its index…", "This takes a short while the first time. ControlPilot tries again by itself.", btn("Try again", () => load(false), {key: "retry"})));
+    else if (G.phase === "locked") kids.push(G.lockCard ||= lockedCard()); // One card: a re-render keeps the typed password.
     else if (G.phase === "error") kids.push(stateCard("The Gallery could not load", G.errorMsg, btn("Try again", () => load(false), {key: "retry"})));
     else if (G.phase === "ready" && !G.items.length && !filtered && G.counts?.total === 0) {
       kids.push(stateCard("No images yet", "Images and videos you make in Generate show up here. Files that ComfyUI saves show up too.", h("a", {class: "btn primary", href: "#generate", "data-open-section": "generate", text: "Go to Generate"})));
     } else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
+    if (G.phase !== "locked") G.lockCard = null;
     place(R.state, kids);
     R.state.hidden = !kids.length;
+  }
+  function lockedCard() {
+    const input = h("input", {class: "input", type: "password", key: "unlock-input", "aria-label": "Gallery password", placeholder: "Gallery password", autocomplete: "current-password"});
+    const note = h("p", {class: "gal-small", role: "alert"});
+    const unlock = async () => {
+      const screen = G.screen;
+      try { await post("/api/gallery/auth/login", {password: input.value}); }
+      catch (error) {
+        if (!alive(screen)) return;
+        setText(note, errorText(error).definite ? "That password is not right. Try again." : errorText(error).text);
+        input.focus?.(); input.select?.();
+        return;
+      }
+      if (!alive(screen)) return;
+      await refreshCounts(true); load(false);
+    };
+    // A form: Enter in the field submits once, and password managers recognise it.
+    return h("form", {class: "gal-card-state", key: "unlock-form", on: {submit: event => { event.preventDefault?.(); unlock(); }}},
+      h("h2", {text: "The Gallery has a password"}),
+      h("p", {text: "This workspace kept its MediaPilot password. Enter it to open the Gallery."}),
+      h("div", {class: "gal-tags"}, input, h("button", {type: "submit", class: "btn primary", key: "unlock", text: "Open Gallery"})),
+      note);
   }
   const stateCard = (title, text, action) => h("div", {class: "gal-card-state"}, h("h2", {text: title}), h("p", {text}), action);
 

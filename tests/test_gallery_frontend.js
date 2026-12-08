@@ -299,3 +299,34 @@ test('a bulk tag or collection answer updates the ids that were sent, not a sele
   assert.deepEqual([...detail.get(1).collections], [7]);
   assert.deepEqual([...detail.get(3).collections], []);
 });
+
+test('a Gallery locked by a kept MediaPilot password asks for it, and opens after the login', async () => {
+  const locked = () => { throw new Error(JSON.stringify({detail: 'Gallery password required', gallery_locked: true})); };
+  let open = false, tries = [];
+  const t = await mount({
+    list: () => open ? {items: ITEMS, next_cursor: null, total: 5} : locked(),
+    counts: () => open ? COUNTS : locked(),
+    '/api/gallery/auth/login:POST': body => { tries.push(body.password); if (body.password !== 'old-secret') throw new Error(JSON.stringify({detail: 'Wrong Gallery password'})); open = true; return {enabled: true, authenticated: true}; },
+  });
+  const state = t.page.refs().state;
+  assert.equal(t.page.state().phase, 'locked');
+  assert.match(textOf(state), /The Gallery has a password/);
+  assert.equal(t.page.refs().total.textContent, 'Locked');
+  const input = () => byKey(state, 'unlock-input');
+  const form = byKey(state, 'unlock-form');
+  input().value = 'wrong';
+  form.fire('submit');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(textOf(state), /That password is not right/);
+  assert.equal(t.page.state().phase, 'locked');
+  input().value = 'old-secret';
+  t.page.load(true); // A re-render keeps the field and the typed text.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(input().value, 'old-secret');
+  form.fire('submit');
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(tries, ['wrong', 'old-secret']);
+  assert.equal(t.page.state().phase, 'ready');
+  assert.deepEqual(t.page.state().items.map(i => i.id), [1, 2, 3, 4, 5]);
+  assert.equal(state.hidden, true);
+});
