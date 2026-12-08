@@ -134,6 +134,10 @@ test('the test form checks its input and starts from the trigger word', () => {
 test('checkpoint labels and order, run numbers, durations', () => {
   assert.equal(L.checkpointLabel('maya-000008.safetensors'), 'Epoch 8');
   assert.equal(L.checkpointLabel('maya.safetensors'), 'Final');
+  // The names guided training writes on a real run (pod check, 2026-12-08): one every 200 steps.
+  assert.equal(L.checkpointLabel('l2_fox-step00000400.safetensors'), 'Step 400');
+  assert.deepEqual(plain(L.sortCheckpoints([{name: 'f-step00000200.safetensors'}, {name: 'f.safetensors'}, {name: 'f-step00000600.safetensors'}, {name: 'f-step00000400.safetensors'}]).map(a => a.name)),
+    ['f.safetensors', 'f-step00000600.safetensors', 'f-step00000400.safetensors', 'f-step00000200.safetensors']);
   const names = L.sortCheckpoints([{name: 'm-000002.safetensors'}, {name: 'm.safetensors'}, {name: 'm-000010.safetensors'}]).map(a => a.name);
   assert.deepEqual(plain(names), ['m.safetensors', 'm-000010.safetensors', 'm-000002.safetensors']);
   const runs = L.numberRuns([{id: 'b', created_at: '2026-12-02', spec: {output_name: 'maya'}}, {id: 'a', created_at: '2026-12-01', spec: {output_name: 'maya'}}, {id: 'x', created_at: '2026-12-01', spec: {output_name: 'other'}}], 'maya');

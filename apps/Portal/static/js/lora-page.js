@@ -501,7 +501,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace("Epoch ", "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : "Epoch"}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),

@@ -99,14 +99,16 @@
   const rowProgress = item => runActive(item) ? (item.latest_run?.progress ?? null) : undefined;
 
   // ---- Checkpoint names ----
-  // "name-000008.safetensors" is epoch 8, "name.safetensors" is the final file.
+  // Guided training saves "name-step00000200.safetensors" every 200 steps; other trainers save
+  // "name-000008.safetensors" per epoch. "name.safetensors" is the final file.
+  const CHECKPOINT = /-(step)?(\d+)\.safetensors$/;
   function checkpointLabel(name) {
-    const m = String(name).match(/-(\d+)\.safetensors$/);
-    return m ? `Epoch ${Number(m[1])}` : "Final";
+    const m = String(name).match(CHECKPOINT);
+    return m ? `${m[1] ? "Step" : "Epoch"} ${Number(m[2])}` : "Final";
   }
   // Newest first, the final file on top.
   function sortCheckpoints(artifacts) {
-    const rank = a => { const m = String(a.name).match(/-(\d+)\.safetensors$/); return m ? Number(m[1]) : Infinity; };
+    const rank = a => { const m = String(a.name).match(CHECKPOINT); return m ? Number(m[2]) : Infinity; };
     return [...artifacts].sort((a, b) => rank(b) - rank(a) || String(a.name).localeCompare(String(b.name)));
   }
   // Runs of this LoRA, oldest first, numbered from 1.
