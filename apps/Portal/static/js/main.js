@@ -18,7 +18,7 @@ const viewMap = {
   loras: { view: "/views/loras.html?v=20261208a", init: screen => window.initLoras && window.initLoras(screen), stop: () => window.stopLoras?.() },
   gallery: { view: "/views/gallery.html?v=20261207a", init: screen => window.initGallery && window.initGallery(screen), stop: () => window.stopGallery?.() },
   comfyui: { view: "/views/comfyui.html", init: screen => window.initComfyUI && window.initComfyUI(screen), stop: () => window.stopComfyUI?.() },
-  tagpilot: { view: "/views/tagpilot.html", init: screen => window.initTagpilot && window.initTagpilot(screen) },
+  tagpilot: { view: "/views/tagpilot.html?v=20261207a", init: screen => window.initTagpilot && window.initTagpilot(screen) },
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
   dpipe: { view: "/views/dpipe.html", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },

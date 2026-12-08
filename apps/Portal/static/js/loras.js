@@ -244,10 +244,11 @@
     d.busy = true; d.error = ""; renderDelete();
     try {
       await screen.json(`/api/lora-library/${encodeURIComponent(d.lora.id)}`, {method: "DELETE"});
+      if (!screen.active) return;
       L.note = `Deleted “${d.lora.name}”.`;
       L.loras = L.loras.filter(l => l.id !== d.lora.id);
-      d.opener = null;
-      $("lp-delete").close();
+      // A late answer closes only its own dialog, never one opened since for another LoRA.
+      if (L.del === d) { d.opener = null; $("lp-delete").close(); }
       render();
       load();
     } catch (error) {

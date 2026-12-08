@@ -429,3 +429,20 @@ test('status bar summarises active jobs from the activity feed', ()=>{
   ui.bar.setJobs([],'Activity unavailable · retrying');
   assert.equal(ui.get('statusbar-jobs-label').textContent,'Activity unavailable · retrying');
 });
+
+test('local jobs show in the tray feed and end without a server call', () => {
+  const els = new Map();
+  const el = id => { if (!els.has(id)) els.set(id, {hidden:true, textContent:'', setAttribute(){}, classList:{add(){}, remove(){}}, replaceChildren(){}, append(){}}); return els.get(id); };
+  const seen = [];
+  const ctx = vm.createContext({window:{statusBar:{setJobs:items=>seen.push(items)}, sessionStorage:storage(), dispatchEvent(){}}, document:{getElementById:el, addEventListener(){}, removeEventListener(){}},
+    CustomEvent:class{}, fetchJson:async()=>({items:[]}), Set, Map, Date, JSON, Math, Number, Array, setTimeout(){return 0;}, clearTimeout(){}});
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/workspace-status.js','utf8'), ctx);
+  ctx.window.workspaceStatus.start();
+  const status = ctx.window.workspaceStatus;
+  status.setLocal({id:'tagpilot:a', kind:'dataset', label:'Captions · a', state:'running', progress:10});
+  assert.equal(seen.at(-1).length, 1);
+  assert.equal(seen.at(-1)[0].label, 'Captions · a');
+  status.setLocal({id:'tagpilot:a', kind:'dataset', label:'Captions · a', state:'succeeded', progress:100});
+  assert.equal(seen.at(-1).length, 0);
+  status.stop();
+});
