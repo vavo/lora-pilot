@@ -82,7 +82,7 @@ class LoraRecords:
                         raise ValueError('wrong record id')
                     # A record with lists of the wrong type is unreadable too; it stays on disk untouched.
                     if not all(isinstance(record.get(key, []), list) and all(isinstance(item, str) for item in record.get(key, []))
-                               for key in ('files', 'runs', 'output_names')):
+                               for key in ('files', 'runs', 'output_names', 'delete_runs')):
                         raise ValueError('wrong record fields')
                     records[match[1]] = record
                 except (OSError, ValueError):
@@ -551,6 +551,9 @@ class LoraRecords:
                     run = self.queue.get(run_id)
                 except HTTPException:
                     run = None  # An earlier try removed run.json but not the folder: the folder still goes.
+                if run is not None and (run.get('spec') or {}).get('output_name') not in (record.get('output_names') or []) \
+                        and run_id not in (record.get('runs') or []):
+                    continue  # Never a run of another LoRA.
                 output = self._output_dir(run) if run else None
                 if output is not None and output.is_dir():
                     shutil.rmtree(output)
