@@ -911,6 +911,15 @@ async def controlpilot_auth_middleware(request: Request, call_next):
         # A MediaPilot password guarded the gallery before; it still does. 403, so the ControlPilot login stays closed.
         if gallery_access.guarded(path) and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
             return JSONResponse(status_code=403, content=gallery_access.LOCKED)
+        # A Generate image saved to the Gallery is a Gallery file: the same password applies.
+        job_image = re.fullmatch(r"/api/generate/jobs/([^/]+)/image", path)
+        if job_image and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            try:
+                in_gallery = bool(_generator.get(job_image[1]).get("gallery"))
+            except HTTPException:
+                in_gallery = False
+            if in_gallery:
+                return JSONResponse(status_code=403, content=gallery_access.LOCKED)
     return await call_next(request)
 
 README_PRIMARY = Path("/opt/pilot/README.md")
