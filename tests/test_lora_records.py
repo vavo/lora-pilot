@@ -1,0 +1,356 @@
+import hashlib
+import json
+import struct
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+from fastapi import HTTPException
+
+from apps.Portal.services import loras
+from apps.Portal.services.loras import LoraRecords, record_id
+from apps.Portal.services.training_runs import TrainingRuns
+
+
+def safetensors(path, metadata=None):
+    header = {'lora_unet_down_blocks.weight': {'dtype': 'F32', 'shape': [1], 'data_offsets': [0, 4]}}
+    if metadata:
+        header['__metadata__'] = metadata
+    raw = json.dumps(header).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(struct.pack('<Q', len(raw)) + raw + b'\0' * 4)
+
+
+def digests(root, skip):
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(root.rglob('*')) if p.is_file() and skip not in p.relative_to(root).as_posix()}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.workspace = Path(self.temp.name) / 'workspace'
+        self.models = self.workspace / 'models'
+        self.queue = TrainingRuns(self.workspace / 'config/training', lambda s, r, d: None, None, lambda: [])
+        self.queue.root.mkdir(parents=True)
+        self.jobs, self.comfy = [], {'queue_running': [], 'queue_pending': []}
+        self.records = self.make()
+
+    def make(self, **kwargs):
+        return LoraRecords(self.workspace, self.models, self.queue, lambda: self.jobs,
+                           lambda: self.comfy if not isinstance(self.comfy, Exception) else (_ for _ in ()).throw(self.comfy),
+                           **kwargs)
+
+    def add_run(self, name, status='succeeded', created='2026-01-01T00:00:00', dataset='1_foo', publish=False, files=('x',)):
+        run_id = record_id('run', name + created)
+        output = self.workspace / 'outputs' / f'{name}-{run_id}'
+        output.mkdir(parents=True, exist_ok=True)
+        directory = self.queue.root / run_id
+        directory.mkdir()
+        run = {'id': run_id, 'created_at': created, 'status': status, 'finished_at': created,
+               'spec': {'output_name': name, 'dataset_name': dataset, 'family': 'sdxl', 'base_model': 'base'},
+               'output_dir': str(output), 'dataset_fingerprint': 'fp-' + created, 'library_files': []}
+        if status == 'succeeded':
+            safetensors(output / f'{name}-000001.safetensors')
+            safetensors(output / f'{name}.safetensors')
+            if publish:
+                rel = f'ControlPilot/{run_id}/{name}.safetensors'
+                safetensors(self.models / 'loras' / rel)
+                run['library_files'] = [rel]
+        (directory / 'run.json').write_text(json.dumps(run))
+        return run
+
+    def seed(self):
+        a = self.add_run('foo', created='2026-01-01T00:00:00', publish=True)
+        b = self.add_run('foo', status='failed', created='2026-01-02T00:00:00')
+        c = self.add_run('bar', created='2026-01-03T00:00:00', dataset='1_bar')
+        safetensors(self.models / 'loras/foo.safetensors', {'modelspec.trigger_phrase': 'ohwx'})
+        (self.models / 'loras/broken.safetensors').write_bytes(b'nope')
+        (self.workspace / 'datasets/1_foo').mkdir(parents=True)
+        (self.workspace / 'datasets/1_foo/generation.json').write_text(json.dumps({'spec': {'trigger': 'spec'}, 'preparation': {'trigger': 'prep'}}))
+        return a, b, c
+
+    def by_name(self, name):
+        return next(r for r in self.records._load().values() if r['name'] == name and r['source'] == 'trained')
+
+    def active_run(self, name='live'):
+        return self.add_run(name, status='running', created='2026-02-01T00:00:00')
+
+
+class MigrationTests(Base):
+    def test_migration_builds_records_and_touches_no_file(self):
+        a, b, c = self.seed()
+        before = digests(self.workspace, 'config/loras/')
+        self.records.migrate()
+        self.assertEqual(digests(self.workspace, 'config/loras/'), before)
+        records = self.records._load()
+        self.assertEqual(len(records), 4)
+        self.assertTrue(self.records.marker.exists())
+        foo = self.by_name('foo')
+        self.assertEqual(foo['id'], record_id('trained', 'foo'))
+        self.assertEqual(foo['runs'], [a['id'], b['id']])
+        self.assertEqual(foo['dataset'], '1_foo')
+        self.assertEqual(foo['trigger'], 'prep')
+        self.assertEqual(foo['caption_set'], {'dataset': '1_foo', 'fingerprint': 'fp-2026-01-02T00:00:00', 'run_id': b['id']})
+        self.assertEqual(foo['files'], [f'ControlPilot/{a["id"]}/foo.safetensors'])
+        self.assertEqual(foo['checkpoint'], {'run_id': a['id'], 'name': 'foo.safetensors', 'file': f'ControlPilot/{a["id"]}/foo.safetensors'})
+        self.assertEqual(self.by_name('bar')['checkpoint'], {'run_id': c['id'], 'name': 'bar.safetensors', 'file': None})
+        file_record = records[record_id('file', 'foo.safetensors')]
+        self.assertEqual((file_record['source'], file_record['trigger'], file_record['family']), ('downloaded', 'ohwx', 'sd15'))
+        broken = records[record_id('file', 'broken.safetensors')]
+        self.assertEqual((broken['family'], broken['trigger']), (None, ''))
+
+    def test_crash_in_the_middle_then_rerun_keeps_everything(self):
+        self.seed()
+        real, calls = loras.write_json, []
+
+        def failing(path, value):
+            if path.parent == self.records.root and path.name != 'migration.json' and calls:
+                raise OSError('disk full')
+            calls.append(path)
+            real(path, value)
+        with patch.object(loras, 'write_json', failing), self.assertRaises(OSError):
+            self.records.migrate()
+        self.assertFalse(self.records.marker.exists())
+        self.assertEqual(len(self.records._load()), 1)
+        self.records.migrate()
+        self.assertEqual(len(self.records._load()), 4)
+        self.assertTrue(self.records.marker.exists())
+        record = self.by_name('bar')
+        self.records.rename(record['id'], 'Renamed')
+        mtimes = {p.name: p.stat().st_mtime_ns for p in self.records.root.iterdir()}
+        self.records.migrate()
+        self.records.sync()
+        self.assertEqual(self.by_name('Renamed')['id'], record['id'])
+        self.assertEqual({p.name: p.stat().st_mtime_ns for p in self.records.root.iterdir()}, mtimes)
+
+    def test_corrupted_record_is_skipped_and_kept(self):
+        self.seed()
+        self.records.root.mkdir(parents=True)
+        bad = self.records.root / (record_id('trained', 'bar') + '.json')
+        bad.write_bytes(b'{not json')
+        (self.records.root / 'notes.json').write_text('{}')
+        self.records.migrate()
+        self.records.sync()
+        self.assertEqual(bad.read_bytes(), b'{not json')
+        self.assertEqual(len(self.records.list()), 3)
+
+    def test_record_with_wrong_field_types_is_skipped_and_kept(self):
+        self.seed()
+        self.records.migrate()
+        bad = self.records.root / ('b' * 32 + '.json')
+        raw = json.dumps({'id': 'b' * 32, 'name': 'bad', 'files': [{'name': 'a'}], 'runs': [1]})
+        bad.write_text(raw)
+        self.assertNotIn('b' * 32, {item['id'] for item in self.records.list()})
+        self.records.users_by_dataset()
+        self.assertEqual(bad.read_text(), raw)
+
+    def test_adoption_of_new_run_and_new_file(self):
+        self.seed()
+        self.records.migrate()
+        new = self.add_run('foo', created='2026-03-01T00:00:00', dataset='1_other')
+        safetensors(self.models / 'loras/style/new.safetensors')
+        items = self.records.list()
+        foo = next(i for i in items if i['id'] == record_id('trained', 'foo'))
+        self.assertEqual(foo['runs'][-1], new['id'])
+        self.assertEqual(foo['dataset'], '1_other')
+        self.assertEqual(foo['name'], 'foo')
+        self.assertEqual(foo['trigger'], 'prep')
+        self.assertEqual(sum(i['name'] == 'foo' and i['source'] == 'trained' for i in items), 1)
+        added = next(i for i in items if i['name'] == 'new')
+        self.assertEqual((added['source'], added['files']), ('downloaded', ['style/new.safetensors']))
+        self.assertEqual(len(items), 5)
+
+
+class DeleteTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.seed()
+        self.records.migrate()
+        self.foo = self.by_name('foo')
+        self.file = self.foo['files'][0]
+
+    def assertBlocked(self, text):
+        with self.assertRaises(HTTPException) as caught:
+            self.records.delete(self.foo['id'])
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertIn(text, caught.exception.detail)
+        self.assertTrue(self.records._path(self.foo['id']).exists())
+
+    def graph(self, value):
+        return {'queue_running': [[0, 'p', {'1': {'inputs': {'lora_name': value}}}]], 'queue_pending': []}
+
+    def test_active_run_blocks(self):
+        run = self.add_run('foo', status='running', created='2026-04-01T00:00:00')
+        self.records.sync()
+        self.assertBlocked('running')
+        self.assertEqual(run['status'], 'running')
+
+    def test_generate_job_blocks(self):
+        self.jobs = [{'status': 'running', 'request': {'loras': [{'name': self.file, 'strength': 1}]}}]
+        self.assertBlocked('Generate')
+        self.jobs = [{'status': 'succeeded', 'request': {'loras': [{'name': self.file}]}}]
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+
+    def test_comfy_job_blocks(self):
+        self.comfy = self.graph(self.file)
+        self.assertBlocked('ComfyUI job')
+
+    def test_comfy_failures_fail_closed(self):
+        for bad in (httpx.ReadTimeout('slow'), {'queue_running': []}, {'queue_running': [[0, 'p', None]], 'queue_pending': []},
+                    {'queue_running': [], 'queue_pending': [[0, 'p', {'1': {'inputs': {}}}], [1]]}):
+            self.comfy = bad
+            self.assertBlocked("Could not check ComfyUI's queue. Try again.")
+            self.assertFalse(self.records.usage(self.foo['id'])['comfy_checked'])
+
+    def test_connection_refused_is_not_a_blocker(self):
+        self.comfy = httpx.ConnectError('refused')
+        usage = self.records.usage(self.foo['id'])
+        self.assertEqual(usage['blockers'], [])
+        self.assertTrue(usage['comfy_checked'])
+        self.assertEqual(usage['removes']['runs'], 2)
+        self.assertEqual(usage['dataset'], '1_foo')
+        self.records.delete(self.foo['id'])
+
+    def test_manifest_owned_file_blocks(self):
+        self.records = self.make(owned_paths=lambda: {str(self.models / 'loras' / self.file)})
+        self.assertBlocked('Remove it in Models.')
+
+    def test_manifest_blocker_ends_when_models_deleted_the_file(self):
+        # Models delete removes the file but keeps the manifest line; the record must stay deletable.
+        self.records = self.make(owned_paths=lambda: {str(self.models / 'loras' / self.file)})
+        (self.models / 'loras' / self.file).unlink()
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+
+    def test_run_adopted_during_the_comfy_read_is_not_deleted(self):
+        holder = {}
+
+        def stale_then_adopt(records, record):
+            holder['run'] = self.add_run('foo', status='running', created='2026-06-01T00:00:00')
+            self.records.sync()  # A concurrent GET adopts the new active run.
+            return [], True  # blockers() saw the older record.
+        with patch.object(LoraRecords, 'blockers', stale_then_adopt), self.assertRaises(HTTPException) as caught:
+            self.records.delete(self.foo['id'])
+        self.assertEqual(caught.exception.status_code, 409)
+        run = holder['run']
+        self.assertTrue((self.queue.root / run['id']).exists())
+        self.assertTrue((self.workspace / 'outputs' / f'foo-{run["id"]}').exists())
+        self.assertTrue((self.models / 'loras' / self.file).exists())
+        self.assertFalse(self.records._load()[self.foo['id']]['deleting'])
+
+    def test_delete_removes_files_runs_and_keeps_dataset(self):
+        run_ids = self.foo['runs']
+        self.records.delete(self.foo['id'])
+        self.assertFalse(self.records._path(self.foo['id']).exists())
+        self.assertFalse((self.models / 'loras' / self.file).exists())
+        for run_id in run_ids:
+            self.assertFalse((self.queue.root / run_id).exists())
+        self.assertEqual([p.name for p in (self.workspace / 'outputs').iterdir()].__len__(), 1)  # bar's output stays
+        self.assertTrue((self.models / 'loras/foo.safetensors').exists())
+        self.assertTrue((self.workspace / 'datasets/1_foo/generation.json').exists())
+        self.assertTrue((self.queue.root / self.by_name('bar')['runs'][0]).exists())
+
+    def test_crash_after_files_leaves_deleting_record_and_second_delete_finishes(self):
+        with patch.object(LoraRecords, '_delete_runs', side_effect=OSError('crash')), self.assertRaises(OSError):
+            self.records.delete(self.foo['id'])
+        item = self.records.get(self.foo['id'])
+        self.assertTrue(item['deleting'])
+        self.assertEqual(item['status'], 'deleting')
+        self.assertFalse((self.models / 'loras' / self.file).exists())
+        self.records.sync()
+        self.assertTrue(self.records.get(self.foo['id'])['deleting'])
+        self.records.delete(self.foo['id'])
+        self.assertFalse(self.records._path(self.foo['id']).exists())
+        self.assertFalse((self.queue.root / self.foo['runs'][0]).exists())
+        self.assertTrue((self.workspace / 'datasets/1_foo').is_dir())
+
+
+    def test_delete_and_dataset_rename_do_not_deadlock(self):
+        # Dataset rename and delete take the records lock, then the queue lock (sync() lists runs). Same order in both.
+        import threading
+        inside, done = threading.Event(), []
+
+        def rename():
+            with self.records.lock, self.queue.lock:
+                inside.set()
+                time.sleep(0.2)
+                self.records.begin_rename('1_foo', '1_new')
+                self.records.finish_rename()
+            done.append('rename')
+
+        def delete():
+            inside.wait(2)
+            self.records.delete(self.foo['id'])
+            done.append('delete')
+        threads = [threading.Thread(target=rename, daemon=True), threading.Thread(target=delete, daemon=True)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+        self.assertEqual(sorted(done), ['delete', 'rename'])
+
+class RecordApiTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.seed()
+        self.records.migrate()
+
+    def test_rename_validates_and_keeps_files(self):
+        foo = self.by_name('foo')
+        for bad in ('', '   ', 'x' * 81, 'a\nb', 'a\x00b', 5, None):
+            with self.assertRaises(HTTPException) as caught:
+                self.records.rename(foo['id'], bad)
+            self.assertEqual(caught.exception.status_code, 400)
+        item = self.records.rename(foo['id'], '  My LoRA  ')
+        self.assertEqual(item['name'], 'My LoRA')
+        self.assertEqual(item['files'], foo['files'])
+        self.assertTrue((self.models / 'loras' / foo['files'][0]).exists())
+        with self.assertRaises(HTTPException) as caught:
+            self.records.rename('0' * 32, 'x')
+        self.assertEqual(caught.exception.status_code, 404)
+
+    def test_item_status_and_counts(self):
+        items = {i['name']: i for i in self.records.list() if i['source'] == 'trained'}
+        self.assertEqual(items['foo']['status'], 'ready')
+        self.assertEqual(items['bar']['status'], 'not_published')
+        self.assertEqual(items['foo']['run_count'], 2)
+        self.assertEqual(items['bar']['checkpoint_count'], 2)
+        self.assertGreater(items['foo']['size_bytes'], 0)
+
+    def test_download_returns_bytes_and_conflicts_while_active(self):
+        foo = self.by_name('foo')
+        path, name = self.records.download(foo['id'])
+        self.assertEqual(path.read_bytes(), (self.models / 'loras' / foo['files'][0]).read_bytes())
+        self.assertEqual(name, 'foo.safetensors')
+        bar = self.by_name('bar')
+        self.assertEqual(self.records.download(bar['id'])[0].parent, self.workspace / 'outputs' / Path(self.queue.get(bar['runs'][0])['output_dir']).name)
+        self.add_run('foo', status='running', created='2026-05-01T00:00:00')
+        with self.assertRaises(HTTPException) as caught:
+            self.records.download(foo['id'])
+        self.assertEqual(caught.exception.status_code, 409)
+        empty = self.records._record(record_id('file', 'broken.safetensors'))
+        self.assertEqual(self.records.download(empty['id'])[1], 'broken.safetensors')
+
+    def test_router_wiring(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        app = FastAPI()
+        app.include_router(loras.create_router(self.records))
+        client = TestClient(app)
+        listing = client.get('/api/lora-library').json()['loras']
+        self.assertEqual(len(listing), 4)
+        foo = next(i for i in listing if i['id'] == record_id('trained', 'foo'))
+        self.assertEqual(client.get(f'/api/lora-library/{foo["id"]}/download').content,
+                         (self.models / 'loras' / foo['files'][0]).read_bytes())
+        self.assertEqual(client.patch(f'/api/lora-library/{foo["id"]}', json={'name': ''}).status_code, 400)
+        self.assertEqual(client.get(f'/api/lora-library/{foo["id"]}/usage').json()['removes']['runs'], 2)
+        self.assertEqual(client.delete(f'/api/lora-library/{foo["id"]}').status_code, 200)
+        self.assertEqual(client.get(f'/api/lora-library/{foo["id"]}').status_code, 404)
+
+
+if __name__ == '__main__':
+    unittest.main()

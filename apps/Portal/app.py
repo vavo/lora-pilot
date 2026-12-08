@@ -20,6 +20,7 @@ import tempfile
 import time
 import threading
 import tomllib
+import uuid
 import zipfile
 from collections import deque
 from dataclasses import dataclass, field
@@ -61,6 +62,7 @@ try:
     from .services.dataset_quality import review_dataset
     from .services.dataset_builder import create_router as create_dataset_builder_router
     from .services.generate import Generator, create_router as create_generate_router
+    from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
     from .services import service_registry, code_server
 except (ImportError, ValueError):
@@ -82,6 +84,7 @@ except (ImportError, ValueError):
         from services.dataset_quality import review_dataset
         from services.dataset_builder import create_router as create_dataset_builder_router
         from services.generate import Generator, create_router as create_generate_router
+        from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
         from services import service_registry, code_server
     except ImportError:
@@ -102,6 +105,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.dataset_quality import review_dataset
         from apps.Portal.services.dataset_builder import create_router as create_dataset_builder_router
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
+        from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
         from apps.Portal.services import service_registry, code_server
 
@@ -987,9 +991,17 @@ def _validate_docs_relative_path(raw_path: str) -> Optional[PurePosixPath]:
         return None
     return path
 
-@app.get("/api/datasets", response_model=List[DatasetEntry])
+@app.get("/api/datasets")
 def list_datasets():
-    return _list_dataset_entries()
+    users = _lora_records.users_by_dataset()
+    result = []
+    for entry in _list_dataset_entries():
+        try:
+            modified = int(Path(entry.path).stat().st_mtime)
+        except OSError:
+            modified = 0
+        result.append({**entry.model_dump(), "used_by": users.get(entry.name, []), "modified": modified})
+    return result
 
 
 @app.get("/api/datasets/{name}/quality")
@@ -1458,10 +1470,14 @@ def delete_dataset(name: str):
     target = _resolve_existing_dataset_dir(name)
     if not target.exists():
         raise HTTPException(status_code=404, detail="Dataset not found")
-    try:
-        shutil.rmtree(target)
-    except Exception:
-        raise HTTPException(status_code=500, detail="Failed to delete dataset")
+    # The queue lock keeps a new run from taking the dataset between the check and the delete.
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(target.name):
+            raise HTTPException(status_code=409, detail="A training run is using this dataset. Wait for it or stop it first.")
+        try:
+            shutil.rmtree(target)
+        except Exception:
+            raise HTTPException(status_code=500, detail="Failed to delete dataset")
     # Best-effort cleanup of any corresponding ZIP
     zip_dir = _safe_dataset_zip_path(WORKSPACE_ROOT / "datasets" / "ZIPs")
     for stem in _dataset_zip_stems(name):
@@ -1494,8 +1510,15 @@ def rename_dataset(name: str, payload: dict):
         raise HTTPException(status_code=400, detail="Dataset with new name already exists")
 
     try:
-        # Rename the directory
-        source.rename(target)
+        # The queue lock keeps a new run from taking the dataset between the check and the move.
+        # The journal lets startup finish the LoRA records after a crash.
+        # Lock order everywhere: LoRA records first, then the training queue.
+        with _lora_records.lock, _training_queue.lock:
+            if _lora_records.active_run_uses(source.name):
+                raise HTTPException(status_code=409, detail="A training run is using this dataset. Wait for it or stop it first.")
+            _lora_records.begin_rename(source.name, target.name)
+            source.rename(target)
+            _lora_records.finish_rename()
 
         # Update any corresponding ZIP files
         zip_dir = _safe_dataset_zip_path(WORKSPACE_ROOT / "datasets" / "ZIPs")
@@ -1512,8 +1535,44 @@ def rename_dataset(name: str, payload: dict):
                     pass  # Best effort
         _invalidate_dataset_list_cache()
         return {"status": "renamed", "old_path": str(source), "new_path": str(target)}
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to rename dataset")
+
+
+@app.post("/api/datasets/{name}/duplicate")
+def duplicate_dataset(name: str, payload: Optional[dict] = None):
+    source = _resolve_existing_dataset_dir(name)
+    requested = str((payload or {}).get("name") or "").strip()
+    base_name = _clean_name(requested[2:] if requested.startswith("1_") else requested) if requested else _clean_name(source.name[2:]) + "_copy"
+    if requested:
+        target = _DATASET_ROOT / f"1_{base_name}"
+    else:
+        target, number = _DATASET_ROOT / f"1_{base_name}", 2
+        while target.exists():
+            target = _DATASET_ROOT / f"1_{base_name}_{number}"
+            number += 1
+    target = _safe_dataset_path(target)
+    if target.exists():
+        raise HTTPException(status_code=409, detail="A dataset with this name already exists")
+    size = sum(f.stat().st_size for f in source.rglob("*") if f.is_file() and not f.is_symlink())
+    if shutil.disk_usage(_DATASET_ROOT).free < size + 1024 ** 3:
+        raise HTTPException(status_code=507, detail="Not enough free disk space to copy this dataset")
+    staging = _DATASET_ROOT / f".dup-{uuid.uuid4().hex}"
+    try:
+        shutil.copytree(source, staging, symlinks=True)
+        if target.exists():
+            raise HTTPException(status_code=409, detail="A dataset with this name already exists")
+        os.rename(staging, target)
+    except HTTPException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise HTTPException(status_code=500, detail="Failed to duplicate dataset")
+    _invalidate_dataset_list_cache()
+    return {"status": "duplicated", "name": target.name}
 
 
 @app.get("/api/tagpilot/load")
@@ -3812,6 +3871,16 @@ _generator = Generator(WORKSPACE_ROOT, MODELS_DIR, _training_queue.base_models,
                        lambda run_id: _training_queue.get(run_id)['spec']['family'])
 _gallery = Gallery(WORKSPACE_ROOT)
 app.include_router(create_generate_router(_generator, _gallery))
+_lora_records = LoraRecords(WORKSPACE_ROOT, MODELS_DIR, _training_queue, lambda: _generator.list(),
+                            owned_paths=lambda: {str(p) for e in models_service.parse_manifest(
+                                MANIFEST if MANIFEST.exists() else DEFAULT_MANIFEST, DEFAULT_MANIFEST, MODELS_DIR, CONFIG_DIR, read_only=True)
+                                for p in models_service.owned_files(e, MODELS_DIR)})
+app.include_router(create_loras_router(_lora_records))
+
+
+@app.on_event("startup")
+def _start_lora_records() -> None:
+    _lora_records.startup()
 app.include_router(create_gallery_router(_gallery, _generator))
 
 

@@ -22,7 +22,10 @@ class PortalShellTests(unittest.TestCase):
         self.assertEqual(labels[:8], ["Dashboard", "Generate", "Models", "Datasets", "LoRAs", "Gallery", "Services", "Settings"])
         sections = set(re.findall(r'data-section="([a-z]+)"', nav))
         declared = set(re.search(r"const sections = \[([^\]]+)\]", main).group(1).replace('"', "").replace(" ", "").split(","))
-        self.assertEqual(sections, declared)
+        # The old training form has no sidebar entry; "New LoRA" on the LoRAs page opens it.
+        self.assertLessEqual(sections, declared)
+        self.assertEqual(declared - sections, {"trainpilot"})
+        self.assertIn('href="#trainpilot"', (STATIC / "views" / "loras.html").read_text(encoding="utf-8"))
         self.assertTrue((STATIC / "views" / "generate.html").exists())
 
     def test_status_bar_and_theme_choices(self):

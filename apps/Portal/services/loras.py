@@ -1,0 +1,591 @@
+"""LoRA records: one object per LoRA that links its dataset, caption set, runs, checkpoint and trigger word."""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import threading
+import unicodedata
+from datetime import datetime, timezone
+from pathlib import Path
+
+import httpx
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+
+from .generate import lora_family, lora_triggers, safetensors_metadata
+from .lora_comparison import checkpoint_order
+from .model_usage import _comfy_strings, read_comfy_queue
+from .training_runs import ACTIVE, now, under, write_json
+
+log = logging.getLogger(__name__)
+ID = re.compile(r'[a-f0-9]{32}')
+RECORD_FILE = re.compile(r'([a-f0-9]{32})\.json')
+JOB_ACTIVE = {'submitting', 'queued', 'running', 'stopping'}
+VERSION = 1
+
+
+def record_id(kind, key):
+    return hashlib.sha256(f'{kind}:{key}'.encode()).hexdigest()[:32]
+
+
+def dataset_key(name):
+    name = str(name or '')
+    return name[2:] if name.startswith('1_') else name
+
+
+def iso(timestamp):
+    return datetime.fromtimestamp(timestamp, timezone.utc).isoformat()
+
+
+def run_of_path(rel):
+    parts = Path(rel).parts
+    return parts[1] if len(parts) == 3 and parts[0] == 'ControlPilot' and ID.fullmatch(parts[1]) else None
+
+
+class LoraRecords:
+    def __init__(self, workspace, models, queue, generate_jobs=lambda: [], comfy_queue=read_comfy_queue,
+                 owned_paths=lambda: set()):
+        self.workspace, self.models = Path(workspace), Path(models)
+        self.root = self.workspace / 'config/loras'
+        self.folder = self.models / 'loras'
+        self.queue, self.generate_jobs = queue, generate_jobs
+        self.comfy_queue, self.owned_paths = comfy_queue, owned_paths
+        self.lock = threading.RLock()
+
+    # Store
+
+    @property
+    def marker(self):
+        return self.root / 'migration.json'
+
+    def _path(self, record_id_):
+        return self.root / f'{record_id_}.json'
+
+    def _save(self, record):
+        self.root.mkdir(parents=True, exist_ok=True)
+        write_json(self._path(record['id']), record)
+
+    def _load(self):
+        records = {}
+        if self.root.is_dir():
+            for path in sorted(self.root.iterdir()):
+                match = RECORD_FILE.fullmatch(path.name)
+                if not match or path.is_symlink():
+                    continue
+                try:
+                    record = json.loads(path.read_text())
+                    if not isinstance(record, dict) or record.get('id') != match[1]:
+                        raise ValueError('wrong record id')
+                    # A record with lists of the wrong type is unreadable too; it stays on disk untouched.
+                    if not all(isinstance(record.get(key, []), list) and all(isinstance(item, str) for item in record.get(key, []))
+                               for key in ('files', 'runs', 'output_names')):
+                        raise ValueError('wrong record fields')
+                    records[match[1]] = record
+                except (OSError, ValueError):
+                    log.warning('Skipping unreadable LoRA record %s', path.name)
+        return records
+
+    # Scanning
+
+    def _library_files(self):
+        found = set()
+        if not self.folder.is_dir():
+            return found
+        for base, dirs, names in os.walk(self.folder, followlinks=False):
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+            for name in names:
+                path = Path(base) / name
+                if path.suffix.lower() != '.safetensors' or path.is_symlink() or not path.is_file():
+                    continue
+                try:
+                    under(self.folder, path)
+                except HTTPException:
+                    continue
+                found.add(path.relative_to(self.folder).as_posix())
+        return found
+
+    def _library_path(self, rel):
+        """The file in models/loras, or None when it is missing, a link, or outside the folder."""
+        try:
+            path = self.folder / rel
+            if path.is_symlink() or not path.is_file():
+                return None
+            return under(self.folder, path)
+        except (HTTPException, OSError, ValueError):
+            return None
+
+    def _output_dir(self, run):
+        try:
+            output = Path(run['output_dir'])
+            expected = self.workspace / 'outputs' / f"{(run.get('spec') or {}).get('output_name')}-{run['id']}"
+            if os.path.realpath(output) != os.path.realpath(expected) or output.is_symlink():
+                return None
+            return under(self.workspace / 'outputs', output)
+        except (HTTPException, KeyError, OSError, TypeError):
+            return None
+
+    def _run_artifacts(self, run):
+        """name -> (library-relative path or None, absolute path). Library copies win over outputs."""
+        found = {}
+        output = self._output_dir(run)
+        if output and output.is_dir():
+            for path in output.glob('*.safetensors'):
+                if not path.is_symlink() and path.is_file():
+                    found[path.name] = (None, path)
+        library = self.folder / 'ControlPilot' / run['id']
+        if library.is_dir() and not library.is_symlink():
+            for path in library.glob('*.safetensors'):
+                rel = path.relative_to(self.folder).as_posix()
+                if self._library_path(rel):
+                    found[path.name] = (rel, path)
+        return found
+
+    def _checkpoint(self, group):
+        latest = next((run for run in reversed(group) if run.get('status') == 'succeeded'), None)
+        if not latest:
+            return None
+        found = self._run_artifacts(latest)
+        if not found:
+            return None
+        spec = latest.get('spec') or {}
+        finals = [name + '.safetensors' for name in (spec.get('output_name'), Path(str(latest.get('output_dir') or '')).name) if name]
+        name = next((n for n in finals if n in found), None) or max(found, key=checkpoint_order)
+        return {'run_id': latest['id'], 'name': name, 'file': found[name][0]}
+
+    def _checkpoint_path(self, record):
+        checkpoint = record.get('checkpoint')
+        if not checkpoint:
+            return None
+        if checkpoint.get('file'):
+            return self._library_path(checkpoint['file'])
+        if checkpoint.get('run_id'):
+            try:
+                run = self.queue.get(checkpoint['run_id'])
+            except HTTPException:
+                return None
+            return self._run_artifacts(run).get(checkpoint['name'], (None, None))[1]
+        return None
+
+    def _file_metadata(self, path):
+        try:
+            metadata, keys = safetensors_metadata(path)
+            return lora_family(metadata, keys), (lora_triggers(metadata) or [''])[0]
+        except (OSError, ValueError, TypeError):
+            return None, ''
+
+    def _dataset_trigger(self, dataset_name):
+        for name in dict.fromkeys((str(dataset_name or ''), '1_' + dataset_key(dataset_name))):
+            try:
+                path = self.workspace / 'datasets' / name / 'generation.json'
+                if not name or path.is_symlink() or not path.is_file():
+                    continue
+                data = json.loads(path.read_text())
+                for section in ('preparation', 'spec'):
+                    trigger = (data.get(section) or {}).get('trigger')
+                    if isinstance(trigger, str) and trigger.strip():
+                        return trigger.strip()
+            except (OSError, ValueError, AttributeError):
+                continue
+        return ''
+
+    def _trained_fields(self, group):
+        latest = group[-1]
+        spec = latest.get('spec') or {}
+        dataset = spec.get('dataset_name') or None
+        fingerprint = latest.get('dataset_fingerprint')
+        return {'dataset': dataset,
+                'caption_set': {'dataset': dataset, 'fingerprint': fingerprint, 'run_id': latest['id']} if dataset else None,
+                'family': spec.get('family') or None, 'base_model': spec.get('base_model') or ''}
+
+    def _trigger(self, record, group):
+        trigger = self._dataset_trigger((group[-1].get('spec') or {}).get('dataset_name'))
+        if not trigger:
+            path = self._checkpoint_path(record)
+            trigger = self._file_metadata(path)[1] if path else ''
+        return trigger
+
+    # Migration and adoption
+
+    def _reconcile(self, refresh):
+        runs = sorted(self.queue.list(), key=lambda r: (r['created_at'], r['id']))
+        records = self._load()
+        scanned = self._library_files()
+        groups = {}
+        for run in runs:
+            groups.setdefault(str((run.get('spec') or {}).get('output_name') or run['id']), []).append(run)
+        claimed = {f for record in records.values() for f in record.get('files') or []}
+        for name, group in groups.items():
+            ids = {run['id'] for run in group}
+            listed = {f for run in group for f in run.get('library_files') or []}
+            files = sorted(f for f in scanned if run_of_path(f) in ids or f in listed)
+            claimed.update(files)
+            existing = next((r for r in records.values() if name in r.get('output_names', [])), None)
+            if existing is None:
+                if self._path(record_id('trained', name)).exists():
+                    continue  # An unreadable record keeps this id; never overwrite it.
+                record = self._new_trained(name, group, files)
+                self._save(record)
+                records[record['id']] = record
+            elif refresh and not existing.get('deleting'):
+                self._refresh(existing, group, files)
+        for rel in sorted(scanned - claimed):
+            rid = record_id('file', rel)
+            if rid in records or self._path(rid).exists():
+                continue
+            path = self._library_path(rel)
+            if path is None:
+                continue
+            family, trigger = self._file_metadata(path)
+            stamp = iso(path.stat().st_mtime)
+            record = self._blank(rid, Path(rel).stem, 'downloaded', stamp)
+            record.update(trigger=trigger, family=family, files=[rel], created_at=stamp, updated_at=stamp,
+                          checkpoint={'run_id': None, 'name': Path(rel).name, 'file': rel})
+            self._save(record)
+            records[rid] = record
+
+    @staticmethod
+    def _blank(rid, name, source, stamp):
+        return {'version': VERSION, 'id': rid, 'name': name, 'source': source, 'kind': '', 'trigger': '', 'family': None,
+                'base_model': '', 'dataset': None, 'caption_set': None, 'runs': [], 'output_names': [], 'checkpoint': None,
+                'files': [], 'deleting': False, 'created_at': stamp, 'updated_at': stamp}
+
+    def _new_trained(self, name, group, files):
+        record = self._blank(record_id('trained', name), name, 'trained', group[0]['created_at'])
+        record.update(self._trained_fields(group), runs=[run['id'] for run in group], output_names=[name],
+                      files=files, checkpoint=self._checkpoint(group),
+                      updated_at=group[-1].get('finished_at') or group[-1]['created_at'])
+        record['trigger'] = self._trigger(record, group)
+        return record
+
+    def _refresh(self, record, group, files):
+        new = dict(record, runs=[run['id'] for run in group], files=sorted(set(record.get('files') or []) | set(files)))
+        checkpoint = self._checkpoint(group)
+        if checkpoint is not None:
+            new['checkpoint'] = checkpoint
+        if record.get('runs') != new['runs']:  # A new run: take its dataset, family and caption set.
+            new.update(self._trained_fields(group))
+        if not new.get('trigger'):
+            new['trigger'] = self._trigger(new, group)
+        if new != record:
+            new['updated_at'] = now()
+            self._save(new)
+            record.clear()
+            record.update(new)
+
+    def migrate(self):
+        with self.lock:
+            if self.marker.exists():
+                return
+            self._reconcile(refresh=False)
+            self.root.mkdir(parents=True, exist_ok=True)
+            write_json(self.marker, {'version': VERSION, 'finished_at': now()})
+
+    def sync(self):
+        with self.lock:
+            if self.marker.exists():
+                self._reconcile(refresh=True)
+            else:
+                self.migrate()
+
+    # Dataset rename journal and staging
+
+    @property
+    def journal(self):
+        return self.root / 'dataset-rename.json'
+
+    def begin_rename(self, old, new):
+        with self.lock:
+            self.root.mkdir(parents=True, exist_ok=True)
+            write_json(self.journal, {'old': old, 'new': new})
+
+    def finish_rename(self):
+        with self.lock:
+            try:
+                journal = json.loads(self.journal.read_text())
+                old, new = journal['old'], journal['new']
+            except (OSError, ValueError, KeyError, TypeError):
+                self.journal.unlink(missing_ok=True)
+                return
+            for record in self._load().values():
+                updated = dict(record)
+                if record.get('dataset') == old:
+                    updated['dataset'] = new
+                if isinstance(record.get('caption_set'), dict) and record['caption_set'].get('dataset') == old:
+                    updated['caption_set'] = dict(record['caption_set'], dataset=new)
+                if updated != record:
+                    updated['updated_at'] = now()
+                    self._save(updated)
+            self.journal.unlink(missing_ok=True)
+
+    def recover_rename(self):
+        with self.lock:
+            if not self.journal.exists():
+                return
+            try:
+                journal = json.loads(self.journal.read_text())
+                datasets = self.workspace / 'datasets'
+                moved = (datasets / journal['new']).is_dir() and not (datasets / journal['old']).exists()
+            except (OSError, ValueError, KeyError, TypeError):
+                moved = False
+            if moved:
+                self.finish_rename()
+            else:
+                self.journal.unlink(missing_ok=True)
+
+    def cleanup_staging(self):
+        datasets = self.workspace / 'datasets'
+        if datasets.is_dir():
+            for path in datasets.glob('.dup-*'):
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path, ignore_errors=True)
+
+    def startup(self):
+        # A failed step is logged, not fatal: the migration runs again on the next list.
+        try:
+            self.recover_rename()
+            self.cleanup_staging()
+            self.migrate()
+        except Exception:
+            log.exception('LoRA records could not start; the next list tries again')
+
+    # Reading
+
+    def users_by_dataset(self):
+        """dataset dir name -> [{id, name}]; reads the record files only, never writes."""
+        users = {}
+        with self.lock:
+            for record in sorted(self._load().values(), key=lambda r: (r.get('created_at', ''), r['id'])):
+                if record.get('dataset') and not record.get('deleting'):
+                    users.setdefault(record['dataset'], []).append({'id': record['id'], 'name': record.get('name', '')})
+        return users
+
+    def active_run_uses(self, dataset):
+        key = dataset_key(dataset)
+        return any(run.get('status') in ACTIVE and dataset_key((run.get('spec') or {}).get('dataset_name')) == key
+                   for run in self.queue.list())
+
+    def _runs_by_id(self, record):
+        found = {}
+        for run_id in record.get('runs') or []:
+            try:
+                found[run_id] = self.queue.get(run_id)
+            except HTTPException:
+                continue
+        return found
+
+    def _artifacts(self, record, runs):
+        found = {}
+        for rel in record.get('files') or []:
+            path = self._library_path(rel)
+            if path:
+                found[str(path)] = path.stat().st_size
+        for run in runs.values():
+            for _, path in self._run_artifacts(run).values():
+                found[str(path)] = path.stat().st_size
+        return found
+
+    def _item(self, record):
+        runs = self._runs_by_id(record)
+        checkpoint = record.get('checkpoint')
+        path = self._checkpoint_path(record)
+        if record.get('deleting'):
+            status = 'deleting'
+        elif any(run.get('status') in ACTIVE for run in runs.values()):
+            status = 'training'
+        elif checkpoint and checkpoint.get('file') and path:
+            status = 'ready'
+        elif checkpoint and path:
+            status = 'not_published'
+        elif record['runs'] and runs.get(record['runs'][-1], {}).get('status') == 'failed':
+            status = 'failed'
+        else:
+            status = 'empty'
+        artifacts = self._artifacts(record, runs)
+        return dict(record, status=status, size_bytes=path.stat().st_size if path else 0,
+                    checkpoint_count=len(artifacts), run_count=len(record.get('runs') or []))
+
+    def list(self):
+        self.sync()
+        with self.lock:
+            records = sorted(self._load().values(), key=lambda r: (r.get('updated_at', ''), r['id']), reverse=True)
+            return [self._item(record) for record in records]
+
+    def _record(self, rid):
+        record = self._load().get(rid) if ID.fullmatch(rid) else None
+        if record is None:
+            raise HTTPException(404, 'LoRA not found')
+        return record
+
+    def get(self, rid):
+        self.sync()
+        with self.lock:
+            return self._item(self._record(rid))
+
+    def rename(self, rid, name):
+        if not isinstance(name, str):
+            raise HTTPException(400, 'Name must be text')
+        name = name.strip()
+        if not 1 <= len(name) <= 80 or any(unicodedata.category(c).startswith('C') for c in name):
+            raise HTTPException(400, 'Name must be 1 to 80 characters with no control characters')
+        with self.lock:
+            record = self._record(rid)
+            if record['name'] != name:
+                self._save(dict(record, name=name, updated_at=now()))
+            return self._item(self._record(rid))
+
+    def download(self, rid):
+        self.sync()
+        with self.lock:
+            record = self._record(rid)
+            runs = self._runs_by_id(record)
+            if any(run.get('status') in ACTIVE for run in runs.values()):
+                raise HTTPException(409, 'Wait for training to stop before downloading the checkpoint')
+            path = self._checkpoint_path(record)
+            if path is None:
+                raise HTTPException(404, 'This LoRA has no checkpoint file')
+            return path, record['checkpoint']['name']
+
+    # Delete
+
+    def _files(self, record):
+        return [rel for rel in record.get('files') or [] if isinstance(rel, str)]
+
+    def blockers(self, record):
+        """What stops Delete. Reads ComfyUI over HTTP, so call it without holding a lock."""
+        blockers = []
+        for run in self._runs_by_id(record).values():
+            if run.get('status') in ACTIVE:
+                name = (run.get('spec') or {}).get('output_name', record['name'])
+                blockers.append({'kind': 'active_run', 'label': f'Training run "{name}" is {run["status"]}. Stop it first.'})
+        files = self._files(record)
+        names = set(files)
+        try:
+            for job in self.generate_jobs():
+                if job.get('status') not in JOB_ACTIVE:
+                    continue
+                used = {item.get('name') if isinstance(item, dict) else item
+                        for item in (job.get('request') or {}).get('loras') or []}
+                if used & names:
+                    blockers.append({'kind': 'generate_job', 'label': 'An image job in Generate uses this LoRA. Wait for it to finish.'})
+                    break
+        except (OSError, AttributeError, TypeError):
+            blockers.append({'kind': 'generate_unavailable', 'label': 'Could not check Generate jobs. Try again.'})
+        comfy_checked = True
+        if files:
+            wanted = names | {Path(rel).name for rel in files}
+            try:
+                for state, values in _comfy_strings(self.comfy_queue()):
+                    if wanted & values:
+                        blockers.append({'kind': 'comfy_job', 'label': f'A ComfyUI job is {state} and uses this LoRA.'})
+                        break
+            except httpx.ConnectError:
+                pass  # A stopped ComfyUI service has no jobs.
+            except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, AttributeError):
+                comfy_checked = False
+                blockers.append({'kind': 'comfy_unavailable', 'label': "Could not check ComfyUI's queue. Try again."})
+            try:
+                owned = {os.path.realpath(p) for p in self.owned_paths()}
+            except Exception:
+                owned = set()
+                blockers.append({'kind': 'models_unavailable', 'label': 'Could not read the Models list. Try again.'})
+            # Models delete keeps the manifest line, so only a file that still exists blocks.
+            if any(os.path.realpath(self.folder / rel) in owned and (self.folder / rel).exists() for rel in files):
+                blockers.append({'kind': 'manifest', 'label': 'Remove it in Models.'})
+        return blockers, comfy_checked
+
+    def usage(self, rid):
+        self.sync()
+        with self.lock:
+            record = self._record(rid)
+            runs = self._runs_by_id(record)
+            artifacts = self._artifacts(record, runs)
+        blockers, checked = self.blockers(record)
+        return {'removes': {'checkpoints': len(artifacts), 'size_bytes': sum(artifacts.values()), 'runs': len(runs)},
+                'dataset': record.get('dataset'), 'blockers': blockers, 'comfy_checked': checked}
+
+    def _delete_files(self, record):
+        for rel in self._files(record):
+            path = self.folder / rel
+            try:
+                if path.is_symlink() or not path.is_file():
+                    continue
+                under(self.folder, path)
+                under(self.folder, path.parent)
+                path.unlink()
+            except (HTTPException, OSError):
+                continue
+            parent = path.parent
+            while parent != self.folder and parent.is_relative_to(self.folder):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+                parent = parent.parent
+
+    def _delete_runs(self, record):
+        with self.queue.lock:
+            for run_id in record.get('runs') or []:
+                try:
+                    run = self.queue.get(run_id)
+                    directory = self.queue.directory(run_id)
+                except HTTPException:
+                    continue
+                output = self._output_dir(run)
+                if output is not None and output.is_dir():
+                    shutil.rmtree(output)
+                if directory.is_dir():
+                    shutil.rmtree(directory)
+
+    def delete(self, rid):
+        self.sync()
+        with self.lock:
+            record = self._record(rid)
+        blockers, _ = self.blockers(record)  # The ComfyUI read happens before any lock.
+        if blockers:
+            raise HTTPException(409, blockers[0]['label'])
+        with self.lock:
+            record = self._record(rid)
+            # A run can join this LoRA while ComfyUI is read. Runs join only in sync(), under self.lock,
+            # so check again here. Lock order everywhere: self.lock first, then the queue lock.
+            if not record.get('deleting') and any(run.get('status') in ACTIVE for run in self._runs_by_id(record).values()):
+                raise HTTPException(409, 'A training run of this LoRA started. Stop it first.')
+            self._save(dict(record, deleting=True, updated_at=now()))
+            self._delete_files(record)
+            self._delete_runs(record)
+            self._path(rid).unlink(missing_ok=True)
+        return {'status': 'deleted', 'id': rid, 'dataset': record.get('dataset')}
+
+
+def create_router(records):
+    router = APIRouter(prefix='/api/lora-library')
+
+    @router.get('')
+    def list_loras():
+        return {'loras': records.list()}
+
+    @router.get('/{rid}')
+    def get_lora(rid: str):
+        return records.get(rid)
+
+    @router.patch('/{rid}')
+    def rename_lora(rid: str, payload: dict):
+        return records.rename(rid, payload.get('name'))
+
+    @router.get('/{rid}/download')
+    def download_lora(rid: str):
+        path, name = records.download(rid)
+        return FileResponse(path, media_type='application/octet-stream', filename=name)
+
+    @router.get('/{rid}/usage')
+    def lora_usage(rid: str):
+        return records.usage(rid)
+
+    @router.delete('/{rid}')
+    def delete_lora(rid: str):
+        return records.delete(rid)
+
+    return router
