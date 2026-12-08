@@ -3,6 +3,7 @@
 Every part says what it is based on. Missing data and failed reads give None with a reason, never 0.
 """
 import math
+import os
 import re
 import shutil
 from pathlib import Path
@@ -16,6 +17,7 @@ from .training_runs import under
 PROFILES = ('quick_test', 'regular', 'high_quality')
 # guided_training.launch refuses a run when free space is below the dataset copy plus this margin.
 LAUNCH_MARGIN = 1024 ** 3
+MAX_SECONDS = 30 * 24 * 3600
 
 
 def preset_steps(family, profile):
@@ -50,17 +52,18 @@ def _measured(run, family, hardware, gpu_name):
     run = _dict(run)
     performance, spec = _dict(run.get('performance')), _dict(run.get('spec'))
     elapsed = performance.get('elapsed_seconds')
+    # A real run takes between 1 s and 30 days; anything else is a broken record, not evidence.
     return (run.get('status') == 'succeeded' and not run.get('recovery')
             and spec.get('family') == family
             and isinstance(spec.get('hardware', {}), dict)
             and {k: v for k, v in _dict(spec.get('hardware')).items() if v is not None} == hardware
             and _dict(performance.get('gpu')).get('name') == gpu_name
-            and type(elapsed) is int and elapsed > 0)
+            and type(elapsed) is int and 0 < elapsed <= MAX_SECONDS)
 
 
 def _run_steps(run):
     steps = _dict(_dict(_dict(run).get('performance')).get('settings')).get('max_train_steps')
-    return steps if type(steps) is int and steps > 0 else None
+    return steps if type(steps) is int and 0 < steps <= 10 ** 7 else None
 
 
 def checkpoint_bytes(run, workspace):
@@ -96,8 +99,9 @@ def presets(family, hardware, runs, gpu, rate, rate_reason, workspace, fingerpri
         elif steps:
             # Same family, GPU and settings at another step count: time per step stays about the same.
             other = next((run for run in measured if _run_steps(run)), None)
-            if other:
-                entry['seconds'] = round(other['performance']['elapsed_seconds'] * steps / _run_steps(other))
+            scaled = round(other['performance']['elapsed_seconds'] * steps / _run_steps(other)) if other else 0
+            if scaled >= 1:  # Never report 0 s: a value below one second is no estimate.
+                entry['seconds'] = scaled
                 # The presets also change the rank, so this is a rough time per step, and the basis says so.
                 entry['basis'] = (f'Scaled by steps from {other["spec"].get("output_name") or "a run"}: '
                                   f'{_run_steps(other)} steps on {gpu["name"]}. '
@@ -143,7 +147,7 @@ def trigger(dataset, files, word, fingerprint=None):
     """
     if not word:
         return None
-    key = (str(dataset), fingerprint, word.casefold())
+    key = (str(dataset), fingerprint, word)
     if fingerprint and key in _TRIGGER_CACHE:
         return dict(_TRIGGER_CACHE[key], trigger=word)
     result = _count_trigger(dataset, files, word)
@@ -152,6 +156,14 @@ def trigger(dataset, files, word, fingerprint=None):
             _TRIGGER_CACHE.clear()
         _TRIGGER_CACHE[key] = result
     return result
+
+
+def _read_caption(dataset, caption):
+    """Read one caption with no symlink anywhere: a file swapped for a link after the listing is refused."""
+    path = under(dataset, caption)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, 'rb') as stream:
+        return stream.read(1024 * 1024).decode('utf-8', errors='strict').strip()
 
 
 def _count_trigger(dataset, files, word):
@@ -164,8 +176,7 @@ def _count_trigger(dataset, files, word):
                             and image.with_suffix(ext).parent == image.parent), None)
             if caption is None:
                 continue
-            # dataset_files() already checked every path under the dataset; the caption is one of them.
-            text = caption.read_text(encoding='utf-8', errors='strict').strip()
+            text = _read_caption(dataset, caption)
             captions += 1
             if _has_word(text, word):
                 with_word += 1

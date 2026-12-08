@@ -297,7 +297,7 @@
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: "",
-      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, pfSeq: 0};
+      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
@@ -313,7 +313,9 @@
     async function estimate() {
       const page = P;
       if (Object.keys(problems()).length || !F().captionsDone(item())) return;
-      const key = estKey(), body = estBody(), seq = ++S.estSeq;  // The same body can be asked twice (base A, B, A): only the newest answer counts.
+      // The same body can be asked twice (base A, B, A): only the newest answer counts.
+      const key = estKey(), body = estBody(), seq = ++S.estSeq;
+      S.estSent = key;
       try {
         const answer = await send(P.screen, "/api/training/estimate", "POST", body);
         if (P !== page || !page.screen.active || key !== estKey() || seq !== S.estSeq) return;
@@ -518,6 +520,8 @@
     return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
+      // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.
+      if (S.estSent !== estKey()) estimate();
     }};
   }
 
