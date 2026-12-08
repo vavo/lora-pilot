@@ -228,7 +228,7 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
   const page = file('js/lora-page.js');
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active\) return;/g) || []).length, 20);
+  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 24);
   assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
@@ -390,7 +390,7 @@ test('late answer: it counts only for the same body; a preset click keeps it', (
   assert.notEqual(key, L.estimateKey(body({base_model: 'other'})));
   assert.notEqual(key, L.estimateKey(body({hardware: {network_dim: 64}})));
   const page = file('js/lora-page.js');
-  assert.match(page, /if \(P !== page \|\| !page\.screen\.active \|\| key !== estKey\(\)\) return;/);
+  assert.match(page, /if \(P !== page \|\| !page\.screen\.active \|\| key !== estKey\(\) \|\| seq !== S\.estSeq\) return;/);
   assert.match(page, /"\/api\/training\/estimate"/);
 });
 

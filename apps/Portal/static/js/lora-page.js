@@ -297,7 +297,7 @@
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: "",
-      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0};
+      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, pfSeq: 0};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
@@ -313,13 +313,13 @@
     async function estimate() {
       const page = P;
       if (Object.keys(problems()).length || !F().captionsDone(item())) return;
-      const key = estKey(), body = estBody();
+      const key = estKey(), body = estBody(), seq = ++S.estSeq;  // The same body can be asked twice (base A, B, A): only the newest answer counts.
       try {
         const answer = await send(P.screen, "/api/training/estimate", "POST", body);
-        if (P !== page || !page.screen.active || key !== estKey()) return;
+        if (P !== page || !page.screen.active || key !== estKey() || seq !== S.estSeq) return;
         S.est = answer; S.estFor = key; S.estError = ""; S.estErrorFor = "";
       } catch (error) {
-        if (P !== page || !page.screen.active || key !== estKey()) return;
+        if (P !== page || !page.screen.active || key !== estKey() || seq !== S.estSeq) return;
         S.est = null; S.estFor = ""; S.estError = P.sh.errorText(error); S.estErrorFor = key;
       }
       drawStart();
@@ -344,7 +344,7 @@
         h("div", {class: "lw-adv-f"}, fields.map(f => {
           const id = `lw-hw-${f.key}`;
           const input = h("input", {class: "lw-input", id, type: "number", inputmode: "numeric", min: String(f.min), max: String(f.max), step: "1", "aria-describedby": `${id}-e`, on: {input: () => {
-            S.hw[f.key] = input.value; drawAdvanced(); drawStart(); clearTimeout(S.timer); S.timer = setTimeout(estimate, 300); }}});
+            S.hw[f.key] = input.value; drawAdvanced(); drawStart(); clearTimeout(S.timer); S.timer = page.screen.timeout(estimate, 300); }}});
           const err = h("small", {class: "lp-err", id: `${id}-e`, role: "alert"});
           advInputs[f.key] = input; advErrors[f.key] = err;
           return h("div", {class: "lw-field lw-adv-i"}, h("label", {for: id, class: "lw-label"}, f.label, h("span", {class: "tipw"}, h("button", {type: "button", class: "tip", "aria-label": `About ${f.label}`, "aria-describedby": `${id}-t`}), h("span", {class: "tipp", id: `${id}-t`, role: "tooltip", text: f.tip}))), input, err);
@@ -370,9 +370,12 @@
 
     async function checks() {
       if (!F().captionsDone(item())) return;
+      const seq = ++S.pfSeq;  // A preflight for an older base model must not show on the new one.
       try {
-        S.pf = await send(P.screen, "/api/training/preflight", "POST", spec()); S.pfError = "";
-      } catch (error) { if (P !== page || !page.screen.active) return; S.pf = null; S.pfError = P.sh.errorText(error); }
+        const pf = await send(P.screen, "/api/training/preflight", "POST", spec());
+        if (P !== page || !page.screen.active || seq !== S.pfSeq) return;
+        S.pf = pf; S.pfError = "";
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); }
       drawStart();
       suggest();
     }

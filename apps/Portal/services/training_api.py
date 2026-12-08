@@ -30,7 +30,8 @@ class QueueRequest(BaseModel):
 
 
 class EstimateRequest(TrainingRequest):
-    trigger: str = Field(default='', max_length=40)
+    # loras.py can take the trigger from modelspec.trigger_phrase, which is longer than a typed trigger.
+    trigger: str = Field(default='', max_length=200)
 
 
 class LibraryRequest(BaseModel):
@@ -189,17 +190,19 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             dataset = recipe.resolve_dataset(req.dataset_name).resolve()
             files = recipe.dataset_files(dataset)
             dataset_bytes, dataset_error = sum(path.stat().st_size for path in files), ''
+            fingerprint = recipe.fingerprint(dataset, files)
         except (OSError, HTTPException) as error:
-            dataset, files, dataset_bytes = None, [], None
+            dataset, files, dataset_bytes, fingerprint = None, [], None, None
             dataset_error = str(getattr(error, 'detail', None) or error)
         gpu = gpu_snapshot()
         rate, rate_reason = training_estimate.hourly_rate()
         hardware = req.hardware.model_dump()
         try:
             runs, runs_error = queue.list(), ''
-        except (OSError, ValueError, HTTPException) as error:
-            runs, runs_error = [], str(getattr(error, 'detail', None) or error)
-        presets = training_estimate.presets(req.family, hardware, runs, gpu, rate, rate_reason, workspace)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPException) as error:
+            # A run.json that is not a run record must not take the disk and trigger parts down too.
+            runs, runs_error = [], str(getattr(error, 'detail', None) or error) or type(error).__name__
+        presets = training_estimate.presets(req.family, hardware, runs, gpu, rate, rate_reason, workspace, fingerprint)
         if runs_error:
             for entry in presets.values():
                 entry.update(seconds=None, cost_usd=None, checkpoint_bytes=None, basis='',
@@ -209,7 +212,7 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             trigger = dict(trigger=req.trigger.strip(), captions=None, with_trigger=None, starts=None,
                            error=f'The dataset did not read: {dataset_error}')
         else:
-            trigger = training_estimate.trigger(dataset, files, req.trigger.strip())
+            trigger = training_estimate.trigger(dataset, files, req.trigger.strip(), fingerprint)
         return dict(profile=req.profile, family=req.family, gpu=gpu['name'] if gpu else None, hourly_usd=rate,
                     presets=presets, disk=disk, trigger=trigger)
 

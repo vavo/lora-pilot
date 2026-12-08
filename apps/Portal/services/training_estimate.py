@@ -2,6 +2,7 @@
 
 Every part says what it is based on. Missing data and failed reads give None with a reason, never 0.
 """
+import math
 import re
 import shutil
 from pathlib import Path
@@ -73,11 +74,16 @@ def checkpoint_bytes(run, workspace):
         return None
 
 
-def presets(family, hardware, runs, gpu, rate, rate_reason, workspace):
-    """One entry per preset: steps, seconds, cost_usd, checkpoint_bytes and the basis of each number."""
+def presets(family, hardware, runs, gpu, rate, rate_reason, workspace, fingerprint=None):
+    """One entry per preset: steps, seconds, cost_usd, checkpoint_bytes and the basis of each number.
+
+    SDXL runs go through the TrainPilot wrapper, which sets the steps from the image count.
+    So an SDXL time counts only when the past run trained this same dataset (same fingerprint).
+    """
     hardware = {k: v for k, v in (hardware or {}).items() if v is not None}
     result = {}
-    measured = [run for run in runs if gpu and _measured(run, family, hardware, gpu['name'])]
+    measured = [run for run in runs if gpu and _measured(run, family, hardware, gpu['name'])
+                and (family in MODEL_FILES or (fingerprint and run.get('dataset_fingerprint') == fingerprint))]
     for profile in PROFILES:
         steps = preset_steps(family, profile)
         entry = dict(steps=steps, seconds=None, cost_usd=None, checkpoint_bytes=None, basis='', reason='', cost_reason='')
@@ -98,11 +104,12 @@ def presets(family, hardware, runs, gpu, rate, rate_reason, workspace):
                                   'This preset also uses another rank, so the real time can differ.')
         if entry['seconds'] is None:
             entry['reason'] = ('The GPU did not read, so past runs can not be compared.' if not gpu
+                               else f'No finished run of this dataset with these settings on {gpu["name"]} yet.' if family not in MODEL_FILES
                                else f'No finished run of this model family with these settings on {gpu["name"]} yet.')
-        elif rate:
+        elif rate and math.isfinite(entry['seconds'] / 3600 * rate):
             entry['cost_usd'] = round(entry['seconds'] / 3600 * rate, 2)
         else:
-            entry['cost_reason'] = rate_reason
+            entry['cost_reason'] = rate_reason or 'RunPod reported a price that can not be used.'
         result[profile] = entry
     return result
 
@@ -125,10 +132,29 @@ def _has_word(text, word):
     return re.search(r'(?<![\w])' + re.escape(word) + r'(?![\w])', text, re.I) is not None
 
 
-def trigger(dataset, files, word):
-    """How many captioned images name the trigger word. The trainer reads .txt, or .caption when no .txt exists."""
+_TRIGGER_CACHE = {}
+
+
+def trigger(dataset, files, word, fingerprint=None):
+    """How many captioned images name the trigger word. The trainer reads .txt, or .caption when no .txt exists.
+
+    A result is kept per dataset fingerprint (paths, sizes, mtimes), so an unchanged dataset is not read again.
+    A failed read is never kept.
+    """
     if not word:
         return None
+    key = (str(dataset), fingerprint, word.casefold())
+    if fingerprint and key in _TRIGGER_CACHE:
+        return dict(_TRIGGER_CACHE[key], trigger=word)
+    result = _count_trigger(dataset, files, word)
+    if fingerprint and not result['error']:
+        if len(_TRIGGER_CACHE) >= 32:
+            _TRIGGER_CACHE.clear()
+        _TRIGGER_CACHE[key] = result
+    return result
+
+
+def _count_trigger(dataset, files, word):
     images = [path for path in files if path.suffix.lower() in IMAGE_EXTENSIONS]
     names = {path.name for path in files}
     captions = with_word = starts = 0
@@ -138,7 +164,8 @@ def trigger(dataset, files, word):
                             and image.with_suffix(ext).parent == image.parent), None)
             if caption is None:
                 continue
-            text = under(dataset, caption).read_text(encoding='utf-8', errors='strict').strip()
+            # dataset_files() already checked every path under the dataset; the caption is one of them.
+            text = caption.read_text(encoding='utf-8', errors='strict').strip()
             captions += 1
             if _has_word(text, word):
                 with_word += 1
