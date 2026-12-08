@@ -77,6 +77,27 @@ class VendorScriptTests(unittest.TestCase):
             # A failed run leaves no staging folders next to apps/TagPilot.
             self.assertEqual(sorted(p.name for p in (tmp / "apps").iterdir()), ["TagPilot"])
 
+            # A pull request head that is on no branch is accepted, like an open vavo/TagPilot PR.
+            git(repo, "checkout", "-q", "--detach")
+            (repo / "tagpilot.html").write_text("pr\n")
+            git(repo, "commit", "-q", "-am", "pr")
+            pr_head = git(repo, "rev-parse", "HEAD")
+            git(repo, "update-ref", "refs/pull/5/head", pr_head)
+            result = run(pr_head, str(repo))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((out / "index.html").read_text(), "pr\n")
+
+            # A commit that no branch, tag or pull request names is refused, even if the server stores it.
+            git(repo, "update-ref", "-d", "refs/pull/5/head")
+            unnamed = run(pr_head, str(repo))
+            self.assertNotEqual(unnamed.returncode, 0)
+            self.assertIn("does not exist", unnamed.stderr)
+
+    def test_script_defaults_to_the_upstream_repo(self):
+        self.assertIn('DEFAULT_REPO="https://github.com/vavo/TagPilot.git"', SCRIPT.read_text())
+        upstream = dict(line.split("=", 1) for line in (TAGPILOT_DIR / "UPSTREAM").read_text().splitlines())
+        self.assertEqual(upstream["repo"], "https://github.com/vavo/TagPilot.git")
+
     def test_script_keeps_the_old_copy_until_the_new_one_is_complete(self):
         text = SCRIPT.read_text()
         self.assertNotIn("-delete", text)
