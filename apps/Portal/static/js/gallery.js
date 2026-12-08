@@ -334,11 +334,17 @@
       refreshAfterChange();
     });
   }
+  // A bulk answer belongs to the ids that were sent. The selection can change while the request runs.
+  function patchSent(ids, field, change) {
+    const sent = new Set(ids);
+    for (const item of G.items) if (sent.has(item.id)) item[field] = change(item[field]);
+    for (const [id, d] of G.lb?.detail || []) if (sent.has(id) && d && Array.isArray(d[field])) d[field] = change(d[field]);
+  }
   function bulkTags(add, remove) {
     const ids = [...G.sel];
     return guarded("tags", async () => {
       await post("/api/gallery/tags", {ids, add, remove});
-      for (const item of G.items) if (G.sel.has(item.id)) item.tags = [...new Set([...(item.tags || []).filter(t => !remove.includes(t)), ...add])].sort();
+      patchSent(ids, "tags", tags => [...new Set([...(tags || []).filter(t => !remove.includes(t)), ...add])].sort());
       say(add.length ? `Tag "${add[0]}" added to ${plural(ids.length, "file", "files")}.` : `Tag "${remove[0]}" removed from ${plural(ids.length, "file", "files")}.`);
       refreshAfterChange();
       if (G.lb) renderLightbox();
@@ -352,11 +358,11 @@
       await post(`/api/gallery/collections/${id}/files`, {ids, remove});
       const label = name || G.counts?.collections?.find(c => String(c.id) === String(id))?.name || "the collection";
       say(`${plural(ids.length, "file", "files")} ${remove ? "removed from" : "added to"} ${label}.`);
-      for (const item of G.items) if (G.sel.has(item.id)) {
-        const set = new Set(item.collections || []);
+      patchSent(ids, "collections", list => {
+        const set = new Set(list || []);
         remove ? set.delete(Number(id)) : set.add(Number(id));
-        item.collections = [...set];
-      }
+        return [...set];
+      });
       await refreshAfterChange();
       if (G.lb) renderLightbox();
     });
@@ -1082,6 +1088,6 @@
     await load(true);
   };
   window.stopGallery = () => { G = null; R = null; };
-  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, load, loadMore, refreshCounts,
+  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};
 })();

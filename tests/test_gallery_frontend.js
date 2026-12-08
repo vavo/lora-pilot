@@ -263,3 +263,39 @@ test('gallery.js never uses crypto.randomUUID and never writes user text as HTML
   assert.equal(/randomUUID/.test(source), false);
   assert.equal((source.match(/innerHTML/g) || []).length, 1, 'only the fixed icon markup');
 });
+
+test('a bulk tag or collection answer updates the ids that were sent, not a selection changed meanwhile', async () => {
+  const gates = [];
+  const later = answer => () => new Promise(resolve => gates.push(() => resolve(answer)));
+  const t = await mount({'/api/gallery/tags:POST': later({updated: 2}), '/api/gallery/collections/7/files:POST': later({updated: 2})});
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  // The lightbox caches the detail of 1, 2 and 3.
+  t.page.openLightbox(1); await tick();
+  t.page.handleKey(key('ArrowRight')); await tick();
+  t.page.handleKey(key('ArrowRight')); await tick();
+  const detail = t.page.state().lb.detail;
+  assert.ok(detail.get(1).tags && detail.get(3).tags);
+  const byId = id => t.page.state().items.find(i => i.id === id);
+  const sel = ids => { t.page.state().sel.clear(); ids.forEach(id => t.page.select(id, 'toggle')); };
+
+  sel([1, 2]);
+  const tagging = t.page.bulkTags(['robot'], []);
+  await tick();
+  sel([3]); // The user picks another file before the answer comes.
+  gates.shift()();
+  await tagging;
+  assert.deepEqual(t.calls.find(c => c.url === '/api/gallery/tags').body, {ids: [1, 2], add: ['robot'], remove: []});
+  assert.deepEqual([byId(1).tags, byId(2).tags, byId(3).tags].map(x => [...x]), [['robot'], ['robot'], []]);
+  assert.deepEqual([...detail.get(1).tags], ['robot'], 'the cached detail of a sent id changes');
+  assert.deepEqual([...detail.get(3).tags], [], 'the cached detail of the new selection does not');
+
+  sel([1, 2]);
+  const collecting = t.page.bulkCollect('7', '', false);
+  await tick();
+  sel([3]);
+  gates.shift()();
+  await collecting;
+  assert.deepEqual([byId(1).collections, byId(2).collections, byId(3).collections].map(x => [...x]), [[7], [7], []]);
+  assert.deepEqual([...detail.get(1).collections], [7]);
+  assert.deepEqual([...detail.get(3).collections], []);
+});
