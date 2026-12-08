@@ -91,6 +91,39 @@ class GalleryAccessTests(unittest.TestCase):
         self.client.cookies.clear()
         self.assert_open()
 
+    def test_the_env_file_is_read_as_python_dotenv_read_it(self):
+        # Review finding: export, spaces around = and an inline comment lost or broke the password.
+        for line, password in (('export MEDIAPILOT_ACCESS_PASSWORD=export-secret', 'export-secret'),
+                               ('MEDIAPILOT_ACCESS_PASSWORD = spaced-secret', 'spaced-secret'),
+                               ('MEDIAPILOT_ACCESS_PASSWORD=inline-secret # my note', 'inline-secret'),
+                               ("MEDIAPILOT_ACCESS_PASSWORD='quoted # secret'", 'quoted # secret')):
+            with self.subTest(line=line):
+                self.client.cookies.clear()
+                self.mediapilot_env(f'# MediaPilot\n{line}\n')
+                self.assert_locked()
+                self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': password}).status_code, 200)
+                self.assert_open()
+
+    def test_a_generate_image_saved_to_the_gallery_needs_the_gallery_password(self):
+        # Review finding: /api/generate/jobs/{id}/image served the Gallery copy with the ControlPilot login only.
+        jobs = {'saved': {'image': 'image.png', 'gallery': 'LoRA-Pilot/Generate/saved.png'}, 'kept': {'image': 'image.png'}}
+
+        def get(job_id):
+            if job_id not in jobs:
+                raise portal.HTTPException(404, 'Job not found')
+            return jobs[job_id]
+
+        with patch.object(portal._generator, 'get', side_effect=get):
+            os.environ[gallery_access.KEY] = 'secret'
+            self.assertEqual(self.client.get('/api/generate/jobs/saved/image').status_code, 403)
+            self.assertNotEqual(self.client.get('/api/generate/jobs/kept/image').status_code, 403)
+            self.assertEqual(self.client.get('/api/generate/jobs/missing/image').status_code, 404)
+            self.client.post('/api/gallery/auth/login', json={'password': 'secret'})
+            self.assertNotEqual(self.client.get('/api/generate/jobs/saved/image').status_code, 403)
+            os.environ.pop(gallery_access.KEY)
+            self.client.cookies.clear()
+            self.assertNotEqual(self.client.get('/api/generate/jobs/saved/image').status_code, 403)
+
     def test_a_placeholder_or_an_empty_mediapilot_password_is_no_password(self):
         for value in ('', 'changeme', '"password"', 'your_password_here'):
             with self.subTest(value=value):

@@ -1,6 +1,7 @@
 """The Gallery password: MediaPilot's access password, kept on upgrade.
 
-MediaPilot read MEDIAPILOT_ACCESS_PASSWORD from the environment first, then from apps/MediaPilot/.env, and treated a
+MediaPilot read MEDIAPILOT_ACCESS_PASSWORD from the environment first, then from apps/MediaPilot/.env (python-dotenv),
+and treated a
 placeholder as no password. The Gallery reads the same places, so a workspace that set only a MediaPilot password keeps
 a locked Gallery, also with the ControlPilot password off. The ControlPilot login still applies in front of it.
 Sessions end when ControlPilot restarts, as in MediaPilot.
@@ -11,6 +12,7 @@ import os
 import secrets
 from pathlib import Path
 
+from dotenv import dotenv_values
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -40,13 +42,10 @@ def read_password(workspace):
         if not path.is_file():
             continue
         try:
-            lines = path.read_text(encoding='utf-8').splitlines()
+            # python-dotenv, as MediaPilot read it: export, quotes, spaces around = and inline comments.
+            return clean(dotenv_values(path, encoding='utf-8').get(KEY))
         except (OSError, UnicodeDecodeError):
             return ''  # MediaPilot could not read it either and ran without a password.
-        for line in lines:
-            if line.strip().startswith(KEY + '='):
-                return clean(line.strip().split('=', 1)[1])
-        return ''  # MediaPilot loaded the first .env it found.
     return ''
 
 
