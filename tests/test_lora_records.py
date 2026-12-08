@@ -341,6 +341,27 @@ class DeleteTests(Base):
             thread.join(5)
         self.assertEqual(sorted(done), ['delete', 'rename'])
 
+    def test_an_unreadable_rename_journal_is_kept_and_a_later_start_finishes_the_rename(self):
+        # A read error is not "nothing to do": the journal stays, so the records still get the new dataset name.
+        self.records.begin_rename('1_foo', '1_new')
+        (self.workspace / 'datasets/1_foo').rename(self.workspace / 'datasets/1_new')
+        real_read = Path.read_text
+
+        def read_text(path, *args, **kwargs):
+            if path == self.records.journal:
+                raise PermissionError(13, 'Permission denied')
+            return real_read(path, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', read_text):
+            self.records.startup()
+            with self.assertRaises(PermissionError):
+                self.records.finish_rename()
+        self.assertTrue(self.records.journal.exists())
+        self.assertEqual(self.records._load()[self.foo['id']]['dataset'], '1_foo')
+        self.records.startup()
+        self.assertFalse(self.records.journal.exists())
+        self.assertEqual(self.records._load()[self.foo['id']]['dataset'], '1_new')
+
 class RecordApiTests(Base):
     def setUp(self):
         super().setUp()

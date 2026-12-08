@@ -307,9 +307,12 @@ class LoraRecords:
             try:
                 journal = json.loads(self.journal.read_text())
                 old, new = journal['old'], journal['new']
-            except (OSError, ValueError, KeyError, TypeError):
-                self.journal.unlink(missing_ok=True)
+            except FileNotFoundError:
                 return
+            except (OSError, ValueError, KeyError, TypeError):
+                # Keep an unreadable journal: startup tries again, so the records still get the new dataset name.
+                log.warning('Dataset rename journal %s cannot be read; kept for the next start', self.journal, exc_info=True)
+                raise
             for record in self._load().values():
                 updated = dict(record)
                 if record.get('dataset') == old:
@@ -325,12 +328,9 @@ class LoraRecords:
         with self.lock:
             if not self.journal.exists():
                 return
-            try:
-                journal = json.loads(self.journal.read_text())
-                datasets = self.workspace / 'datasets'
-                moved = (datasets / journal['new']).is_dir() and not (datasets / journal['old']).exists()
-            except (OSError, ValueError, KeyError, TypeError):
-                moved = False
+            journal = json.loads(self.journal.read_text())  # A read error keeps the journal for the next start.
+            datasets = self.workspace / 'datasets'
+            moved = (datasets / journal['new']).is_dir() and not (datasets / journal['old']).exists()
             if moved:
                 self.finish_rename()
             else:
@@ -347,6 +347,9 @@ class LoraRecords:
         # A failed step is logged, not fatal: the migration runs again on the next list.
         try:
             self.recover_rename()
+        except Exception:
+            log.exception('The dataset rename journal could not be finished; the next start tries again')
+        try:
             self.cleanup_staging()
             self.migrate()
         except Exception:
@@ -560,7 +563,7 @@ class LoraRecords:
             try:
                 self._delete_files(record)
                 self._delete_runs(record)
-            except OSError as error:
+            except (OSError, ValueError) as error:
                 # Keep the record and its runs, and let the user try again. A crash keeps "deleting" instead.
                 self._save(dict(record, deleting=False, updated_at=now()))
                 log.warning('LoRA delete %s stopped: %s', rid, error)
