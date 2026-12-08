@@ -71,11 +71,10 @@ def authenticated(cookies, workspace):
         return True
     token, expected = (cookies.get(COOKIE) or '').strip(), stored_digest(password)
     with SESSIONS_LOCK:
+        # Any check that sees a new password ends the sessions of the old one, so they stay ended if it changes back.
+        for key in [key for key, value in SESSIONS.items() if not hmac.compare_digest(value, expected)]:
+            del SESSIONS[key]
         held = SESSIONS.get(token, b'')
-        if held and not hmac.compare_digest(held, expected):
-            # The password changed: end the sessions of the old one, so they stay ended if it changes back.
-            for key in [key for key, value in SESSIONS.items() if not hmac.compare_digest(value, expected)]:
-                del SESSIONS[key]
     return bool(held) and hmac.compare_digest(held, expected)
 
 
