@@ -287,6 +287,47 @@ class DeleteTests(Base):
         self.assertFalse(self.records.get(self.foo['id'])['deleting'])
         self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
 
+    def test_a_partly_removed_run_folder_keeps_its_run_and_a_retry_removes_it(self):
+        # Breaking review: a failed try removed run.json, so sync() dropped the run and the retry left its folder.
+        run_dir = self.queue.root / self.foo['runs'][0]
+        real_rmtree = shutil.rmtree
+
+        (run_dir / 'logs').mkdir(exist_ok=True)
+        (run_dir / 'logs/train.log').write_text('log')
+
+        failed = []
+
+        def rmtree(path, *args, **kwargs):
+            # A partial rmtree: the files under the path go, then a permission error stops it once.
+            if not failed and Path(path).is_relative_to(run_dir):
+                failed.append(path)
+                for file in sorted(Path(path).rglob('*'), key=lambda p: p.name != 'run.json'):
+                    if file.is_file():
+                        file.unlink()
+                raise PermissionError(13, 'Permission denied')
+            return real_rmtree(path, *args, **kwargs)
+
+        with patch.object(shutil, 'rmtree', rmtree), self.assertRaises(HTTPException):
+            self.records.delete(self.foo['id'])
+        self.assertTrue(self.records._path(self.foo['id']).exists())
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+        self.assertFalse(run_dir.exists())
+
+    def test_a_record_file_that_cannot_be_removed_fails_the_delete(self):
+        real_unlink = Path.unlink
+        record = self.records._path(self.foo['id'])
+
+        def unlink(path, *args, **kwargs):
+            if path == record:
+                raise PermissionError(13, 'Permission denied')
+            return real_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', unlink), self.assertRaises(HTTPException) as caught:
+            self.records.delete(self.foo['id'])
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertFalse(self.records._load()[self.foo['id']]['deleting'])
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+
     def test_a_weight_that_is_already_gone_counts_as_removed(self):
         # The file goes away between the check and the unlink: that still counts as removed.
         weight = self.models / 'loras' / self.file

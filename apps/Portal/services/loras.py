@@ -543,8 +543,16 @@ class LoraRecords:
                 output = self._output_dir(run)
                 if output is not None and output.is_dir():
                     shutil.rmtree(output)
-                if directory.is_dir():
-                    shutil.rmtree(directory)
+                # run.json goes last: a failed try keeps it, so sync() keeps the run in the record and a retry finds it.
+                for child in directory.iterdir():
+                    if child.name == 'run.json':
+                        continue
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink(missing_ok=True)
+                (directory / 'run.json').unlink(missing_ok=True)
+                directory.rmdir()
 
     def delete(self, rid):
         self.sync()
@@ -563,12 +571,15 @@ class LoraRecords:
             try:
                 self._delete_files(record)
                 self._delete_runs(record)
+                self._path(rid).unlink(missing_ok=True)
             except (OSError, ValueError) as error:
                 # Keep the record and its runs, and let the user try again. A crash keeps "deleting" instead.
-                self._save(dict(record, deleting=False, updated_at=now()))
                 log.warning('LoRA delete %s stopped: %s', rid, error)
+                try:
+                    self._save(dict(record, deleting=False, updated_at=now()))
+                except OSError:
+                    log.warning('LoRA %s stays marked as deleting; a retry finishes it', rid, exc_info=True)
                 raise HTTPException(500, 'Could not delete every file of this LoRA. It is kept; check the file permissions and try again.') from error
-            self._path(rid).unlink(missing_ok=True)
         return {'status': 'deleted', 'id': rid, 'dataset': record.get('dataset')}
 
 
