@@ -1,0 +1,149 @@
+"""The Gallery keeps MediaPilot's access policy on upgrade (vavo, #40).
+
+Three settings decide it: the ControlPilot password, the MediaPilot password and ComfyUI protection.
+Each one is tested on its default value and on its other value.
+"""
+import hashlib
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from apps.Portal import app as portal
+from apps.Portal.services import gallery_access
+
+ROUTES = ['/api/gallery', '/api/gallery/counts', '/api/gallery/files/1', '/api/gallery/files/1/thumb',
+          '/api/gallery/files/1/file', '/api/gallery/upscale']
+
+
+class GalleryAccessTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        (self.root / 'config').mkdir()
+        environment = patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop(gallery_access.KEY, None)
+        for name, value in [('WORKSPACE_ROOT', self.root), ('CONFIG_DIR', self.root / 'config'),
+                            ('CONTROLPILOT_SETTINGS_PATH', self.root / 'config/settings.json')]:
+            patcher = patch.object(portal, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        opt = patch.object(gallery_access, 'env_files', lambda workspace: [Path(workspace) / 'apps/MediaPilot/.env'])
+        opt.start()
+        self.addCleanup(opt.stop)
+        self.client = TestClient(portal.app)
+        self.addCleanup(self.client.close)
+
+    def mediapilot_env(self, text):
+        path = self.root / 'apps/MediaPilot/.env'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def controlpilot_password(self):
+        settings = portal._default_controlpilot_settings()
+        settings.update(password_enabled=True, password_hash=portal._hash_controlpilot_password('cp-password'))
+        portal._write_controlpilot_settings(settings)
+
+    def comfy_protection(self, enabled):
+        portal._save_comfy_policy({'enabled': enabled, 'token_hash': hashlib.sha256(b'comfy-token').hexdigest()})
+
+    def statuses(self, **kwargs):
+        return {route: self.client.get(route, **kwargs).status_code for route in ROUTES}
+
+    def assert_locked(self, code=403):
+        for route, status in self.statuses().items():
+            self.assertEqual(status, code, route)
+
+    def assert_open(self):
+        for route, status in self.statuses().items():
+            self.assertNotIn(status, (401, 403), route)
+
+    # MediaPilot password: default (none) and set.
+
+    def test_no_mediapilot_password_and_no_controlpilot_password_leaves_the_gallery_open(self):
+        self.assert_open()
+        self.assertEqual(self.client.get('/api/gallery/auth/status').json(), {'enabled': False, 'authenticated': True})
+
+    def test_a_workspace_with_only_a_mediapilot_password_in_its_env_file_keeps_the_gallery_locked(self):
+        self.mediapilot_env('MEDIAPILOT_OUTPUT_DIR=/workspace/outputs/comfy\nMEDIAPILOT_ACCESS_PASSWORD="old-secret"\n')
+        self.assert_locked()
+        self.assertEqual(self.client.get('/api/gallery').json()['gallery_locked'], True)
+        self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'wrong'}).status_code, 403)
+        self.assert_locked()
+        self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'old-secret'}).status_code, 200)
+        self.assert_open()
+        self.assertTrue(self.client.get('/api/gallery/auth/status').json()['authenticated'])
+
+    def test_a_mediapilot_password_in_the_environment_locks_the_gallery_and_wins_over_the_env_file(self):
+        self.mediapilot_env('MEDIAPILOT_ACCESS_PASSWORD=file-secret\n')
+        os.environ[gallery_access.KEY] = 'env-secret'
+        self.assert_locked()
+        self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'file-secret'}).status_code, 403)
+        self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'env-secret'}).status_code, 200)
+        self.assert_open()
+        os.environ[gallery_access.KEY] = ''  # MediaPilot read an empty variable as no password.
+        self.client.cookies.clear()
+        self.assert_open()
+
+    def test_a_placeholder_or_an_empty_mediapilot_password_is_no_password(self):
+        for value in ('', 'changeme', '"password"', 'your_password_here'):
+            with self.subTest(value=value):
+                self.mediapilot_env(f'MEDIAPILOT_ACCESS_PASSWORD={value}\n')
+                self.assert_open()
+
+    def test_a_changed_mediapilot_password_ends_the_old_session(self):
+        os.environ[gallery_access.KEY] = 'first'
+        self.client.post('/api/gallery/auth/login', json={'password': 'first'})
+        self.assert_open()
+        os.environ[gallery_access.KEY] = 'second'
+        self.assert_locked()
+
+    def test_the_auth_routes_and_other_api_routes_stay_reachable_while_the_gallery_is_locked(self):
+        os.environ[gallery_access.KEY] = 'secret'
+        self.assertEqual(self.client.get('/api/gallery/auth/status').json(), {'enabled': True, 'authenticated': False})
+        self.assertNotEqual(self.client.get('/api/settings').status_code, 403)
+        self.assertNotEqual(self.client.get('/api/gallery-other').status_code, 403)
+
+    # ControlPilot password: default (off) and on.
+
+    def test_the_controlpilot_password_comes_first_and_the_mediapilot_password_still_applies_after_it(self):
+        self.controlpilot_password()
+        self.assert_locked(401)
+        self.assertEqual(self.client.post('/api/settings/auth/login', json={'password': 'cp-password'}).status_code, 200)
+        self.assert_open()  # No MediaPilot password: the ControlPilot login is enough, as before.
+        self.mediapilot_env('MEDIAPILOT_ACCESS_PASSWORD=old-secret\n')
+        self.assert_locked(403)  # 403, not 401: the ControlPilot login gate stays closed.
+        self.client.post('/api/gallery/auth/login', json={'password': 'old-secret'})
+        self.assert_open()
+
+    def test_the_gallery_login_needs_the_controlpilot_login_first(self):
+        self.controlpilot_password()
+        os.environ[gallery_access.KEY] = 'secret'
+        self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'secret'}).status_code, 401)
+
+    # ComfyUI protection: default (off) and on. It guards ComfyUI only and opens nothing in the Gallery.
+
+    def test_comfy_protection_on_or_off_does_not_change_the_gallery_lock(self):
+        os.environ[gallery_access.KEY] = 'secret'
+        for enabled in (False, True):
+            with self.subTest(protection=enabled):
+                self.comfy_protection(enabled)
+                self.assert_locked()
+                bearer = {'Authorization': 'Bearer comfy-token'}
+                for route, status in self.statuses(headers=bearer).items():
+                    self.assertEqual(status, 403, f'{route} with the ComfyUI token')
+        os.environ.pop(gallery_access.KEY)
+        for enabled in (False, True):
+            with self.subTest(protection=enabled, password=False):
+                self.comfy_protection(enabled)
+                self.assert_open()
+
+
+if __name__ == '__main__':
+    unittest.main()
