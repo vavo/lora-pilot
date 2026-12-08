@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,6 +25,7 @@ COOKIE = 'gallery_session'
 SALT = secrets.token_bytes(16)
 SESSIONS = {}  # Random session token -> digest of the password it logged in with.
 MAX_SESSIONS = 1000
+SESSIONS_LOCK = threading.Lock()
 LOCKED = {'detail': 'Gallery password required', 'gallery_locked': True}
 
 
@@ -67,7 +69,14 @@ def authenticated(cookies, workspace):
         return False
     if not password:
         return True
-    return hmac.compare_digest(SESSIONS.get((cookies.get(COOKIE) or '').strip(), b''), stored_digest(password))
+    token, expected = (cookies.get(COOKIE) or '').strip(), stored_digest(password)
+    with SESSIONS_LOCK:
+        held = SESSIONS.get(token, b'')
+        if held and not hmac.compare_digest(held, expected):
+            # The password changed: end the sessions of the old one, so they stay ended if it changes back.
+            for key in [key for key, value in SESSIONS.items() if not hmac.compare_digest(value, expected)]:
+                del SESSIONS[key]
+    return bool(held) and hmac.compare_digest(held, expected)
 
 
 def guarded(path):
@@ -97,9 +106,10 @@ def create_router(workspace, cookie_kwargs):
         if not hmac.compare_digest(digest(body.password), expected):
             raise HTTPException(403, 'Wrong Gallery password')
         token = secrets.token_urlsafe(32)
-        SESSIONS[token] = expected
-        while len(SESSIONS) > MAX_SESSIONS:
-            SESSIONS.pop(next(iter(SESSIONS)))
+        with SESSIONS_LOCK:
+            SESSIONS[token] = expected
+            while len(SESSIONS) > MAX_SESSIONS:
+                SESSIONS.pop(next(iter(SESSIONS)))
         response = JSONResponse({'enabled': True, 'authenticated': True})
         response.set_cookie(COOKIE, token, **cookie_kwargs())
         return response
