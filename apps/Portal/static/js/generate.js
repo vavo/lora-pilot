@@ -667,7 +667,25 @@
     await Promise.all([loadOptions(screen), loadLoras(screen)]);
     screen.check();
     renderPage();
+    takePendingRequest();
     await Promise.all([refreshJobs(screen), refreshContext(screen)]);
+  }
+  // "Generate again" in the Gallery leaves {request, missing}. Fill the form, show what is missing, never submit.
+  function takePendingRequest() {
+    const pending = window.pendingGenerateRequest;
+    if (!pending || !G.options || !G.form.model) return;
+    window.pendingGenerateRequest = null;
+    const notes = (pending.missing || []).map(text => /[.!?]$/.test(text) ? text : `${text}.`);
+    if (pending.request && applyRequest(G, pending.request, true)) { syncForm(); R.f.prompt.focus?.(); }
+    else if (pending.request) {
+      // The base model is not installed: keep the prompt, so the words are not lost.
+      const {text, style} = splitStyle(pending.request.prompt || "");
+      Object.assign(G.form, {prompt: text, style});
+      syncForm();
+      if (!notes.length) notes.push("The base model of this image is not installed. Pick another one under Advanced.");
+    }
+    G.error = notes.join(" ");
+    syncStatus();
   }
 
   window.initGenerate = async function (screen = window.createScreenLifecycle()) {

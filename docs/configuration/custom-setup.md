@@ -66,12 +66,10 @@ Compose maps each service as `${PORT}:${PORT}`, so keep host/container values al
 
 | Variable | Default | Effect |
 |---|---|---|
-| `MEDIAPILOT_SYNC_ON_BOOT` | `1` | Refresh bundled MediaPilot files while preserving user modifications and runtime files |
-| `MEDIAPILOT_FORCE_ENV_DEFAULTS` | `0` | Reset MediaPilot paths, Comfy API URL, and allowed origins to bootstrap defaults |
 | `TAGPILOT_SYNC_ON_BOOT` | `1` | Sync workspace TagPilot copy from bundled source |
 | `SERVICE_UPDATES_BOOT_RECONCILE` | `1` | Run service update reconcile script on boot |
 
-`MEDIAPILOT_FORCE_ENV_DEFAULTS=1` keeps other `.env` entries, including `MEDIAPILOT_ACCESS_PASSWORD`. Bootstrap uses a private temporary file and mode `0600` for the rewritten file. With the flag off, it appends missing defaults without replacing existing values. Bundle refresh excludes `.env`.
+Old `MEDIAPILOT_*` toggles are no longer read. A `.env` that still has them boots as before. Bundle refresh excludes `.env`.
 
 Example:
 
@@ -80,7 +78,6 @@ services:
   lora-pilot:
     environment:
       - TAGPILOT_SYNC_ON_BOOT=0
-      - MEDIAPILOT_FORCE_ENV_DEFAULTS=1
 ```
 
 ## 6) Service Update Policy
@@ -101,7 +98,7 @@ SERVICE_UPDATES_ROLLBACK_LOG_PATH=/workspace/config/service-updates-rollback.jso
 ## 7) Run Development Mode Cleanly
 
 Use `docker-compose.dev.yml` when you need source mounts and interactive debugging:
-- mounts `apps/Portal`, `apps/MediaPilot`, `scripts`, `supervisor`
+- mounts `apps/Portal`, `scripts`, `supervisor`
 - enables `PYTHONUNBUFFERED=1`, `FLASK_ENV=development`, `DEBUG=1`
 - keeps `stdin_open: true` and `tty: true`
 

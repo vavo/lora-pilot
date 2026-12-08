@@ -8,6 +8,7 @@ import re
 
 from PIL import Image
 
+GRAPH_LIMIT = 2 * 1024 ** 2  # Characters of one graph chunk. A larger chunk counts as no workflow.
 TEXT_LIMIT = 20000  # Characters kept of one prompt; a huge text chunk must not fill the index.
 LORA_PROMPT = re.compile(r'<lora:([^>:]+)(?::(-?[0-9.]+))?>', re.IGNORECASE)
 PARAMETER = {key: re.compile(pattern, re.IGNORECASE) for key, pattern in {
@@ -51,6 +52,7 @@ def model_name(value):
     if not isinstance(value, str) or not value.strip():
         return None
     name = value.strip().replace('\\', '/').rsplit('/', 1)[-1]
+    name = re.sub(r'\s*\[[0-9a-fA-F]{6,}\]$', '', name)  # A1111 writes "model.safetensors [hash]".
     for suffix in ('.safetensors', '.ckpt', '.gguf', '.pt', '.bin'):
         if name.lower().endswith(suffix):
             return name[:-len(suffix)]
@@ -120,7 +122,8 @@ def comfy_metadata(raw):
         if key and (name := model_name(node['inputs'].get(key))):
             result['model'] = name
             break
-    result['graph'] = True
+    # Open in ComfyUI reads at most GRAPH_LIMIT characters, so a larger graph does not count.
+    result['graph'] = not isinstance(raw, (str, bytes)) or len(raw) <= GRAPH_LIMIT
     return result
 
 

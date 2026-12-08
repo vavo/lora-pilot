@@ -59,7 +59,6 @@ services:
       - ./workspace:/workspace
       # Mount source code for development (optional)
       - ./apps/Portal:/opt/pilot/apps/Portal
-      - ./apps/MediaPilot:/opt/pilot/apps/MediaPilot
       # Mount scripts for development without masking /opt/pilot/repos from the image
       - ./scripts:/opt/pilot/scripts
       - ./scripts/bootstrap.sh:/opt/pilot/bootstrap.sh

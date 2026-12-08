@@ -1,9 +1,10 @@
-const sections = ["dashboard", "generate", "services", "models", "datasets", "mediapilot", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
+const sections = ["dashboard", "generate", "services", "models", "datasets", "gallery", "comfyui", "tagpilot", "trainpilot", "dpipe", "docs", "settings", "support"];
 const viewCache = {};
 let currentSection = null;
 let activeScreen = null;
 // "#settings/<tab>" opens Settings on that tab; "#storage" is the Storage tab of Settings.
-const hashSection = location.hash.slice(1).split("/")[0];
+// "#gallery?q=…" keeps its filters in the hash; the old "#mediapilot" opens the Gallery.
+const hashSection = location.hash.slice(1).split(/[/?]/)[0].replace(/^mediapilot$/, "gallery");
 const initialSection = new URLSearchParams(window.location.search).get("open") === "comfyui" ? "comfyui" : (hashSection === "storage" ? "settings" : sections.includes(hashSection) ? hashSection : "dashboard");
 if (hashSection === "storage") window.pendingSettingsTab = "storage";
 let controlPilotUnlocked = false;
@@ -14,7 +15,7 @@ const viewMap = {
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261206a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
   datasets: { view: "/views/datasets.html", init: screen => window.initDatasets && window.initDatasets(screen) },
-  mediapilot: { view: "/views/mediapilot.html?v=20260905a", init: screen => window.initMediapilot && window.initMediapilot(screen) },
+  gallery: { view: "/views/gallery.html?v=20261207a", init: screen => window.initGallery && window.initGallery(screen), stop: () => window.stopGallery?.() },
   comfyui: { view: "/views/comfyui.html", init: screen => window.initComfyUI && window.initComfyUI(screen), stop: () => window.stopComfyUI?.() },
   tagpilot: { view: "/views/tagpilot.html", init: screen => window.initTagpilot && window.initTagpilot(screen) },
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
@@ -55,7 +56,7 @@ function setTheme(preference) {
   themePreference = preference === "light" || preference === "dark" ? preference : "system";
   // Render first: embedded pages read the parent's data-theme when the storage key changes.
   renderTheme();
-  // TagPilot and MediaPilot read this key too, so it holds only an explicit light or dark choice.
+  // TagPilot reads this key too, so it holds only an explicit light or dark choice.
   try {
     if (themePreference === "system") localStorage.removeItem("theme");
     else localStorage.setItem("theme", themePreference);
@@ -162,6 +163,7 @@ async function loadSection(section) {
   if (!controlPilotUnlocked) return;
   if (!contentEl) return;
   if (section === "storage") { window.pendingSettingsTab = "storage"; section = "settings"; }
+  if (section === "mediapilot") section = "gallery";
   if (typeof section !== "string" || !Object.hasOwn(viewMap, section)) section = "dashboard";
   activeScreen?.dispose();
   const screen = window.createScreenLifecycle();
@@ -191,8 +193,8 @@ async function loadSection(section) {
   contentEl.innerHTML = viewCache[section];
   // run initializer
   currentSection = section;
-  // Keep a "#settings/<tab>" or "#models/add" deep link until that page picks its tab.
-  history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") ? location.hash : `#${section}`);
+  // Keep a "#settings/<tab>", "#models/add" or "#gallery?…" deep link until that page reads it.
+  history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") || (section === "gallery" && /^#gallery\?/.test(location.hash)) ? location.hash : `#${section}`);
   window.scrollTo(0, 0);
   try {
     await viewMap[section].init(screen);
@@ -211,12 +213,10 @@ async function loadSection(section) {
 }
 
 function setCopilotSectionVisibility(section) {
-  const disabled = section === "mediapilot";
-  const hidden = disabled || window.controlPilotSettings?.copilot_bubble === false;
+  const hidden = window.controlPilotSettings?.copilot_bubble === false;
   const fab = document.getElementById("copilot-fab");
   const drawer = document.getElementById("copilot-drawer");
 
-  mainEl?.classList.toggle("main--mediapilot", disabled);
   if (fab) {
     fab.hidden = hidden;
     fab.classList.toggle("is-hidden", hidden);

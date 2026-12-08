@@ -62,7 +62,7 @@ Downloading a model puts its files in the shared workspace. You still need to se
 
 Open ComfyUI or InvokeAI from **Services**. Choose a basic image workflow supported by your installed model and try a concrete prompt such as “a ceramic teapot on a wooden kitchen table, morning window light.” Keep the first run small enough to finish without exhausting GPU memory. You can explore more elaborate scenes after this first result.
 
-ComfyUI writes its outputs under `/workspace/outputs/comfy`. InvokeAI uses `/workspace/outputs/invoke` in the bundled integration. Open MediaPilot to review supported images from these locations, and confirm that you can find the file in the workspace too. You now have a result you can compare against your next attempt.
+ComfyUI writes its outputs under `/workspace/outputs/comfy`. InvokeAI uses `/workspace/outputs/invoke` in the bundled integration. Open the Gallery to review supported images from these locations, and confirm that you can find the file in the workspace too. You now have a result you can compare against your next attempt.
 
 If a tool asks for a credential, use its existing configuration. Bootstrap stores generated credentials in `/workspace/config/secrets.env`; keep that file private. For a failed launch, use **Services** to read the affected tool's log and follow the [debugging guide](../development/debugging.md).
 

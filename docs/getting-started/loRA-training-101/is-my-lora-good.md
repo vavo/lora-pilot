@@ -16,7 +16,7 @@ Load the same base model you trained against. Keep the seed, sampler, resolution
 4. **New context**: different clothing, background, lighting, or material.
 5. **Low-activation prompt**: a prompt where the LoRA should have little effect.
 
-Save the outputs in MediaPilot or another gallery where you can compare them side by side. Do not judge from a single favorite image. One lucky render is not a model evaluation; it is a screenshot with confidence.
+Save the outputs in the Gallery or another gallery where you can compare them side by side. Do not judge from a single favorite image. One lucky render is not a model evaluation; it is a screenshot with confidence.
 
 > **Why does this work?** The easy prompt checks activation. The dataset-near prompt checks whether training succeeded. The new pose and context prompts check flexibility. The low-activation prompt checks whether the LoRA leaks into images where it does not belong.
 

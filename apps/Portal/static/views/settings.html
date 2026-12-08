@@ -53,7 +53,7 @@
       </section>
       <section class="settings-card">
         <div class="settings-head"><h2>Review cleanup<span class="tipw"><button type="button" class="tip" aria-label="About cleanup" aria-describedby="tip-cleanup"></button><span class="tipp" id="tip-cleanup" role="tooltip">Nothing is selected for you. Cleanup removes only private copies and checkpoints from finished guided runs. Your original datasets stay.</span></span></h2><p>Choose individual checkpoints or the private dataset copies and training caches from finished runs. Nothing is selected automatically. Deleted checkpoints will no longer be available to download or compare from that run.</p></div>
-        <p class="settings-note">Original datasets, shared models, general application caches and run history stay protected here. Manage other outputs in <a href="#mediapilot" data-open-section="mediapilot">Gallery</a> and installed models in <a href="#models" data-open-section="models">Models</a>. Stop other workloads before cleanup.</p>
+        <p class="settings-note">Original datasets, shared models, general application caches and run history stay protected here. Manage other outputs in <a href="#gallery" data-open-section="gallery">Gallery</a> and installed models in <a href="#models" data-open-section="models">Models</a>. Stop other workloads before cleanup.</p>
         <div class="settings-row"><div class="field"><label for="storage-search">Find cleanup items</label><input id="storage-search" type="search" class="input" placeholder="Run or checkpoint name" /></div><div class="field"><label for="storage-filter">Type</label><select id="storage-filter" class="select"><option value="">All types</option><option>Checkpoint</option><option>Dataset snapshot</option><option>Training caches</option></select></div></div>
         <p id="storage-count" class="settings-note"></p><div id="storage-items"></div>
         <div class="settings-row storage-actions"><span id="storage-selected" class="settings-note">No files selected.</span><button id="storage-review" class="btn primary" type="button" disabled>Review selected cleanup</button></div>
@@ -169,7 +169,7 @@
 
   <section id="settings-panel-access" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-access" hidden>
     <section class="settings-card">
-      <div class="settings-head"><h2>ControlPilot password<span class="tipw"><button type="button" class="tip" aria-label="About the ControlPilot password" aria-describedby="tip-cp-password"></button><span class="tipp" id="tip-cp-password" role="tooltip">Protects the ControlPilot pages and API with a login. ComfyUI and MediaPilot have their own settings.</span></span></h2><p>Protect ControlPilot with a password. It guards the Portal UI and API with a session login.</p></div>
+      <div class="settings-head"><h2>ControlPilot password<span class="tipw"><button type="button" class="tip" aria-label="About the ControlPilot password" aria-describedby="tip-cp-password"></button><span class="tipp" id="tip-cp-password" role="tooltip">Protects the ControlPilot pages and API with a login. ComfyUI has its own settings.</span></span></h2><p>Protect ControlPilot with a password. It guards the Portal UI and API with a session login.</p></div>
       <label class="svc-autostart" title="Require password for ControlPilot">
         <input id="settings-password-enabled" class="svc-switch" type="checkbox" />
         <span>Require password</span>
@@ -212,17 +212,6 @@
       </div>
       <details class="settings-details"><summary>API request example</summary><div class="field"><label for="settings-comfy-example">API example (use HTTPS for remote connections)</label>
       <textarea id="settings-comfy-example" class="input" rows="3" readonly></textarea></div></details>
-    </section>
-    <section class="settings-card">
-      <div class="settings-head"><h2>MediaPilot password<span class="tipw"><button type="button" class="tip" aria-label="About the MediaPilot password" aria-describedby="tip-mediapilot"></button><span class="tipp" id="tip-mediapilot" role="tooltip">Gives the media gallery its own password. Save an empty field to remove it.</span></span></h2><p>Protect the media gallery with its own password. Saving an empty field removes protection.</p></div>
-      <div class="field">
-        <label for="settings-mediapilot-password">MediaPilot password</label>
-        <div class="settings-row">
-          <input id="settings-mediapilot-password" class="input" type="password" placeholder="Empty = no password" />
-          <button id="settings-mediapilot-save" class="btn primary" type="button">Save</button>
-        </div>
-        <div id="settings-mediapilot-status" class="status settings-status" role="status"></div>
-      </div>
     </section>
     <section class="settings-card">
       <div class="settings-head"><h2>Jupyter<span class="tipw"><button type="button" class="tip" aria-label="About Jupyter" aria-describedby="tip-jupyter"></button><span class="tipp" id="tip-jupyter" role="tooltip">Saving restarts Jupyter. An empty token lets Jupyter make a new one at the next start.</span></span></h2><p>Manage notebook access and allowed origins.</p></div>

@@ -3,7 +3,8 @@
 One background thread scans both folders at start and every 60 s, reads new or changed files and drops files that
 are gone. Save to Gallery and finished upscales add their file at once. Files never move: likes, tags and
 collections are rows in config/gallery/gallery.db. The first complete scan imports MediaPilot's likes, and each
-MediaPilot folder becomes a collection, in one transaction that runs once.
+MediaPilot folder becomes a collection, in one transaction that runs once. MediaPilot itself is no longer part of
+LoRA Pilot: the Gallery page replaced it.
 """
 import base64
 import json
@@ -20,16 +21,17 @@ import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 
 from .comfy_access import internal_headers
 from .comfy_queue import queue_jobs
-from .gallery_metadata import read_metadata
+from .gallery_metadata import GRAPH_LIMIT, model_name, parse_object, read_metadata
 from .service_registry import local_url
 from .training_runs import under
 
@@ -96,6 +98,13 @@ CREATE TRIGGER IF NOT EXISTS files_fts_update AFTER UPDATE OF {', '.join(FTS_COL
   INSERT INTO files_fts (files_fts, rowid, {', '.join(FTS_COLUMNS)}) VALUES ('delete', old.id, {', '.join('old.' + c for c in FTS_COLUMNS)});
   INSERT INTO files_fts (rowid, {', '.join(FTS_COLUMNS)}) VALUES (new.id, {', '.join('new.' + c for c in FTS_COLUMNS)}); END;
 """
+# The nodes ControlPilot's Open in ComfyUI accepts. Keep it equal to allowedNodes in apps/ComfyPilot/web/comparison.js.
+COMFY_NODES = frozenset({
+    'CheckpointLoaderSimple', 'UNETLoader', 'DualCLIPLoader', 'VAELoader', 'LoraLoader', 'EmptyLatentImage',
+    'EmptySD3LatentImage', 'CLIPTextEncode', 'FluxGuidance', 'KSampler', 'VAEDecode', 'SaveImage', 'CLIPLoader',
+    'TripleCLIPLoader', 'ModelSamplingSD3', 'ModelSamplingAuraFlow', 'EmptyHunyuanImageLatent'})
+MAX_COMFY_NODES = 512
+REQUEST_OPTIONAL = ('negative', 'loras', 'width', 'height', 'steps', 'cfg', 'sampler', 'scheduler', 'seed')
 LIST_COLUMNS = ('id', 'root', 'path', 'name', 'folder', 'kind', 'source', 'origin_id', 'mtime_ns', 'size', 'readable',
                 'width', 'height', 'model', 'prompt', 'seed', 'steps', 'cfg', 'sampler', 'scheduler', 'liked')
 
@@ -552,7 +561,7 @@ class Gallery:
 
     # Reads
 
-    def list(self, q='', source=None, favourites=False, lora=None, collection=None, tag=None, kind=None,
+    def list(self, q='', source=None, favourites=False, not_liked=False, lora=None, collection=None, tag=None, kind=None,
              sort='newest', cursor=None, limit=60):
         where, params = [], []
         fts, numbers = parse_search(q)
@@ -568,8 +577,12 @@ class Gallery:
                 raise HTTPException(400, 'Unknown source')
             where.append(f'source IN ({", ".join("?" * len(sources))})')
             params += sources
+        if favourites and not_liked:
+            raise HTTPException(400, 'Choose favourites or not liked, not both')
         if favourites:
             where.append('liked = 1')
+        if not_liked:
+            where.append('liked = 0')
         if lora:
             where.append('id IN (SELECT file_id FROM file_loras WHERE name = ?)')
             params.append(lora)
@@ -676,6 +689,7 @@ class Gallery:
             result = dict(
                 total=sum(sources.values()), sources={key: sources.get(key, 0) for key in SOURCES},
                 favourites=db.execute('SELECT count(*) FROM files WHERE liked = 1').fetchone()[0],
+                not_liked=db.execute('SELECT count(*) FROM files WHERE liked = 0').fetchone()[0],
                 videos=db.execute("SELECT count(*) FROM files WHERE kind = 'video'").fetchone()[0],
                 collections=[dict(row) for row in db.execute(
                     'SELECT c.id, c.name, c.imported_from, count(cf.file_id) AS count FROM collections c '
@@ -689,6 +703,120 @@ class Gallery:
         result['status'] = {key: value for key, value in self.state.items() if key != 'scan_requested'}
         result['status']['mediapilot_import'] = json.loads(imported[0]) if imported else None
         return result
+
+    def file_graph(self, file_id):
+        """The ComfyUI API graph in a PNG's prompt chunk, and its file. 404 when there is none."""
+        from PIL import Image
+        path, row = self.path(file_id)
+        graph = None
+        if row['kind'] == 'image':
+            try:
+                with Image.open(path) as image:
+                    chunk = (image.info or {}).get('prompt') or (image.info or {}).get('Prompt')
+                if isinstance(chunk, str) and len(chunk) <= GRAPH_LIMIT:
+                    graph = parse_object(chunk)
+            except Exception:
+                graph = None
+        if not graph:
+            raise HTTPException(404, 'This file has no workflow')
+        return graph, path
+
+    def file_workflow(self, file_id, download=False):
+        graph, path = self.file_graph(file_id)
+        if download:
+            safe = re.sub(r'[^A-Za-z0-9._-]', '_', path.stem)
+            disposition = f"attachment; filename=\"{safe}.workflow.json\"; filename*=UTF-8''{quote(path.stem)}.workflow.json"
+            return JSONResponse(graph, headers={'Content-Disposition': disposition})
+        nodes = list(graph.values())
+        reason = None
+        if not 1 <= len(nodes) <= MAX_COMFY_NODES:
+            reason = f'The workflow has {len(nodes)} nodes. ComfyUI opens 1 to {MAX_COMFY_NODES}.'
+        else:
+            other = sorted({str(node.get('class_type')) if isinstance(node, dict) else 'unknown' for node in nodes}
+                           - COMFY_NODES)
+            if other:
+                reason = 'The workflow uses nodes that ControlPilot does not open: ' + ', '.join(other[:5]) + '.'
+        return {'workflow': graph, 'allowed': reason is None, 'reason': reason}
+
+    def saved_request(self, generator, row):
+        """The request of a Generate job, when its job.json is still there and valid. Else None."""
+        from .generate import GenerateRequest
+        if row['source'] != 'generate' or not row['origin_id']:
+            return None
+        try:
+            job = generator.get(row['origin_id'])
+            fields = {key: value for key, value in job['request'].items() if key in GenerateRequest.model_fields}
+            return GenerateRequest(**dict(fields, job_id=None)).model_dump(exclude={'job_id'})
+        except (HTTPException, OSError, ValueError, TypeError, KeyError, AttributeError):
+            return None  # A pruned or damaged job: build from the metadata.
+
+    def request(self, file_id, generator):
+        """The settings for Generate again: the saved Generate job, or a request built from the indexed metadata."""
+        from .generate import FAMILIES, FAMILY_LABELS, GenerateRequest
+        with self.reading() as db:
+            row = db.execute('SELECT * FROM files WHERE id = ?', (file_id,)).fetchone()
+            if row is None:
+                raise HTTPException(404, 'This file is not in the Gallery')
+            loras = [dict(name=r['name'], strength=r['strength']) for r in db.execute(
+                'SELECT name, strength FROM file_loras WHERE file_id = ? ORDER BY rowid', (file_id,))]
+        if generator is None:
+            return {'request': None, 'exact': False, 'missing': ['Generate is not available']}
+        if saved := self.saved_request(generator, row):
+            return {'request': saved, 'exact': True, 'missing': []}
+        if not row['prompt']:
+            return {'request': None, 'exact': False, 'missing': ['The file has no prompt']}
+        missing, family, base = [], None, ''
+        library = {}
+        for item in generator.loras():
+            library.setdefault(item['label'], item)
+            library.setdefault(item['label'].casefold(), item)
+        chosen = []
+        for lora in loras:
+            item = library.get(lora['name']) or library.get(lora['name'].casefold())
+            if item is None:
+                missing.append(f'LoRA {lora["name"]} is not in the LoRA library')
+            elif len(chosen) >= 4:
+                missing.append(f'LoRA {lora["name"]} left out: Generate takes 4 LoRAs')
+            else:
+                chosen.append((item, lora['strength']))
+        wanted = model_name(row['model'])
+        if wanted:
+            for name in FAMILIES:
+                found = next((m for m in generator.base_models(name) if m['installed']
+                              and Path(m['path']).stem.casefold() == wanted.casefold()), None)
+                if found:
+                    family, base = name, found['id']
+                    break
+            if not base:
+                missing.append(f'Base model {wanted} is not installed')
+        else:
+            missing.append('The file does not name its base model')
+        if family is None:  # Guess the family from the LoRAs, else SDXL.
+            family = next((item['family'] for item, _ in chosen if item['family'] in FAMILIES), 'sdxl')
+        for item, _ in chosen:
+            if item['family'] and item['family'] != family:
+                missing.append(f'LoRA {item["label"]} is made for {FAMILY_LABELS.get(item["family"], item["family"])}, '
+                               f'not {FAMILY_LABELS[family]}')
+        data = dict(family=family, base_model=base or 'x', prompt=row['prompt'], negative=row['negative'] or '',
+                    loras=[dict(name=item['name'], strength=min(max(strength, 0), 1.5)) for item, strength in chosen],
+                    width=row['width'], height=row['height'], steps=row['steps'], cfg=row['cfg'],
+                    sampler=row['sampler'], scheduler=row['scheduler'], seed=row['seed'])
+        for _ in range(len(REQUEST_OPTIONAL) + 1):
+            try:
+                valid = GenerateRequest(**data)
+                break
+            except ValidationError as error:
+                bad = {err['loc'][0] for err in error.errors() if err['loc']}
+                drop = bad & set(REQUEST_OPTIONAL)
+                if not drop:
+                    return {'request': None, 'exact': False, 'missing': missing + ['The prompt cannot be used']}
+                for key in drop:
+                    data[key] = [] if key == 'loras' else '' if key == 'negative' else None
+        else:
+            return {'request': None, 'exact': False, 'missing': missing}
+        result = valid.model_dump(exclude={'job_id'})
+        result['base_model'] = base
+        return {'request': result, 'exact': False, 'missing': missing}
 
     # Writes
 
@@ -976,14 +1104,14 @@ class Gallery:
             return [dict(row) for row in db.execute('SELECT * FROM upscales ORDER BY created_at DESC LIMIT 100')]
 
 
-def create_router(gallery):
+def create_router(gallery, generator=None):
     router = APIRouter(prefix='/api/gallery')
 
     @router.get('')
     def files(q: str = Query('', max_length=500), source: str | None = None, favourites: bool = False,
-              lora: str | None = None, collection: int | None = None, tag: str | None = None, kind: str | None = None,
+              not_liked: bool = False, lora: str | None = None, collection: int | None = None, tag: str | None = None, kind: str | None = None,
               sort: str = 'newest', cursor: str | None = Query(None, max_length=1000), limit: int = Query(60, ge=1, le=200)):
-        return gallery.list(q, source, favourites, lora, collection, tag, kind, sort, cursor, limit)
+        return gallery.list(q, source, favourites, not_liked, lora, collection, tag, kind, sort, cursor, limit)
 
     @router.get('/counts')
     def counts():
@@ -1002,6 +1130,14 @@ def create_router(gallery):
     def original(file_id: int):
         path, _ = gallery.path(file_id)
         return FileResponse(path)
+
+    @router.get('/files/{file_id}/workflow')
+    def workflow(file_id: int, download: bool = False):
+        return gallery.file_workflow(file_id, download)
+
+    @router.get('/files/{file_id}/request')
+    def request(file_id: int):
+        return gallery.request(file_id, generator)
 
     @router.get('/files/{file_id}/thumb')
     def thumb(file_id: int):

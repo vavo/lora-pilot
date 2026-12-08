@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-08_
 
-ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). This reference covers first-party routes in ControlPilot, embedded MediaPilot and the internal Copilot sidecar. Upstream applications such as ComfyUI keep their own API contracts.
+ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). This reference covers first-party routes in ControlPilot and the internal Copilot sidecar. Upstream applications such as ComfyUI keep their own API contracts.
 
 ## Conventions
 
@@ -17,7 +17,7 @@ ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). 
 
 ## Authentication and settings
 
-ControlPilot defaults to password protection off. Once enabled, requests to `/api/*`, `/dpipe/*`, `/proxy/comfy/*` and the MediaPilot mount require the `controlpilot_session` cookie. Exceptions include ControlPilot login/status, MediaPilot login/status/health and MediaPilot static assets. The root frontend and `/openapi.json` remain outside this password gate. `/ws/comfy` checks the ControlPilot cookie separately.
+ControlPilot defaults to password protection off. Once enabled, requests to `/api/*`, `/dpipe/*`, `/proxy/comfy/*` require the `controlpilot_session` cookie. Exceptions include ControlPilot login/status. The root frontend and `/openapi.json` remain outside this password gate. `/ws/comfy` checks the ControlPilot cookie separately.
 
 Log in with `POST /api/settings/auth/login` and JSON `{"password":"..."}`; preserve the response cookie for subsequent requests. `GET /api/settings/auth/status` returns `enabled` and `authenticated`. With protection disabled, it reports authenticated without a cookie. An invalid password or missing session on a protected route returns HTTP 401. Logout removes the caller's cookie. Changing the password invalidates cookies derived from the previous password.
 
@@ -35,7 +35,6 @@ There is no general ControlPilot bearer-token API. The optional Comfy token appl
 | `POST` | `/api/settings/copilot-defaults` | Required `allow_all_urls` boolean |
 | `POST` | `/api/settings/jupyter` | Optional `token` (omit/null preserves; empty clears), `allow_origin_pat` (defaults empty); saves values and restarts Jupyter |
 | `POST` | `/api/settings/copilot/restart` | No body; restarts the sidecar after token/settings changes |
-| `POST` | `/api/settings/mediapilot/password` | `{"password":"..."}`; empty clears the separate MediaPilot password |
 | `POST` | `/api/settings/comfy/protection` | `{"enabled":true}` or false; stops/starts ComfyUI when policy changes |
 | `POST` | `/api/settings/comfy/token` | No body; generates/replaces token, returns plaintext `token` once with access status |
 | `DELETE` | `/api/settings/comfy/token` | No body; revokes token without disabling protection |
@@ -175,15 +174,17 @@ Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed
 
 ## Gallery API
 
-These routes use ControlPilot's `/api/*` authentication. One SQLite index with FTS5, `/workspace/config/gallery/gallery.db` (WAL mode), lists every image and video under `/workspace/outputs/comfy` and `/workspace/outputs/invoke`. A background thread scans both folders at start and every 60 s and reads only new or changed files. Files never move: likes, tags and collections are rows in the index. Save to Gallery and a finished upscale add their file at once. The page comes in a later update; MediaPilot stays until then.
+These routes use ControlPilot's `/api/*` authentication. One SQLite index with FTS5, `/workspace/config/gallery/gallery.db` (WAL mode), lists every image and video under `/workspace/outputs/comfy` and `/workspace/outputs/invoke`. A background thread scans both folders at start and every 60 s and reads only new or changed files. Files never move: likes, tags and collections are rows in the index. Save to Gallery and a finished upscale add their file at once. The Gallery page of ControlPilot uses these routes. It replaced MediaPilot.
 
 | Method | Path | Input and result |
 |---|---|---|
-| `GET` | `/api/gallery` | `q` (search), `source` (comma list of `generate`, `lora_test`, `upscaled`, `comfy`, `invoke`), `favourites`, `lora`, `collection` (id), `tag`, `kind` (`image` or `video`), `sort` (`newest`, `oldest`, `name`), `cursor`, `limit` (1–200, default 60). Returns `items`, `next_cursor` (`null` on the last page) and `total` |
-| `GET` | `/api/gallery/counts` | Counts for the filter rail: `total`, `sources`, `favourites`, `videos`, `collections`, `tags`, `loras` (top 500), and `status` (scan state, skipped file names, folders that could not be read, the MediaPilot import) |
+| `GET` | `/api/gallery` | `q` (search), `source` (comma list of `generate`, `lora_test`, `upscaled`, `comfy`, `invoke`), `favourites`, `not_liked` (only files that are not liked; with `favourites` it gives 400), `lora`, `collection` (id), `tag`, `kind` (`image` or `video`), `sort` (`newest`, `oldest`, `name`), `cursor`, `limit` (1–200, default 60). Returns `items`, `next_cursor` (`null` on the last page) and `total` |
+| `GET` | `/api/gallery/counts` | Counts for the filter rail: `total`, `sources`, `favourites`, `not_liked`, `videos`, `collections`, `tags`, `loras` (top 500), and `status` (scan state, skipped file names, folders that could not be read, the MediaPilot import) |
 | `POST` | `/api/gallery/scan` | Starts a scan now |
 | `GET` | `/api/gallery/files/{id}` | One file with its settings, `negative` and `has_graph` |
 | `GET` | `/api/gallery/files/{id}/file` | The original file. 404 when it is gone from disk; 400 when its path now leads outside its media folder |
+| `GET` | `/api/gallery/files/{id}/workflow` | The ComfyUI API graph from the `prompt` chunk of a PNG: `{workflow, allowed, reason}`. `allowed` is true only when every node type is one that `apps/ComfyPilot/web/comparison.js` opens (`allowedNodes`) and there are 1–512 nodes; `reason` says why not. With `download=1` it returns the same graph as the attachment `<file name>.workflow.json`, also when `allowed` is false. 404 when the file has no graph (a video, A1111 or InvokeAI file, a damaged or larger than 2 MB chunk) |
+| `GET` | `/api/gallery/files/{id}/request` | The settings for Generate again: `{request, exact, missing}`. For a Generate file whose `outputs/generate/<id>/job.json` still exists, `request` is the saved request and `exact` is true. Else it is built from the indexed settings (prompt, negative, steps, CFG, seed, sampler, scheduler, size if valid, LoRAs matched by file name to the LoRA library, base model matched by file name to an installed base model), `exact` is false and `missing` lists what could not be matched. `request` is `null` when the file has no prompt |
 | `GET` | `/api/gallery/files/{id}/thumb` | A 600 px WebP thumbnail, made on first use. 422 for an image that cannot be read |
 | `POST` | `/api/gallery/like` | `ids` (1–1000), `liked` |
 | `POST` | `/api/gallery/tags` | `ids`, `add`, `remove` (tag names, 1–100 characters). A tag with no files is removed |
@@ -451,7 +452,6 @@ Shutdown `unit` must be one of:
 | `GET` | `/api/docs/sitemap` | Returns `docs/README.md` |
 | `GET` | `/api/docs/file` | Query: `path` (safe relative `.md` only); returns `content` and `source` |
 | `GET` | `/api/docs/assets/{path:path}` | Streams an image beneath `docs/assets`; path excludes the `assets/` prefix |
-| `GET` | `/api/mediapilot/status` | MediaPilot embed/env status summary |
 
 `/api/docs/file` rejects:
 
@@ -461,9 +461,9 @@ Shutdown `unit` must be one of:
 
 Docs content routes return JSON with `content` and `source`. Assets accept PNG, JPEG, GIF, WebP and SVG; invalid paths/types return 400 and missing files return 404.
 
-## MediaPilot API
+## Old MediaPilot links
 
-MediaPilot mounts at `/mediapilot` when available; check `/api/mediapilot/status` first. Its paths do not include `/api`. For example, list images at `/mediapilot/images`. See the [MediaPilot API contract](../components/mediapilot.md#api-request-and-response-contracts) for all routes, query parameters, bulk payloads and responses. Mounted MediaPilot has its own `/mediapilot/openapi.json`, `/mediapilot/docs`, and `/mediapilot/redoc`, subject to its authentication. The Portal schema does not include these mounted routes.
+`GET /mediapilot` and `GET /mediapilot/<path>` answer `308` with `Location: /#gallery`, so an old bookmark opens the Gallery. These redirects need no login.
 
 ## Copilot Sidecar API (Internal Service)
 

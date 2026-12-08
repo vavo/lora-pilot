@@ -14,7 +14,7 @@ CLI availability and account access are separate checks. A token-presence indica
 
 ![The Copilot interface within ControlPilot.](../assets/images/controlpilot/controlpilot-copilot.png)
 
-A useful initial task is to explain a particular configuration file and identify the settings relevant to a planned run. Name the file and describe the question. Review the response against that file before asking for an edit, then inspect any changes before starting training. The drawer is hidden while you use MediaPilot.
+A useful initial task is to explain a particular configuration file and identify the settings relevant to a planned run. Name the file and describe the question. Review the response against that file before asking for an edit, then inspect any changes before starting training.
 
 ## Understand the execution boundary
 

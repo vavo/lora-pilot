@@ -74,24 +74,24 @@ class StartupPersistenceTests(unittest.TestCase):
         for relative in ('apps/Portal', 'docs'):
             self.assertEqual((self.workspace / relative / 'example.txt').read_text(), 'user edit')
 
-    def test_mediapilot_sync_toggle_and_custom_workflow_survive_upgrade(self):
-        source = self.bundle / 'apps/MediaPilot'
-        source.mkdir(parents=True)
-        (source / 'main.py').write_text('version one')
-        result = self.start()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        target = self.workspace / 'apps/MediaPilot'
-        (target / 'comfy_upscale_workflow.json').write_text('custom workflow')
-        (source / 'main.py').write_text('version two')
-        self.env['MEDIAPILOT_SYNC_ON_BOOT'] = '0'
-        result = self.start()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((target / 'main.py').read_text(), 'version one')
-        self.env['MEDIAPILOT_SYNC_ON_BOOT'] = '1'
-        result = self.start()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((target / 'main.py').read_text(), 'version two')
-        self.assertEqual((target / 'comfy_upscale_workflow.json').read_text(), 'custom workflow')
+    def test_an_old_mediapilot_copy_stays_untouched_and_boots(self):
+        old = self.workspace / 'apps/MediaPilot'
+        old.mkdir(parents=True)
+        (old / 'main.py').write_text('old copy')
+        (old / '.env').write_text('MEDIAPILOT_ACCESS_PASSWORD=private-password\n')
+        (old / 'comfy_upscale_workflow.json').write_text('custom workflow')
+        database = self.workspace / 'config/mediapilot/data.db'
+        database.parent.mkdir(parents=True)
+        database.write_text('likes')
+        self.env.update(MEDIAPILOT_ACCESS_PASSWORD='private-password', MEDIAPILOT_SYNC_ON_BOOT='1',
+                        MEDIAPILOT_FORCE_ENV_DEFAULTS='1')
+        for _ in range(2):
+            result = self.start()
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((old / 'main.py').read_text(), 'old copy')
+        self.assertEqual((old / '.env').read_text(), 'MEDIAPILOT_ACCESS_PASSWORD=private-password\n')
+        self.assertEqual((old / 'comfy_upscale_workflow.json').read_text(), 'custom workflow')
+        self.assertEqual(database.read_text(), 'likes')
 
     def test_default_config_is_used_without_override(self):
         result = self.start()
@@ -155,21 +155,6 @@ class StartupPersistenceTests(unittest.TestCase):
             self.assertIn('export CUSTOM_SETTING=keep\n', secrets.read_text())
             self.assertIn('# Windows path C:\\\n', secrets.read_text())
             self.assertIn('export JUPYTER_TOKEN=firstsecond\n', secrets.read_text())
-
-    def test_forced_mediapilot_defaults_keep_password_file_private(self):
-        app_dir = self.workspace / 'apps/MediaPilot'
-        app_dir.mkdir(parents=True)
-        env_file = app_dir / '.env'
-        env_file.write_text('MEDIAPILOT_ACCESS_PASSWORD=private-password\n')
-        env_file.chmod(0o600)
-        self.env['MEDIAPILOT_FORCE_ENV_DEFAULTS'] = '1'
-        result = subprocess.run(
-            ['bash', '-c', 'umask 022; source "$1"', 'bootstrap', str(self.bundle / 'bootstrap.sh')],
-            env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(stat.S_IMODE(env_file.stat().st_mode), 0o600)
-        self.assertIn('MEDIAPILOT_ACCESS_PASSWORD=private-password\n', env_file.read_text())
-        self.assertIn(f'MEDIAPILOT_OUTPUT_DIR={self.workspace}/outputs/comfy\n', env_file.read_text())
 
     def test_persisted_config_command_and_venv_survive_two_starts(self):
         custom = self.workspace / 'config' / 'custom supervisor.conf'
