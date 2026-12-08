@@ -624,23 +624,29 @@
   async function createCollection(name) {
     name = String(name || "").trim();
     if (!name) { G.colError = "Type a name first."; renderRail(); return; }
-    try { await post("/api/gallery/collections", {name}); G.newName = ""; G.colError = ""; await refreshCounts(true); }
-    catch (error) { G.colError = errorText(error).text; renderRail(); }
+    const screen = G.screen;
+    try { await post("/api/gallery/collections", {name}); if (!alive(screen)) return; G.newName = ""; G.colError = ""; await refreshCounts(true); }
+    catch (error) { if (!alive(screen)) return; G.colError = errorText(error).text; renderRail(); }
   }
   async function renameCollection(col, name) {
     name = String(name || "").trim();
     if (!name || name === col.name) { G.renaming = null; renderRail(); return; }
-    try { await post(`/api/gallery/collections/${col.id}`, {name}, "PATCH"); G.renaming = null; G.colError = ""; await refreshCounts(true); }
-    catch (error) { G.colError = errorText(error).text; G.renaming = null; renderRail(); }
+    const screen = G.screen;
+    // A late answer ends only its own rename, never one started since for another collection.
+    const done = () => { if (G.renaming === col.id) G.renaming = null; };
+    try { await post(`/api/gallery/collections/${col.id}`, {name}, "PATCH"); if (!alive(screen)) return; done(); G.colError = ""; await refreshCounts(true); }
+    catch (error) { if (!alive(screen)) return; G.colError = errorText(error).text; done(); renderRail(); }
   }
   async function deleteCollection(col) {
     if (!window.confirm?.(`Delete the collection "${col.name}"? The ${plural(col.count, "file", "files")} stay in the Gallery.`)) return;
+    const screen = G.screen;
     try {
       await post(`/api/gallery/collections/${col.id}`, {}, "DELETE");
+      if (!alive(screen)) return;
       G.colError = "";
       if (String(G.f.collection) === String(col.id)) await setFilters({collection: ""});
       await refreshCounts(true);
-    } catch (error) { G.colError = errorText(error).text; renderRail(); }
+    } catch (error) { if (!alive(screen)) return; G.colError = errorText(error).text; renderRail(); }
   }
   function setRail(open) {
     G.railOpen = open;
@@ -962,7 +968,9 @@
     store.set(item.id, {state: "checking"}); if (lb) renderPanel();
     try {
       const result = await screen.json(`/api/gallery/files/${item.id}/workflow`);
+      if (!alive(screen)) return "gone";
       if (result?.allowed && result.workflow) {
+        if (G.lb !== lb || lb?.id !== item.id) { store.delete(item.id); return "gone"; }  // The user moved on: don't leave the Gallery.
         window.pendingComfyWorkflow = {workflow: result.workflow, kind: "gallery", token: window.randomHexId(), download: `/api/gallery/files/${item.id}/workflow?download=1`};
         store.delete(item.id);
         window.loadSection("comfyui");
@@ -988,6 +996,7 @@
       const result = await screen.json(`/api/gallery/files/${item.id}/request`);
       if (!alive(screen)) return "gone";
       lb.busy = false;
+      if (G.lb !== lb || lb.id !== item.id) { if (G.lb === lb) renderPanel(); return "gone"; }  // The user moved on: don't leave the Gallery.
       if (!result?.request) {
         lb.req.set(item.id, {state: "none", text: `Generate again is not possible. ${(result?.missing || []).join(" ") || "The file has no saved settings."}`});
         renderPanel();
@@ -1119,6 +1128,6 @@
     await load(true);
   };
   window.stopGallery = () => { G = null; R = null; };
-  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, load, loadMore, refreshCounts,
+  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, renameCollection, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};
 })();
