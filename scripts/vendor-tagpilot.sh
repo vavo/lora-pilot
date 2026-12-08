@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Vendor TagPilot into apps/TagPilot as one unchanged file.
 # Usage: scripts/vendor-tagpilot.sh <full-commit-sha> [repo-url-or-path]
-# The repo defaults to $TAGPILOT_REPO_URL, then the public TagPilot repository.
+# The repo defaults to $TAGPILOT_REPO_URL, then the upstream repository vavo/TagPilot.
+# The commit must be on a branch, a tag or an open pull request head (refs/pull/<n>/head) of that repo.
 set -euo pipefail
 
-DEFAULT_REPO="https://github.com/marospekarik/TagPilot.git"
+DEFAULT_REPO="https://github.com/vavo/TagPilot.git"
 COMMIT="${1:-}"
 REPO="${2:-${TAGPILOT_REPO_URL:-${DEFAULT_REPO}}}"
 
@@ -25,11 +26,10 @@ trap 'rm -rf "${TMP_DIR}"' EXIT
 echo "Fetching ${REPO} at ${COMMIT}..."
 git init --quiet "${TMP_DIR}/src"
 git -C "${TMP_DIR}/src" remote add origin "${REPO}"
-if ! git -C "${TMP_DIR}/src" fetch --quiet origin "${COMMIT}" 2>/dev/null; then
-  # Some servers refuse a fetch by sha. Fetch every branch and check the commit is there.
-  git -C "${TMP_DIR}/src" fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*'
-fi
-if ! git -C "${TMP_DIR}/src" cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+# Fetch named refs only, not the sha itself: GitHub can serve a sha from another repo of the fork network.
+git -C "${TMP_DIR}/src" fetch --quiet origin \
+  '+refs/heads/*:refs/remotes/origin/*' '+refs/tags/*:refs/tags/*' '+refs/pull/*/head:refs/remotes/pull/*'
+if [[ -z "$(git -C "${TMP_DIR}/src" for-each-ref --contains "${COMMIT}" 2>/dev/null)" ]]; then
   echo "Commit ${COMMIT} does not exist in ${REPO}." >&2
   exit 1
 fi
