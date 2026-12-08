@@ -368,4 +368,27 @@ test('a late collection rename answer leaves a rename started since for another 
   release();
   await renaming;
   assert.equal(t.page.state().renaming, 8);
+  t.answers['/api/gallery/collections/7:PATCH'] = () => new Promise((_, reject) => { release = () => reject(new Error(JSON.stringify({detail: 'Name taken'}))); });
+  const failing = t.page.renameCollection(col, 'Huts');
+  t.page.state().renaming = 8;
+  release();
+  await failing;
+  assert.equal(t.page.state().renaming, 8);
+  assert.equal(t.page.state().colError, 'Could not rename “Cabins”. Name taken');
+});
+
+test('a late Generate again answer for one image leaves the pending request for another busy', async () => {
+  const held = {};
+  const t = await mount({'/api/gallery/files/1/request:GET': () => new Promise(resolve => { held[1] = () => resolve({request: null, missing: []}); }),
+    '/api/gallery/files/2/request:GET': () => new Promise(resolve => { held[2] = () => resolve({request: null, missing: []}); })});
+  t.page.openLightbox(1);
+  const first = t.page.generateAgain(t.page.state().items[0]);
+  t.page.state().lb.id = 2;
+  const second = t.page.generateAgain(t.page.state().items[1]);
+  held[1]();
+  await first;
+  assert.equal(t.page.state().lb.busy, 2, "A's answer must not clear B's busy state");
+  held[2]();
+  await second;
+  assert.equal(t.page.state().lb.busy, false);
 });

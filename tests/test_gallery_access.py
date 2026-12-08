@@ -167,6 +167,14 @@ class GalleryAccessTests(unittest.TestCase):
         self.assert_locked()
         os.environ[gallery_access.KEY] = 'first'  # Changed back: the old session stays ended.
         self.assert_locked()
+        self.client.post('/api/gallery/auth/login', json={'password': 'first'})
+        old = self.client.cookies.get(gallery_access.COOKIE)
+        os.environ[gallery_access.KEY] = 'second'
+        with TestClient(portal.app) as other:  # Another browser, with no old cookie, sees the new password first.
+            self.assertEqual(other.get('/api/gallery/auth/status').json()['authenticated'], False)
+        os.environ[gallery_access.KEY] = 'first'
+        self.client.cookies.set(gallery_access.COOKIE, old)
+        self.assert_locked()
 
     def test_concurrent_logins_at_the_session_cap_all_succeed(self):
         import threading
