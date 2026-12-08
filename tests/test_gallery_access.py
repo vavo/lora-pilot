@@ -165,6 +165,26 @@ class GalleryAccessTests(unittest.TestCase):
         self.assert_open()
         os.environ[gallery_access.KEY] = 'second'
         self.assert_locked()
+        os.environ[gallery_access.KEY] = 'first'  # Changed back: the old session stays ended.
+        self.assert_locked()
+
+    def test_concurrent_logins_at_the_session_cap_all_succeed(self):
+        import threading
+        os.environ[gallery_access.KEY] = 'secret'
+        statuses = []
+        with patch.object(gallery_access, 'MAX_SESSIONS', 3), patch.dict(gallery_access.SESSIONS, clear=True):
+            def login():
+                client = TestClient(portal.app)
+                for _ in range(4):
+                    statuses.append(client.post('/api/gallery/auth/login', json={'password': 'secret'}).status_code)
+                client.close()
+            threads = [threading.Thread(target=login) for _ in range(6)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(30)
+            self.assertLessEqual(len(gallery_access.SESSIONS), 3)
+        self.assertEqual(statuses, [200] * 24)
 
     def test_the_auth_routes_and_other_api_routes_stay_reachable_while_the_gallery_is_locked(self):
         os.environ[gallery_access.KEY] = 'secret'
