@@ -209,10 +209,11 @@ async function confirmDatasetDelete() {
   state.busy = true; state.error = ""; renderDatasetDelete();
   try {
     await screen.json(`/api/datasets/${encodeURIComponent(state.d.name)}`, { method: "DELETE" });
+    if (!screen.active) return;
     dsNote = `Deleted ${state.d.display || state.d.name}.`;
     if (dsSelectedName === state.d.name) dsSelectedName = null;
-    state.opener = null;
-    document.getElementById("dl-delete").close();
+    // A late answer closes only its own dialog, never one opened since for another dataset.
+    if (dsDel === state) { state.opener = null; document.getElementById("dl-delete").close(); }
     await loadDatasets();
   } catch (e) {
     if (!screen.active || dsDel !== state) return;

@@ -1,5 +1,6 @@
 import hashlib
 import json
+import shutil
 import struct
 import tempfile
 import time
@@ -254,8 +255,55 @@ class DeleteTests(Base):
         self.assertTrue((self.workspace / 'datasets/1_foo/generation.json').exists())
         self.assertTrue((self.queue.root / self.by_name('bar')['runs'][0]).exists())
 
+    def test_a_published_weight_that_cannot_be_removed_keeps_the_record_and_runs(self):
+        # vavo, #43: unlink raised PermissionError, but the run and the record were removed and delete said "deleted".
+        weight = self.models / 'loras' / self.file
+        real_unlink = Path.unlink
+
+        def unlink(path, *args, **kwargs):
+            if path == weight:
+                raise PermissionError(13, 'Permission denied')
+            return real_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', unlink), self.assertRaises(HTTPException) as caught:
+            self.records.delete(self.foo['id'])
+        self.assertEqual(caught.exception.status_code, 500)
+        self.assertTrue(weight.exists())
+        self.assertTrue(self.records._path(self.foo['id']).exists())
+        for run_id in self.foo['runs']:
+            self.assertTrue((self.queue.root / run_id).exists())
+        item = self.records.get(self.foo['id'])
+        self.assertFalse(item['deleting'])  # The user can try again.
+        self.assertNotEqual(item['status'], 'deleting')
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')  # The retry works.
+        self.assertFalse(weight.exists())
+        self.assertFalse(self.records._path(self.foo['id']).exists())
+
+    def test_a_run_folder_that_cannot_be_removed_keeps_the_record(self):
+        with patch.object(shutil, 'rmtree', side_effect=PermissionError(13, 'Permission denied')), \
+                self.assertRaises(HTTPException):
+            self.records.delete(self.foo['id'])
+        self.assertTrue(self.records._path(self.foo['id']).exists())
+        self.assertFalse(self.records.get(self.foo['id'])['deleting'])
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+
+    def test_a_weight_that_is_already_gone_counts_as_removed(self):
+        # The file goes away between the check and the unlink: that still counts as removed.
+        weight = self.models / 'loras' / self.file
+        real_unlink = Path.unlink
+
+        def unlink(path, *args, **kwargs):
+            if path == weight:
+                real_unlink(path)
+                raise FileNotFoundError(2, 'No such file')
+            return real_unlink(path, *args, **kwargs)
+
+        with patch.object(Path, 'unlink', unlink):
+            self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+        self.assertFalse(self.records._path(self.foo['id']).exists())
+
     def test_crash_after_files_leaves_deleting_record_and_second_delete_finishes(self):
-        with patch.object(LoraRecords, '_delete_runs', side_effect=OSError('crash')), self.assertRaises(OSError):
+        with patch.object(LoraRecords, '_delete_runs', side_effect=RuntimeError('crash')), self.assertRaises(RuntimeError):
             self.records.delete(self.foo['id'])
         item = self.records.get(self.foo['id'])
         self.assertTrue(item['deleting'])

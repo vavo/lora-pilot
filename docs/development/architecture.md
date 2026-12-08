@@ -793,4 +793,4 @@ Was this helpful? [Suggest improvements on GitHub Discussions](https://github.co
 
 ## Vendored TagPilot
 
-`apps/TagPilot` is vendored from the TagPilot repository as `index.html`, `lora-pilot.json` and `UPSTREAM`. Do not edit these files by hand. Run `scripts/vendor-tagpilot.sh <commit>` to change the pinned commit; `tests/test_tagpilot_vendor.py` checks the file hash.
+`apps/TagPilot` is vendored from [vavo/TagPilot](https://github.com/vavo/TagPilot) as `index.html`, `lora-pilot.json` and `UPSTREAM`. Do not edit these files by hand. Run `scripts/vendor-tagpilot.sh <commit>` to change the pinned commit; `tests/test_tagpilot_vendor.py` checks the file hash. The commit must be on a branch, a tag or a pull request head (`refs/pull/<n>/head`) of vavo/TagPilot. The script refuses a commit that only a fork has.
