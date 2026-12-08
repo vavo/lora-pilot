@@ -79,6 +79,8 @@
     return {text: "ControlPilot did not answer. Check the connection and try again.", definite: false};
   }
   const isBuilding = error => /Gallery index/i.test(errorText(error).text);
+  // A MediaPilot password from before the upgrade still guards the Gallery (403 with gallery_locked).
+  const isLocked = error => { try { return JSON.parse(String(error?.message || error)).gallery_locked === true; } catch { return false; } };
 
   // Why Upscale is off for these files, or "".
   function upscaleBlock(files) {
@@ -185,7 +187,8 @@
     } catch (error) {
       if (!alive(screen) || token !== G.token) return;
       G.loadingMore = false;
-      if (G.items.length) { G.stale = true; }
+      if (isLocked(error)) { G.items = []; G.next = null; G.total = 0; G.sel.clear(); G.phase = "locked"; G.errorMsg = ""; }
+      else if (G.items.length) { G.stale = true; }
       else {
         G.phase = isBuilding(error) ? "building" : "error";
         G.errorMsg = errorText(error).text;
@@ -334,11 +337,17 @@
       refreshAfterChange();
     });
   }
+  // A bulk answer belongs to the ids that were sent. The selection can change while the request runs.
+  function patchSent(ids, field, change) {
+    const sent = new Set(ids);
+    for (const item of G.items) if (sent.has(item.id)) item[field] = change(item[field]);
+    for (const [id, d] of G.lb?.detail || []) if (sent.has(id) && d && Array.isArray(d[field])) d[field] = change(d[field]);
+  }
   function bulkTags(add, remove) {
     const ids = [...G.sel];
     return guarded("tags", async () => {
       await post("/api/gallery/tags", {ids, add, remove});
-      for (const item of G.items) if (G.sel.has(item.id)) item.tags = [...new Set([...(item.tags || []).filter(t => !remove.includes(t)), ...add])].sort();
+      patchSent(ids, "tags", tags => [...new Set([...(tags || []).filter(t => !remove.includes(t)), ...add])].sort());
       say(add.length ? `Tag "${add[0]}" added to ${plural(ids.length, "file", "files")}.` : `Tag "${remove[0]}" removed from ${plural(ids.length, "file", "files")}.`);
       refreshAfterChange();
       if (G.lb) renderLightbox();
@@ -352,11 +361,11 @@
       await post(`/api/gallery/collections/${id}/files`, {ids, remove});
       const label = name || G.counts?.collections?.find(c => String(c.id) === String(id))?.name || "the collection";
       say(`${plural(ids.length, "file", "files")} ${remove ? "removed from" : "added to"} ${label}.`);
-      for (const item of G.items) if (G.sel.has(item.id)) {
-        const set = new Set(item.collections || []);
+      patchSent(ids, "collections", list => {
+        const set = new Set(list || []);
         remove ? set.delete(Number(id)) : set.add(Number(id));
-        item.collections = [...set];
-      }
+        return [...set];
+      });
       await refreshAfterChange();
       if (G.lb) renderLightbox();
     });
@@ -484,7 +493,7 @@
   /* ---------- Page chrome: head, meta, notices, state ---------- */
   function renderHead() {
     const c = G.counts;
-    setText(R.total, !c ? "Loading…" : `${num(c.total)} ${c.total === 1 ? "file" : (c.videos ? "files" : "images")}${c.status?.scanning ? " · checking for new files…" : ""}`);
+    setText(R.total, G.phase === "locked" ? "Locked" : !c ? "Loading…" : `${num(c.total)} ${c.total === 1 ? "file" : (c.videos ? "files" : "images")}${c.status?.scanning ? " · checking for new files…" : ""}`);
   }
   function syncMeta() {
     const shown = G.items.length;
@@ -512,12 +521,40 @@
     const kids = [];
     const filtered = isFiltered(G.f);
     if (G.phase === "building") kids.push(stateCard("The Gallery is building its index…", "This takes a short while the first time. ControlPilot tries again by itself.", btn("Try again", () => load(false), {key: "retry"})));
+    else if (G.phase === "locked") kids.push(G.lockCard ||= lockedCard()); // One card: a re-render keeps the typed password.
     else if (G.phase === "error") kids.push(stateCard("The Gallery could not load", G.errorMsg, btn("Try again", () => load(false), {key: "retry"})));
     else if (G.phase === "ready" && !G.items.length && !filtered && G.counts?.total === 0) {
       kids.push(stateCard("No images yet", "Images and videos you make in Generate show up here. Files that ComfyUI saves show up too.", h("a", {class: "btn primary", href: "#generate", "data-open-section": "generate", text: "Go to Generate"})));
     } else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
+    if (G.phase !== "locked") G.lockCard = null;
     place(R.state, kids);
     R.state.hidden = !kids.length;
+  }
+  function lockedCard() {
+    const input = h("input", {class: "input", type: "password", key: "unlock-input", "aria-label": "Gallery password", placeholder: "Gallery password", autocomplete: "current-password"});
+    const note = h("p", {class: "gal-small", role: "alert"});
+    let sending = false;
+    const unlock = async () => {
+      if (sending) return; // Enter twice sends one login.
+      const screen = G.screen;
+      sending = true;
+      try { await post("/api/gallery/auth/login", {password: input.value}); }
+      catch (error) {
+        sending = false;
+        if (!alive(screen)) return;
+        setText(note, errorText(error).definite ? "That password is not right. Try again." : errorText(error).text);
+        input.focus?.(); input.select?.();
+        return;
+      }
+      if (!alive(screen)) return;
+      await refreshCounts(true); load(false);
+    };
+    // A form: Enter in the field submits once, and password managers recognise it.
+    return h("form", {class: "gal-card-state", key: "unlock-form", on: {submit: event => { event.preventDefault?.(); unlock(); }}},
+      h("h2", {text: "The Gallery has a password"}),
+      h("p", {text: "This workspace kept its MediaPilot password. Enter it to open the Gallery."}),
+      h("div", {class: "gal-tags"}, input, h("button", {type: "submit", class: "btn primary", key: "unlock", text: "Open Gallery"})),
+      note);
   }
   const stateCard = (title, text, action) => h("div", {class: "gal-card-state"}, h("h2", {text: title}), h("p", {text}), action);
 
@@ -1082,6 +1119,6 @@
     await load(true);
   };
   window.stopGallery = () => { G = null; R = null; };
-  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, load, loadMore, refreshCounts,
+  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};
 })();

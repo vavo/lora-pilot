@@ -2,9 +2,10 @@
 
 One background thread scans both folders at start and every 60 s, reads new or changed files and drops files that
 are gone. Save to Gallery and finished upscales add their file at once. Files never move: likes, tags and
-collections are rows in config/gallery/gallery.db. The first complete scan imports MediaPilot's likes, and each
-MediaPilot folder becomes a collection, in one transaction that runs once. MediaPilot itself is no longer part of
-LoRA Pilot: the Gallery page replaced it.
+collections are rows in config/gallery/gallery.db. The first scan that reads every folder imports MediaPilot's likes,
+and each MediaPilot folder becomes a collection, in one transaction that runs once. A liked or collected file that the
+scan could not index yet (still written, unreadable) stays in import_pending, and later scans apply it once.
+MediaPilot itself is no longer part of LoRA Pilot: the Gallery page replaced it.
 """
 import base64
 import json
@@ -85,6 +86,8 @@ CREATE TABLE IF NOT EXISTS collection_files (
   collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
   file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, PRIMARY KEY (collection_id, file_id));
 CREATE INDEX IF NOT EXISTS collection_files_file ON collection_files (file_id);
+CREATE TABLE IF NOT EXISTS import_pending (root TEXT NOT NULL, path TEXT NOT NULL, collection_id INTEGER NOT NULL
+  DEFAULT 0, PRIMARY KEY (root, path, collection_id));
 CREATE TABLE IF NOT EXISTS upscales (id TEXT PRIMARY KEY, file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
   name TEXT NOT NULL, prompt_id TEXT NOT NULL, status TEXT NOT NULL, error TEXT, unconfirmed INTEGER NOT NULL DEFAULT 0,
   output_id INTEGER REFERENCES files(id) ON DELETE SET NULL, created_at TEXT NOT NULL, finished_at TEXT);
@@ -211,6 +214,7 @@ class Gallery:
         self.ready = False
         self.state = dict(scanning=False, last_scan_at=None, last_scan_seconds=None, skipped_names=0,
                           unreadable_folders=[], error=None, rebuilt_at=None)
+        self.found = None  # {root: {path: stat}} of the last scan that read every folder, for the import.
         self.slow_since = None
         self.busy_timeout = 10  # Seconds a reader or writer waits for a lock; a network volume can be slow.
 
@@ -377,14 +381,16 @@ class Gallery:
         started = time.monotonic()
         self.state['scanning'] = True
         try:
-            skipped, unreadable = 0, []
+            skipped, unreadable, seen = 0, [], {}
             for root_name, root in self.roots.items():
                 if not root.is_dir():
                     continue  # A missing or unmounted folder must not empty the index.
                 found, incomplete, names = self.walk(root)
                 skipped += names
                 unreadable += [f'{root_name}/{path}'.rstrip('/') for path in sorted(incomplete)]
+                seen[root_name] = found
                 self.sync(root_name, root, found, incomplete)
+            self.found = None if unreadable else seen
             self.state.update(last_scan_at=now(), last_scan_seconds=round(time.monotonic() - started, 2),
                               skipped_names=skipped, unreadable_folders=unreadable[:20])
             return True
@@ -449,8 +455,13 @@ class Gallery:
     def import_mediapilot(self):
         """Once: MediaPilot likes become favourites and each MediaPilot folder a collection. Files stay where they are.
 
-        It runs in one transaction after a complete scan. A crash rolls it back and the next start runs it again.
+        It runs in one transaction after a scan that read every folder. A crash rolls it back and the next start runs
+        it again. Each liked or collected file on disk becomes one import_pending row. The import applies a row once its
+        file is indexed and then deletes it (retry_import), so a like the user removes later never comes back.
         """
+        found = self.found
+        if found is None:
+            return False  # The last scan missed a folder: wait for one that read them all.
         with self.reading() as db:
             if db.execute("SELECT 1 FROM meta WHERE key = 'mediapilot_import'").fetchone():
                 return False
@@ -473,13 +484,14 @@ class Gallery:
         with self.writing() as db:
             if db.execute("SELECT 1 FROM meta WHERE key = 'mediapilot_import'").fetchone():
                 return False
+            pending = set()
+            comfy = found.get('comfy', {})
             for key in likes:
                 prefix, _, path = key.partition('/')
                 if prefix in ('output', 'invoke') and path:
-                    db.execute('UPDATE files SET liked = 1 WHERE root = ? AND path = ?',
-                               ('comfy' if prefix == 'output' else 'invoke', path))
+                    pending.add(('comfy' if prefix == 'output' else 'invoke', path, 0))
                 else:  # Older MediaPilot versions kept only the file name; it liked that name in every folder.
-                    db.execute("UPDATE files SET liked = 1 WHERE root = 'comfy' AND name = ?", (key,))
+                    pending.update(('comfy', path, 0) for path in comfy if path.rpartition('/')[2] == key)
             folders = sorted(on_disk | {row[0] for row in db.execute(
                 "SELECT DISTINCT folder FROM files WHERE root = 'comfy' AND source = 'comfy' AND folder != ''")
                 if row[0].split('/')[0] not in OWN_FOLDERS})
@@ -488,11 +500,36 @@ class Gallery:
                 db.execute('INSERT OR IGNORE INTO collections (name, created_at, imported_from) VALUES (?, ?, ?)',
                            (name, now(), folder))
                 collection = db.execute('SELECT id FROM collections WHERE name = ?', (name,)).fetchone()[0]
-                db.execute('INSERT OR IGNORE INTO collection_files (collection_id, file_id) '
-                           "SELECT ?, id FROM files WHERE root = 'comfy' AND folder = ?", (collection, folder))
+                pending.update(('comfy', path, collection) for path in comfy if path.rpartition('/')[0] == folder)
+            db.executemany('INSERT OR IGNORE INTO import_pending (root, path, collection_id) VALUES (?, ?, ?)', pending)
             db.execute("INSERT INTO meta (key, value) VALUES ('mediapilot_import', ?)",
                        (json.dumps(dict(at=now(), note=note, collections=len(folders))),))
+            self.apply_pending(db, found)
         return True
+
+    def retry_import(self):
+        """Apply the import rows whose file a later scan indexed. Rows of a file that is gone from disk are dropped."""
+        found = self.found
+        if found is None:
+            return  # A folder could not be read: its files may still be there.
+        with self.reading() as db:
+            if not db.execute('SELECT 1 FROM import_pending LIMIT 1').fetchone():
+                return
+        with self.writing() as db:
+            self.apply_pending(db, found)
+
+    def apply_pending(self, db, found):
+        for root, path, collection in db.execute('SELECT root, path, collection_id FROM import_pending').fetchall():
+            row = db.execute('SELECT id FROM files WHERE root = ? AND path = ?', (root, path)).fetchone()
+            if row is None and path in found.get(root, {}):
+                continue  # On disk but not indexed yet (still written or unreadable): the next scan retries.
+            if row is not None and collection:
+                db.execute('INSERT OR IGNORE INTO collection_files (collection_id, file_id) SELECT id, ? FROM collections '
+                           'WHERE id = ?', (row[0], collection))
+            elif row is not None:
+                db.execute('UPDATE files SET liked = 1 WHERE id = ?', (row[0],))
+            db.execute('DELETE FROM import_pending WHERE root = ? AND path = ? AND collection_id = ?',
+                       (root, path, collection))
 
     def folders(self):
         """MediaPilot's folders: every folder under outputs/comfy, also empty ones, except LoRA Pilot's own."""
@@ -516,8 +553,8 @@ class Gallery:
     def step(self):
         if not self.ready:
             self.open()
-        if self.scan():
-            self.import_mediapilot()
+        if self.scan() and not self.import_mediapilot():
+            self.retry_import()
 
     def work(self):
         next_scan = 0.0
