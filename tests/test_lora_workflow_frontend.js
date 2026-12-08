@@ -162,10 +162,10 @@ test('Start is blocked until captions are done, and while a run is active or a f
 test('check cards say only what is known', () => {
   const bases = [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}];
   const ids = cards => plain(cards.map(c => `${c.id}:${c.tone}`));
-  assert.deepEqual(ids(L.checkCards(item(), {missing: [], conflicts: []}, bases, null)), ['gpu:ok', 'base:ok', 'captions:ok', 'trigger:ok']);
+  assert.deepEqual(ids(L.checkCards(item(), {missing: [], conflicts: []}, bases, null)), ['gpu:ok', 'base:ok', 'captions:ok']);
   assert.deepEqual(ids(L.checkCards(item({trigger: ''}), {missing: [{model_name: 'sdxl-vae'}], conflicts: ['ComfyUI is busy.']}, bases, null)), ['gpu:warn', 'base:warn', 'captions:ok']);
-  assert.deepEqual(ids(L.checkCards(item(), null, bases, null, 'No config')), ['gpu:warn', 'captions:ok', 'trigger:ok']);
-  assert.deepEqual(ids(L.checkCards(item(), null, bases, null)), ['gpu:wait', 'captions:ok', 'trigger:ok']);
+  assert.deepEqual(ids(L.checkCards(item(), null, bases, null, 'No config')), ['gpu:warn', 'captions:ok']);
+  assert.deepEqual(ids(L.checkCards(item(), null, bases, null)), ['gpu:wait', 'captions:ok']);
   assert.match(L.checkCards(item(), {missing: [{model_name: 'sdxl-vae'}]}, bases)[1].text, /sdxl-vae/);
 });
 
@@ -318,4 +318,94 @@ test('builder hand-off: a failed PATCH opens the Dataset stage, and the LoRA pag
   const page = file('js/lora-page.js');
   assert.match(page, /note: window\.pendingLorasNote \|\| ""\};\n\s*window\.pendingLorasNote = null;/);
   assert.match(page, /if \(P\.note\) \{ P\.host\.append\(.*P\.note = ""; \}/);
+});
+
+// ---- Runs stage: estimate, Advanced, late answers ----
+const GIB = 1024 ** 3;
+const preset = (extra = {}) => ({steps: 1200, seconds: 4500, cost_usd: 0.58, checkpoint_bytes: GIB, basis: 'Measured: maya took this on RTX 3090.', reason: '', cost_reason: '', ...extra});
+const answer = (extra = {}) => ({profile: 'regular', family: 'sdxl', gpu: 'RTX 3090', hourly_usd: 0.44,
+  presets: {quick_test: preset(), regular: preset({seconds: 9000, cost_usd: 1.15}), high_quality: preset({seconds: null, cost_usd: null, basis: '', reason: 'No finished run yet.'})},
+  disk: {free_bytes: 200 * GIB, launch_bytes: 2 * GIB, checkpoint_bytes: GIB, error: '', block: false, low: false},
+  trigger: {trigger: 'mayaxp', captions: 12, with_trigger: 12, starts: 12, error: ''}, ...extra});
+const cardIds = cards => plain(cards).map(c => `${c.id}:${c.tone}`);
+
+test('a preset shows time and cost only when the answer has them, never ~0', () => {
+  const ok = L.presetView('regular', answer(), 'ok');
+  assert.equal(ok.time, '~2 h 30 min');
+  assert.equal(ok.detail, '~$1.15 on this pod · 1,200 steps');
+  assert.equal(L.startLabel('regular', ok), 'Start Balanced run · ~2 h 30 min');
+  const none = L.presetView('high_quality', answer(), 'ok');
+  assert.equal(none.time, ''); assert.equal(none.quiet, 'No time estimate yet'); assert.equal(none.tip, 'No finished run yet.');
+  assert.equal(L.startLabel('high_quality', none), 'Start Best run');
+  const noCost = answer(); noCost.presets.regular.cost_usd = null; noCost.presets.regular.cost_reason = 'Not on a RunPod pod.';
+  const v = L.presetView('regular', noCost, 'ok');
+  assert.equal(v.time, '~2 h 30 min'); assert.doesNotMatch(v.detail, /\$/); assert.match(v.tip, /Not on a RunPod pod/);
+  const zero = answer(); zero.presets.regular.seconds = 0; zero.presets.regular.cost_usd = 0;
+  assert.doesNotMatch(JSON.stringify(L.presetView('regular', zero, 'ok')), /~0/);
+  for (const state of ['pending', 'invalid', 'error']) assert.equal(L.presetView('regular', answer(), state, 'boom').time, '');
+  assert.equal(L.presetView('regular', null, 'error', 'boom').tip, 'boom');
+});
+
+test('a failed read gives a warn card with no number and never blocks Start', () => {
+  const bad = answer({disk: {free_bytes: null, error: 'Free space did not read: x', block: false}, trigger: {trigger: 'mayaxp', captions: null, with_trigger: null, starts: null, error: 'A caption did not read: y'}});
+  assert.deepEqual(cardIds(L.estimateCards(item(), bad, '', 'regular')), ['disk:warn', 'trigger:warn']);
+  const cards = plain(L.estimateCards(item(), bad, '', 'regular'));
+  assert.match(cards[0].text, /did not read/); assert.equal(cards[1].title, 'Captions not checked');
+  assert.deepEqual(cardIds(L.estimateCards(item(), null, 'Network down', 'regular')), ['disk:warn', 'trigger:warn']);
+  assert.deepEqual(plain(L.estimateBlockers(bad, {})), []);
+  assert.deepEqual(plain(L.estimateBlockers(null, {})), []);
+});
+
+test('disk block blocks Start, low only warns, and the card uses the selected preset', () => {
+  const block = answer({disk: {free_bytes: GIB, launch_bytes: 3 * GIB, checkpoint_bytes: GIB, error: '', block: true, low: true}});
+  assert.equal(plain(L.estimateCards(item(), block, '', 'regular'))[0].tone, 'bad');
+  assert.match(L.estimateCards(item(), block, '', 'regular')[0].text, /refuse/);
+  assert.equal(L.estimateBlockers(block, {}).length, 1);
+  const low = answer({disk: {free_bytes: 2.5 * GIB, launch_bytes: 2 * GIB, checkpoint_bytes: GIB, error: '', block: false, low: true}});
+  assert.equal(plain(L.estimateCards(item(), low, '', 'regular'))[0].tone, 'warn');
+  assert.deepEqual(plain(L.estimateBlockers(low, {})), []);
+  const ok = plain(L.estimateCards(item(), answer(), '', 'regular'))[0];
+  assert.equal(ok.title, 'Disk has room'); assert.equal(ok.text, 'About 1.0 GB for checkpoints; 200 GB free.');
+  const none = answer(); none.presets.regular.checkpoint_bytes = null;
+  assert.equal(plain(L.estimateCards(item(), none, '', 'regular'))[0].text, '200 GB free.');
+});
+
+test('trigger card: none, in every caption, missing in some, never blocks', () => {
+  assert.deepEqual(cardIds(L.estimateCards(item({trigger: ''}), answer({trigger: null}), '', 'regular')), ['disk:ok']);
+  const every = plain(L.estimateCards(item(), answer(), '', 'regular'))[1];
+  assert.equal(every.title, 'Trigger word is in captions'); assert.equal(every.word, 'mayaxp'); assert.equal(every.text, 'starts every caption.');
+  const some = answer(); some.trigger.starts = 5;
+  assert.equal(plain(L.estimateCards(item(), some, '', 'regular'))[1].text, 'is in every caption.');
+  const miss = answer(); miss.trigger.with_trigger = 9;
+  const card = plain(L.estimateCards(item(), miss, '', 'regular'))[1];
+  assert.equal(card.tone, 'warn'); assert.equal(card.title, 'Trigger word missing in 3 captions');
+  assert.deepEqual(plain(L.estimateBlockers(miss, {})), []);
+});
+
+test('late answer: it counts only for the same body; a preset click keeps it', () => {
+  const body = (o = {}) => L.estimateBody(item(), {profile: 'regular', base_model: 'realvisxl-v5', ...o});
+  const key = L.estimateKey(body());
+  assert.equal(body().trigger, 'mayaxp');
+  assert.ok(L.estimateIsCurrent(key, L.estimateKey(body({profile: 'quick_test'}))));
+  assert.ok(!L.estimateIsCurrent(key, L.estimateKey(body({base_model: 'other'}))));
+  assert.ok(!L.estimateIsCurrent(key, L.estimateKey(body({hardware: {network_dim: 64}}))));
+  const page = file('js/lora-page.js');
+  assert.match(page, /if \(P !== page \|\| !page\.screen\.active \|\| key !== estKey\(\)\) return;/);
+  assert.match(page, /"\/api\/training\/estimate"/);
+});
+
+test('Advanced: untouched sends today\'s body, a change adds only that field, out of range fails', () => {
+  const plainBody = {dataset_name: '1_ds', output_name: 'maya', family: 'sdxl', profile: 'regular', base_model: 'realvisxl-v5'};
+  const sug = {train_batch_size: 2, gradient_accumulation_steps: 2, network_dim: 48};
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {}, sug)})), plainBody);
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '48'}, sug)})), plainBody);
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '64'}, sug)})), {...plainBody, hardware: {network_dim: 64}});
+  assert.deepEqual(Object.keys(L.hardwareProblems('sdxl', {network_dim: '3', train_batch_size: '9', gradient_accumulation_steps: '1.5'})).sort(), ['gradient_accumulation_steps', 'network_dim', 'train_batch_size']);
+  assert.deepEqual(plain(L.hardwareProblems('sdxl', {network_dim: '4', train_batch_size: '8'})), {});
+  assert.deepEqual(plain(L.hardwareProblems('sdxl', {blocks_to_swap: '99'})), {});
+  assert.deepEqual(plain(Object.keys(L.hardwareProblems('hunyuan_image21', {blocks_to_swap: '19'}))), ['blocks_to_swap']);
+  assert.deepEqual(plain(Object.keys(L.hardwareProblems('flux1', {blocks_to_swap: '36'}))), ['blocks_to_swap']);
+  assert.deepEqual(plain(L.hardwareProblems('flux1', {blocks_to_swap: '35'})), {});
+  assert.equal(L.estimateBlockers(null, {network_dim: 'x'}).length, 1);
+  assert.deepEqual(plain(L.hardwareFields('sdxl').map(f => f.key)), ['train_batch_size', 'gradient_accumulation_steps', 'network_dim']);
 });

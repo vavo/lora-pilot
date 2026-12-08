@@ -5,7 +5,7 @@
   const STAGE_TITLES = {dataset: "Dataset", captions: "Captions", train: "Runs", test: "Test"};
   const PROFILES = [
     {id: "quick_test", label: "Fast", note: "Good for a first try"},
-    {id: "regular", label: "Balanced", note: "Recommended"},
+    {id: "regular", label: "Balanced", note: "Best for most LoRAs", badge: "Recommended"},
     {id: "high_quality", label: "Best", note: "Most detail, longest wait"},
   ];
   const ACTIVE_RUN = ["queued", "running", "stopping"];
@@ -151,7 +151,12 @@
     if (f.dataset) body.dataset = f.dataset;
     return body;
   }
-  const startRunBody = (item, opts) => ({dataset_name: item.dataset, output_name: item.output_names[0], family: item.family || "sdxl", profile: opts.profile || "regular", base_model: opts.base_model ?? item.base_model ?? ""});
+  // opts.hardware holds only the settings the user changed. Without any, the body is the same as it always was.
+  function startRunBody(item, opts) {
+    const body = {dataset_name: item.dataset, output_name: item.output_names[0], family: item.family || "sdxl", profile: opts.profile || "regular", base_model: opts.base_model ?? item.base_model ?? ""};
+    if (opts.hardware && Object.keys(opts.hardware).length) body.hardware = {...opts.hardware};
+    return body;
+  }
   const pickBody = (run_id, name) => ({checkpoint: {run_id, name}});
   const testBody = t => ({artifact: t.artifact, prompt: String(t.prompt || "").trim(), seed: Math.max(0, Math.floor(Number(t.seed) || 0)), strength: Math.min(2, Math.max(0, Number(t.strength)))});
   const defaultPrompt = (trigger, text) => [trigger, text].filter(Boolean).join(", ");
@@ -191,12 +196,107 @@
     const i = info(item);
     cards.push(captionsDone(item) ? {id: "captions", tone: "ok", title: `${i.captioned_images} of ${i.images} images captioned`, text: "Every image has a caption."}
       : {id: "captions", tone: "warn", title: "Captions are not done", text: hasImages(item) ? `${uncaptioned(item)} without a caption.` : "Add a dataset first."});
-    if (item.trigger) cards.push({id: "trigger", tone: "ok", title: "Trigger word", text: item.trigger, mono: true});
     return cards;
+  }
+
+  // ---- Advanced settings: the hardware overrides of a run (HardwareOverrides in guided_training.py) ----
+  const HARDWARE = [
+    {key: "train_batch_size", label: "Batch size", min: 1, max: 8, tip: "Images the GPU trains on at once. A bigger batch is faster and needs more GPU memory."},
+    {key: "gradient_accumulation_steps", label: "Gradient accumulation", min: 1, max: 16, tip: "Small batches added up before each update. It acts like a bigger batch without more GPU memory."},
+    {key: "network_dim", label: "Rank", min: 4, max: 128, tip: "The size of the LoRA. A higher rank can learn more detail. The file is bigger."},
+    {key: "blocks_to_swap", label: "Blocks to swap", min: 0, max: 35, families: ["flux1", "hunyuan_image21"], tip: "Model blocks kept in system memory to save GPU memory. More blocks use less GPU memory and run slower."},
+  ];
+  const hardwareFields = family => HARDWARE.filter(f => !f.families || f.families.includes(family))
+    .map(f => ({...f, max: f.key === "blocks_to_swap" && family === "hunyuan_image21" ? 18 : f.max}));
+  const validNumber = (f, v) => /^\d+$/.test(String(v).trim()) && Number(v) >= f.min && Number(v) <= f.max;
+  // edits: {key: text}. Only a field the user typed in can be wrong.
+  function hardwareProblems(family, edits) {
+    const out = {};
+    for (const f of hardwareFields(family)) if (edits?.[f.key] !== undefined && !validNumber(f, edits[f.key])) out[f.key] = `Use a whole number from ${f.min} to ${f.max}.`;
+    return out;
+  }
+  // Only a field that differs from the suggested value goes into the run.
+  function hardwareBody(family, edits, suggested) {
+    const out = {};
+    for (const f of hardwareFields(family)) {
+      const v = edits?.[f.key];
+      if (v === undefined || !validNumber(f, v)) continue;
+      if (suggested?.[f.key] !== undefined && Number(v) === suggested[f.key]) continue;
+      out[f.key] = Number(v);
+    }
+    return out;
+  }
+
+  // ---- Estimate: time, cost, free disk and the trigger word (POST /api/training/estimate) ----
+  const estimateBody = (item, opts) => {
+    const body = startRunBody(item, opts);
+    if (String(item.trigger || "").trim()) body.trigger = item.trigger.trim();
+    return body;
+  };
+  // The answer covers every preset, so the profile is not part of the key.
+  const sorted = (key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value;
+  function estimateKey(body) { const {profile, ...rest} = body; return JSON.stringify(rest, sorted); }
+  const estimateIsCurrent = (sentKey, currentKey) => sentKey === currentKey;
+
+  const approxTime = seconds => seconds > 0 ? `~${formatDuration(seconds)}` : "";
+  const approxCost = usd => usd > 0 ? `~$${usd.toFixed(2)}` : "";
+  const fmtBytes = bytes => {
+    if (!(bytes > 0)) return "";
+    const units = ["B", "KB", "MB", "GB", "TB"], i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+    const v = bytes / Math.pow(1024, i);
+    return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+  };
+  const stepsText = n => n > 0 ? `${n.toLocaleString("en-US")} steps` : "";
+  // What one preset card shows. state: ok (answer fits the form) | pending | invalid | error.
+  // A number shows only when the answer has it. tip: where the number comes from, or why it is missing.
+  function presetView(profile, estimate, state, errorText) {
+    const p = state === "ok" ? estimate?.presets?.[profile] : null;
+    const time = approxTime(p?.seconds), cost = time ? approxCost(p.cost_usd) : "";
+    const steps = stepsText(p?.steps);
+    const detail = [cost ? `${cost} on this pod` : "", steps].filter(Boolean).join(" · ");
+    if (time) return {time, detail, quiet: "", tip: [p.basis, cost ? "" : p.cost_reason].filter(Boolean).join(" ")};
+    const quiet = {pending: "Estimating…", invalid: "Fix the Advanced settings first", error: "No time estimate yet"}[state] || "No time estimate yet";
+    const tip = state === "error" ? (errorText || "The estimate did not load.") : state === "ok" ? (p?.reason || "") : "";
+    return {time: "", detail: steps, quiet, tip};
+  }
+  const startLabel = (profile, view) => `Start ${profileLabel(profile)} run${view?.time ? ` · ${view.time}` : ""}`;
+
+  // The disk card and the trigger card. estimate: the last answer, or null. error: why there is none.
+  // Disk low is worked out here from the selected preset, so a preset click needs no new request.
+  function estimateCards(item, estimate, error, profile) {
+    const cards = [];
+    const wait = (id, title) => ({id, tone: "wait", title, text: ""});
+    const d = estimate?.disk, ckpt = estimate?.presets?.[profile]?.checkpoint_bytes ?? null;
+    if (error) cards.push({id: "disk", tone: "warn", title: "Free space not checked", text: error});
+    else if (!estimate) cards.push(wait("disk", "Checking free space…"));
+    else if (d.error || d.free_bytes == null) cards.push({id: "disk", tone: "warn", title: "Free space not checked", text: d.error || "The free space did not read."});
+    else if (d.block) cards.push({id: "disk", tone: "bad", title: "Not enough free disk", text: `The trainer will refuse this run. It needs ${fmtBytes(d.launch_bytes)} free; ${fmtBytes(d.free_bytes)} is free.`});
+    else if (d.free_bytes < d.launch_bytes + (ckpt || 0)) cards.push({id: "disk", tone: "warn", title: "Disk is getting full", text: `${ckpt ? `About ${fmtBytes(ckpt)} for checkpoints; ` : ""}${fmtBytes(d.free_bytes)} free. The run may fill the disk.`});
+    else cards.push({id: "disk", tone: "ok", title: "Disk has room", text: `${ckpt ? `About ${fmtBytes(ckpt)} for checkpoints; ` : ""}${fmtBytes(d.free_bytes)} free.`});
+    const word = String(item.trigger || "").trim(), t = estimate?.trigger;
+    if (!word) return cards;
+    if (error) cards.push({id: "trigger", tone: "warn", title: "Captions not checked", text: error});
+    else if (!estimate) cards.push(wait("trigger", "Checking captions…"));
+    else if (!t) return cards;
+    else if (t.error || t.captions == null) cards.push({id: "trigger", tone: "warn", title: "Captions not checked", text: t.error || "The captions did not read."});
+    else if (t.captions > 0 && t.with_trigger === t.captions) cards.push({id: "trigger", tone: "ok", title: "Trigger word is in captions", word: t.trigger, text: t.starts === t.captions ? "starts every caption." : "is in every caption."});
+    else {
+      const n = t.captions - t.with_trigger;
+      cards.push({id: "trigger", tone: "warn", title: t.captions ? `Trigger word missing in ${plural(n, "caption", "captions")}` : "No captions to check", text: t.captions ? `Add ${t.trigger} to them in Captions, or the LoRA may not learn it.` : "Caption every image first."});
+    }
+    return cards;
+  }
+  // Only the disk block and a bad Advanced field stop Start. A failed read never does.
+  function estimateBlockers(estimate, problems) {
+    const out = [];
+    if (Object.keys(problems || {}).length) out.push("Fix the Advanced settings.");
+    if (estimate?.disk?.block && !estimate.disk.error) out.push("The disk has too little free space. The trainer will refuse this run.");
+    return out;
   }
 
   window.loraFlowLogic = {STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
-    suggestionPrompt, testProblem, startBlockers, checkCards};
+    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey, estimateIsCurrent,
+    approxTime, approxCost, fmtBytes, presetView, startLabel, estimateCards, estimateBlockers};
 })();
