@@ -204,9 +204,7 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             for entry in presets.values():
                 entry.update(seconds=None, cost_usd=None, checkpoint_bytes=None, basis='',
                              reason=f'Past runs did not read: {runs_error}')
-        disk = training_estimate.disk(queue.root, dataset_bytes, presets[req.profile]['checkpoint_bytes'])
-        if dataset_error and not disk['error']:
-            disk['error'] = f'The dataset did not read: {dataset_error}'
+        disk = training_estimate.disk(queue.root, dataset_bytes, presets[req.profile]['checkpoint_bytes'], dataset_error)
         if req.trigger.strip() and dataset is None:
             trigger = dict(trigger=req.trigger.strip(), captions=None, with_trigger=None, starts=None,
                            error=f'The dataset did not read: {dataset_error}')

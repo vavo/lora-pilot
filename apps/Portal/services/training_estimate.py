@@ -99,14 +99,14 @@ def presets(family, hardware, runs, gpu, rate, rate_reason, workspace):
     return result
 
 
-def disk(directory, dataset_bytes, checkpoint_bytes_needed):
+def disk(directory, dataset_bytes, checkpoint_bytes_needed, dataset_error=''):
     """Free space where guided training writes. block is True only when launch will surely refuse the run."""
     try:
         free = shutil.disk_usage(directory).free
     except OSError as error:
         return dict(free_bytes=None, error=f'Free space did not read: {error.strerror or error}', block=False)
     if dataset_bytes is None:
-        return dict(free_bytes=free, error='The dataset size did not read.', block=False)
+        return dict(free_bytes=free, error=f'The dataset did not read: {dataset_error}' if dataset_error else 'The dataset size did not read.', block=False)
     need = dataset_bytes + LAUNCH_MARGIN
     return dict(free_bytes=free, launch_bytes=need, checkpoint_bytes=checkpoint_bytes_needed, error='',
                 block=free < need,
@@ -134,7 +134,7 @@ def trigger(dataset, files, word):
             captions += 1
             if _has_word(text, word):
                 with_word += 1
-                starts += _has_word(text.split(',', 1)[0], word)
+                starts += re.match(r'\W*' + re.escape(word) + r'(?![\w])', text, re.I) is not None
     except (OSError, UnicodeError, HTTPException) as error:
         return dict(trigger=word, captions=None, with_trigger=None, starts=None,
                     error=f'A caption did not read: {getattr(error, "detail", None) or getattr(error, "strerror", None) or error}')
