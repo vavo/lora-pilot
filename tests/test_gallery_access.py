@@ -130,6 +130,35 @@ class GalleryAccessTests(unittest.TestCase):
                 self.mediapilot_env(f'MEDIAPILOT_ACCESS_PASSWORD={value}\n')
                 self.assert_open()
 
+    def test_an_unreadable_mediapilot_env_file_keeps_the_gallery_locked(self):
+        # vavo, #40: a read error read as an empty password and opened the Gallery.
+        self.mediapilot_env('MEDIAPILOT_ACCESS_PASSWORD=secret\n')
+        path = self.root / 'apps/MediaPilot/.env'
+        for name, error in (('permission', PermissionError(13, 'Permission denied')), ('io', OSError(5, 'I/O error'))):
+            with self.subTest(error=name), patch.object(gallery_access, 'open', side_effect=error, create=True):
+                self.assert_locked()
+                self.assertEqual(self.client.get('/api/gallery/auth/status').json(), {'enabled': True, 'authenticated': False})
+                self.assertEqual(self.client.post('/api/gallery/auth/login', json={'password': 'secret'}).status_code, 503)
+        path.write_bytes(b'MEDIAPILOT_ACCESS_PASSWORD=\xff\xfe\n')  # Not UTF-8: also a read error.
+        self.assert_locked()
+        path.write_text('MEDIAPILOT_ACCESS_PASSWORD=\n')  # Readable and empty: no password, as in MediaPilot.
+        self.assert_open()
+        path.unlink()  # No file at all: no password.
+        self.assert_open()
+
+    def test_a_session_cookie_holds_a_random_token_not_a_value_derived_from_the_password(self):
+        os.environ[gallery_access.KEY] = 'secret'
+        first = self.client.post('/api/gallery/auth/login', json={'password': 'secret'}).cookies[gallery_access.COOKIE]
+        self.client.cookies.clear()
+        second = self.client.post('/api/gallery/auth/login', json={'password': 'secret'}).cookies[gallery_access.COOKIE]
+        self.assertNotEqual(first, second)
+        self.assertNotIn('secret', first)
+        self.client.cookies.clear()
+        self.client.cookies.set(gallery_access.COOKIE, 'forged')
+        self.assert_locked()
+        self.client.cookies.set(gallery_access.COOKIE, first)
+        self.assert_open()
+
     def test_a_changed_mediapilot_password_ends_the_old_session(self):
         os.environ[gallery_access.KEY] = 'first'
         self.client.post('/api/gallery/auth/login', json={'password': 'first'})
