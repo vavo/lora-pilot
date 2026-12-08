@@ -132,3 +132,15 @@ test('ControlPilot accepts the train handoff only from its active same-origin Ta
   t.screen.active = false; t.send(event);
   assert.equal(t.opened.length, 1);
 });
+
+test('the full app from the Caption images link (no dataset, no embed=1) keeps the train handoff', () => {
+  const t = setup({dataset: null});
+  assert.equal(t.frame.src, '/tagpilot/');
+  t.send({type: 'tagpilot:train', dataset: 'portraits'});
+  assert.equal(t.context.window.pendingTrainDataset, 'portraits');
+  assert.deepEqual(t.opened, ['trainpilot']);
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  // The vendored page shows the button in any same-origin parent frame, not only in embed mode.
+  assert.match(html, /saveTrainingButton\.hidden = !\(this\.active && this\.sameOriginParent\(\)\)/);
+  assert.match(html, /saveTrainingButton\.addEventListener\('click', \(\) => handleSaveToWorkspace\(true\)\)/);
+});

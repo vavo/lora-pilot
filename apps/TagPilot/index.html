@@ -1343,6 +1343,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 this.embed = this.active && wantsEmbed && this.sameOriginParent();
                 document.documentElement.classList.toggle('host', this.active);
                 if (!this.active) this.removeHostParts();
+                // The train handoff needs a same-origin ControlPilot parent: the embed and the full page in its frame.
+                saveTrainingButton.hidden = !(this.active && this.sameOriginParent());
                 if (this.embed) await this.enterEmbed();
                 document.documentElement.classList.remove('booting');
                 loadSettingsValues();
@@ -1381,8 +1383,6 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const actions = document.getElementById('embed-actions');
                 saveWorkspaceButton.classList.remove('primary');
                 saveTrainingButton.classList.add('primary');
-                saveTrainingButton.hidden = false;
-                saveTrainingButton.addEventListener('click', () => handleSaveToWorkspace(true));
                 actions.append(saveWorkspaceButton, saveTrainingButton);
                 const captioner = document.getElementById('embed-captioner');
                 [...captionDefaultModel.options].forEach(option => captioner.appendChild(new Option(option.textContent, option.value)));
@@ -1547,7 +1547,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
         zipUpload.addEventListener('change', handleZipUpload);
         exportButton.addEventListener('click', handleExport);
         saveWorkspaceButton.addEventListener('click', () => handleSaveToWorkspace());
-        saveTrainingButton.hidden = true; // Shown, and wired, only when embedded.
+        saveTrainingButton.addEventListener('click', () => handleSaveToWorkspace(true)); // Shown by hostAdapter.start.
         resetButton.addEventListener('click', handleReset);
         clearTagsButton.addEventListener('click', handleClearTags);
         tagAllButton.addEventListener('click', openTagSettings);
