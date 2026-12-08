@@ -154,11 +154,12 @@
   }
 
   async function saveName(value) {
+    const page = P;  // An answer for an older page must not write into the page shown now.
     const name = value.trim();
     if (!name) { P.renameError = "Type a name."; renderTop(); return; }
     if (name === P.item.name) { P.renaming = false; renderTop(); return; }
     try { const item = await send(P.screen, `/api/lora-library/${P.item.id}`, "PATCH", {name}); P.renaming = false; P.renameError = ""; setItem(item); renderTop(); }
-    catch (error) { if (!P?.screen.active) return; P.renameError = P.sh.errorText(error); renderTop(); }
+    catch (error) { if (P !== page || !page.screen.active) return; P.renameError = P.sh.errorText(error); renderTop(); }
   }
   async function patch(body) {
     const item = await send(P.screen, `/api/lora-library/${P.item.id}`, "PATCH", body);
@@ -168,6 +169,7 @@
 
   // ---- Dataset stage ----
   function datasetStage() {
+    const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh, item = P.item;
     const S = {list: null, error: "", status: "", busy: false, picking: !item.dataset || !!item.dataset_info?.missing || !item.dataset_info?.images};
     const el = h("section", {class: "lw-card", "aria-label": "Dataset"});
@@ -184,7 +186,7 @@
         const updated = await patch({dataset: name});
         P.ctx.go(F().routeHash(updated.id, F().currentStage(updated)));
         if (F().currentStage(updated) === "dataset") { S.picking = false; S.busy = false; draw(); }
-      } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); S.busy = false; draw(); }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); S.busy = false; draw(); }
     }
     async function upload(file) {
       if (!file || S.busy) return;
@@ -199,14 +201,14 @@
         if (!name) throw new Error("The ZIP was unpacked, but its dataset has no name.");
         S.busy = false; S.status = "";
         await choose(name);
-      } catch (error) { if (!P?.screen.active) return; S.busy = false; S.status = ""; S.error = `Upload failed. ${P.sh.errorText(error)}`; draw(); }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = `Upload failed. ${P.sh.errorText(error)}`; draw(); }
     }
     function build() {
       window.pendingLoraReturn = {id: P.item.id, name: P.item.name};
       window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
     }
     async function loadList() {
-      try { S.list = await P.screen.json("/api/datasets"); } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); S.list = []; }
+      try { S.list = await P.screen.json("/api/datasets"); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); S.list = []; }
       draw();
     }
     function current() {
@@ -242,6 +244,7 @@
 
   // ---- Captions stage: TagPilot in the page ----
   function captionsStage() {
+    const page = P;  // An answer for an older page must not write into the page shown now.
     const {h} = P.sh, item = P.item;
     const note = h("div", {class: "lw-cap-bar"});
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
@@ -257,7 +260,7 @@
     return {el, update: () => bar(), start: () => {
       window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger,
         onTrain: async () => {
-          try { await refresh(); } catch (error) { if (!P?.screen.active) return; }
+          try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; }
           if (!P) return;
           if (F().captionsDone(P.item)) P.ctx.go(F().routeHash(P.item.id, "train"));
           else { extra = `${P.sh.plural(F().uncaptioned(P.item), "image still has", "images still have")} no caption.`; bar(); }
@@ -267,6 +270,7 @@
 
   // ---- Train stage ----
   function trainStage() {
+    const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: ""};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
@@ -281,7 +285,7 @@
       try {
         S.pf = await send(P.screen, "/api/training/preflight", "POST", spec()); S.pfError = "";
         try { S.gpu = (await send(P.screen, "/api/training/recommendation", "POST", spec())).gpu; } catch (e) { S.gpu = null; }
-      } catch (error) { if (!P?.screen.active) return; S.pf = null; S.pfError = P.sh.errorText(error); }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.pf = null; S.pfError = P.sh.errorText(error); }
       drawStart();
     }
     async function loadRuns() {
@@ -293,11 +297,11 @@
         const open = S.runs.find(r => r.status === "succeeded");
         const failed = S.runs.find(r => r.status === "failed" && !r.error);
         for (const run of [failed, act, open && S.open[open.id] !== false ? open : null, ...S.runs.filter(r => S.open[r.id])]) if (run && (run === act || !S.details[run.id])) await loadDetail(run.id);
-      } catch (error) { if (!P?.screen.active) return; S.runsError = P.sh.errorText(error); if (!S.runs) S.runs = []; }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.runsError = P.sh.errorText(error); if (!S.runs) S.runs = []; }
       drawAll();
     }
     async function loadDetail(id) {
-      try { S.details[id] = await P.screen.json(`/api/training/runs/${id}`); } catch (error) { if (!P?.screen.active) return; S.details[id] = {error: P.sh.errorText(error)}; }
+      try { S.details[id] = await P.screen.json(`/api/training/runs/${id}`); } catch (error) { if (P !== page || !page.screen.active) return; S.details[id] = {error: P.sh.errorText(error)}; }
     }
 
     function presets() {
@@ -339,18 +343,18 @@
         S.starting = false; S.runs = null;
         await refresh();
         await loadRuns();
-      } catch (error) { if (!P?.screen.active) return; S.starting = false; S.error = P.sh.errorText(error); drawStart(); }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.starting = false; S.error = P.sh.errorText(error); drawStart(); }
     }
     async function stopRun(run) {
       const ok = await confirmDialog("Stop this run?", "Checkpoints that are saved stay in your workspace.", "Stop run", true);
       if (!ok || !P) return;
       try { await send(P.screen, `/api/training/runs/${run.id}/cancel`, "POST", {}); await refresh(); await loadRuns(); }
-      catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); drawAll(); }
+      catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); drawAll(); }
     }
     async function pick(run, art) {
       S.msg = ""; S.error = "";
       try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art.name)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
-      catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); }
+      catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
       drawAll();
     }
     function testIt(run, art) {
@@ -413,6 +417,7 @@
 
   // ---- Test stage ----
   function testStage() {
+    const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const cp = P.testPick || window.loraTestPick || null;
     window.loraTestPick = null;
@@ -430,8 +435,8 @@
         S.detail = await P.screen.json(`/api/training/runs/${runId}`);
         const names = (S.detail.artifacts || []).map(a => a.name);
         if (!names.includes(S.artifact)) S.artifact = F().sortCheckpoints(S.detail.artifacts || [])[0]?.name || "";
-      } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); }
-      try { S.state = await P.screen.json(api()); } catch (error) { if (!P?.screen.active) return; S.error = S.error || P.sh.errorText(error); }
+      } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
+      try { S.state = await P.screen.json(api()); } catch (error) { if (P !== page || !page.screen.active) return; S.error = S.error || P.sh.errorText(error); }
       drawAll();
     }
     async function generate() {
@@ -440,7 +445,7 @@
       if (problem) { S.msg = problem; drawAll(); return; }
       S.busy = true; S.msg = ""; S.error = ""; S.state = {status: "submitting", images: []}; drawAll();
       try { S.state = await send(P.screen, api(), "POST", F().testBody(body)); }
-      catch (error) { if (!P?.screen.active) return; S.state = {status: "failed", images: [], error: P.sh.errorText(error)}; }
+      catch (error) { if (P !== page || !page.screen.active) return; S.state = {status: "failed", images: [], error: P.sh.errorText(error)}; }
       S.busy = false; drawAll();
     }
     async function poll() {
@@ -449,7 +454,7 @@
     }
     async function reset() {
       try { S.state = await send(P.screen, api("/reset"), "POST", {}); S.msg = ""; }
-      catch (error) { if (!P?.screen.active) return; S.msg = P.sh.errorText(error); }
+      catch (error) { if (P !== page || !page.screen.active) return; S.msg = P.sh.errorText(error); }
       drawAll();
     }
 

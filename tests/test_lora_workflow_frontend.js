@@ -219,3 +219,10 @@ test('a late Delete answer leaves the LoRA page only while it still shows the de
   const page = file('js/lora-page.js');
   assert.match(page, /openDelete\(item, [^;]*\(\) => \{ if \(P\?\.item\?\.id === item\.id\) P\.ctx\.go\("#loras", true\); \}\)/);
 });
+
+test('an answer for an older LoRA page never writes into the page shown now', () => {
+  // The vavo case: each catch checks the page that sent the request, not the page that is open now.
+  const page = file('js/lora-page.js');
+  assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
+  assert.equal((page.match(/if \(P !== page \|\| !page\.screen\.active\) return;/g) || []).length, 15);
+});
