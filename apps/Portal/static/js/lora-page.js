@@ -139,7 +139,7 @@
       menuItem("", ICON.edit, "Rename", () => { P.menu = false; P.renaming = true; P.renameError = ""; renderTop(); }),
       P.sh.hasFile(item) ? menuItem("", ICON.down, "Download .safetensors", () => { P.menu = false; renderTop(); P.sh.download(item); })
         : menuItem("lp-off", ICON.down, "Download .safetensors", () => {}, {"aria-disabled": "true", reason: P.sh.noDownloadReason(item)}),
-      menuItem("lp-bad", ICON.trash, "Delete…", () => { P.menu = false; renderTop(); P.sh.openDelete(item, P.top.querySelector(".lp-more"), () => P.ctx.go("#loras", true)); })) : null;
+      menuItem("lp-bad", ICON.trash, "Delete…", () => { P.menu = false; renderTop(); P.sh.openDelete(item, P.top.querySelector(".lp-more"), () => { if (P?.item?.id === item.id) P.ctx.go("#loras", true); }); })) : null;
     const states = F().stageStates(item), here = states[P.stage];
     fill(P.top, crumb(item.name),
       h("div", {class: "lw-head"}, P.sh.thumb(item, "lg"), h("div", {class: "lw-title"}, title, meta), h("div", {class: "lw-head-actions"}, gen, h("div", {class: "lp-menuwrap"}, toggle, popup))),

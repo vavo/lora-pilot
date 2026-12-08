@@ -213,3 +213,9 @@ test('New LoRA offers every family that guided training accepts, with the same n
   const labels = file('js/loras.js');
   for (const id of accepted) assert.match(labels, new RegExp(`${id}: "`));
 });
+
+test('a late Delete answer leaves the LoRA page only while it still shows the deleted LoRA', () => {
+  // vavo, #44 (the same case): the Delete answer for A must not move the user away from a page opened since.
+  const page = file('js/lora-page.js');
+  assert.match(page, /openDelete\(item, [^;]*\(\) => \{ if \(P\?\.item\?\.id === item\.id\) P\.ctx\.go\("#loras", true\); \}\)/);
+});
