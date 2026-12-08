@@ -635,7 +635,11 @@
     // A late answer ends only its own rename, never one started since for another collection.
     const done = () => { if (G.renaming === col.id) G.renaming = null; };
     try { await post(`/api/gallery/collections/${col.id}`, {name}, "PATCH"); if (!alive(screen)) return; done(); G.colError = ""; await refreshCounts(true); }
-    catch (error) { if (!alive(screen)) return; G.colError = errorText(error).text; done(); renderRail(); }
+    catch (error) {
+      if (!alive(screen)) return;
+      G.colError = `Could not rename “${col.name}”. ${errorText(error).text}`;  // Named, since another rename may be open now.
+      done(); renderRail();
+    }
   }
   async function deleteCollection(col) {
     if (!window.confirm?.(`Delete the collection "${col.name}"? The ${plural(col.count, "file", "files")} stay in the Gallery.`)) return;
@@ -860,7 +864,7 @@
 
     const actions = [];
     if (item.kind === "image") {
-      actions.push(btn("Generate again", () => generateAgain(item), {class: "btn primary", key: "act:again", disabled: !!lb.busy}));
+      actions.push(btn("Generate again", () => generateAgain(item), {class: "btn primary", key: "act:again", disabled: lb.busy === item.id}));
       if (d.has_graph !== false) {
         if (wf?.state === "download") {
           // Not allowed to open here: offer the file, with the reason.
@@ -991,11 +995,11 @@
   }
   async function generateAgain(item) {
     const lb = G.lb, screen = G.screen;
-    lb.busy = true; renderPanel();
+    lb.busy = item.id; renderPanel();
     try {
       const result = await screen.json(`/api/gallery/files/${item.id}/request`);
       if (!alive(screen)) return "gone";
-      lb.busy = false;
+      if (lb.busy === item.id) lb.busy = false;  // A late answer for A leaves B's request busy.
       if (G.lb !== lb || lb.id !== item.id) { if (G.lb === lb) renderPanel(); return "gone"; }  // The user moved on: don't leave the Gallery.
       if (!result?.request) {
         lb.req.set(item.id, {state: "none", text: `Generate again is not possible. ${(result?.missing || []).join(" ") || "The file has no saved settings."}`});
@@ -1007,7 +1011,7 @@
       return "opened";
     } catch (error) {
       if (!alive(screen)) return "gone";
-      lb.busy = false;
+      if (lb.busy === item.id) lb.busy = false;
       lb.req.set(item.id, {state: "none", text: errorText(error).text});
       renderPanel();
       return "error";
