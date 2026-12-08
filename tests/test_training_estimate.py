@@ -99,6 +99,19 @@ class EstimateTests(unittest.TestCase):
         # The same change in the request makes the matching run evidence again.
         self.assertEqual(self.estimate(hardware=dict(train_batch_size=2))['presets']['quick_test']['seconds'], 1800)
 
+    def test_malformed_run_records_are_not_evidence_and_do_not_fail_the_answer(self):
+        good = self.past_run()
+        for broken in [dict(spec='flux1'), dict(performance='fast'), dict(performance=dict(gpu='RTX 3090', elapsed_seconds=60)),
+                       dict(spec=dict(family='flux1', profile='quick_test', hardware='none')),
+                       dict(performance=dict(gpu=GPU, elapsed_seconds=True, settings='x'))]:
+            run = self.past_run()
+            run.update(broken, created_at='2026-12-09T00:00:00+00:00')
+            self.queue.save(run)
+        data = self.estimate()
+        self.assertEqual(data['presets']['quick_test']['seconds'], 1800)
+        self.assertIn(good['spec']['output_name'], data['presets']['quick_test']['basis'])
+        self.assertIn('another rank', data['presets']['regular']['basis'])
+
     def test_no_gpu_reading_gives_no_number(self):
         self.past_run()
         with patch('apps.Portal.services.training_api.gpu_snapshot', return_value=None):

@@ -208,21 +208,21 @@
   ];
   const hardwareFields = family => HARDWARE.filter(f => !f.families || f.families.includes(family))
     .map(f => ({...f, max: f.key === "blocks_to_swap" && family === "hunyuan_image21" ? 18 : f.max}));
+  const blank = v => v === undefined || String(v).trim() === "";
   const validNumber = (f, v) => /^\d+$/.test(String(v).trim()) && Number(v) >= f.min && Number(v) <= f.max;
-  // edits: {key: text}. Only a field the user typed in can be wrong.
+  // edits: {key: text}. An empty field uses the preset, so only a typed value can be wrong.
   function hardwareProblems(family, edits) {
     const out = {};
-    for (const f of hardwareFields(family)) if (edits?.[f.key] !== undefined && !validNumber(f, edits[f.key])) out[f.key] = `Use a whole number from ${f.min} to ${f.max}.`;
+    for (const f of hardwareFields(family)) if (!blank(edits?.[f.key]) && !validNumber(f, edits[f.key])) out[f.key] = `Use a whole number from ${f.min} to ${f.max}.`;
     return out;
   }
-  // Only a field that differs from the suggested value goes into the run.
-  function hardwareBody(family, edits, suggested) {
+  // Every value the user typed goes into the run, also when it equals the suggestion:
+  // the preset default can differ from the suggestion (TrainPilot sets the SDXL batch per preset).
+  function hardwareBody(family, edits) {
     const out = {};
     for (const f of hardwareFields(family)) {
       const v = edits?.[f.key];
-      if (v === undefined || !validNumber(f, v)) continue;
-      if (suggested?.[f.key] !== undefined && Number(v) === suggested[f.key]) continue;
-      out[f.key] = Number(v);
+      if (!blank(v) && validNumber(f, v)) out[f.key] = Number(v);
     }
     return out;
   }
@@ -236,7 +236,6 @@
   // The answer covers every preset, so the profile is not part of the key.
   const sorted = (key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]])) : value;
   function estimateKey(body) { const {profile, ...rest} = body; return JSON.stringify(rest, sorted); }
-  const estimateIsCurrent = (sentKey, currentKey) => sentKey === currentKey;
 
   const approxTime = seconds => seconds > 0 ? `~${formatDuration(seconds)}` : "";
   const approxCost = usd => usd > 0 ? `~$${usd.toFixed(2)}` : "";
@@ -297,6 +296,6 @@
   window.loraFlowLogic = {STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
-    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey, estimateIsCurrent,
+    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
     approxTime, approxCost, fmtBytes, presetView, startLabel, estimateCards, estimateBlockers};
 })();

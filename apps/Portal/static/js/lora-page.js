@@ -303,7 +303,7 @@
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
     const item = () => P.item;
     const family = () => item().family || "sdxl";
-    const hardware = () => F().hardwareBody(family(), S.hw, S.sug);
+    const hardware = () => F().hardwareBody(family(), S.hw);
     const problems = () => F().hardwareProblems(family(), S.hw);
     const spec = () => F().startRunBody({...item(), base_model: S.base}, {profile: S.profile, base_model: S.base, hardware: hardware()});
     const estBody = () => F().estimateBody({...item(), base_model: S.base}, {profile: S.profile, base_model: S.base, hardware: hardware()});
@@ -334,7 +334,6 @@
       } catch (e) { if (P !== page || !page.screen.active) return; S.sug = null; S.sugNote = ""; }
       drawAdvanced(); drawStart();
     }
-    function changed(key) { return key in hardware(); }
     const advBox = h("details", {class: "lw-adv"});
     const advInputs = {}, advErrors = {};
     function buildAdvanced() {
@@ -355,13 +354,15 @@
       const bad = problems();
       for (const f of F().hardwareFields(family())) {
         const input = advInputs[f.key];
-        if (S.hw[f.key] === undefined) input.value = S.sug?.[f.key] ?? "";
+        // The suggestion is a hint, never a value: an empty field runs with the preset's own setting.
+        if (S.hw[f.key] === undefined) input.value = "";
+        input.placeholder = S.sug?.[f.key] != null ? `${S.sug[f.key]} suggested` : "Preset";
         input.setAttribute("aria-invalid", bad[f.key] ? "true" : "false");
         advErrors[f.key].textContent = bad[f.key] || "";
       }
       const custom = Object.keys(hardware()).length > 0;
-      advBox.noteEl.textContent = custom ? "Changed settings make a custom run." : S.sug ? `${S.sugNote} Change a value to make a custom run.` : "Suggested values did not load. The preset sets them.";
-      advBox.resetEl.hidden = !Object.keys(S.hw).length;
+      advBox.noteEl.textContent = custom ? "Your values make a custom run. Empty fields use the preset." : S.sug ? `Empty fields use the preset. ${S.sugNote} Type a value to make a custom run.` : "Empty fields use the preset. Suggested values did not load.";
+      advBox.resetEl.hidden = !Object.values(S.hw).some(v => String(v).trim() !== "");
       advBox.classList.toggle("is-custom", custom);
     }
     buildAdvanced();

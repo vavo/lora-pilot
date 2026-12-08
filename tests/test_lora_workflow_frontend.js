@@ -386,9 +386,9 @@ test('late answer: it counts only for the same body; a preset click keeps it', (
   const body = (o = {}) => L.estimateBody(item(), {profile: 'regular', base_model: 'realvisxl-v5', ...o});
   const key = L.estimateKey(body());
   assert.equal(body().trigger, 'mayaxp');
-  assert.ok(L.estimateIsCurrent(key, L.estimateKey(body({profile: 'quick_test'}))));
-  assert.ok(!L.estimateIsCurrent(key, L.estimateKey(body({base_model: 'other'}))));
-  assert.ok(!L.estimateIsCurrent(key, L.estimateKey(body({hardware: {network_dim: 64}}))));
+  assert.equal(key, L.estimateKey(body({profile: 'quick_test'})));
+  assert.notEqual(key, L.estimateKey(body({base_model: 'other'})));
+  assert.notEqual(key, L.estimateKey(body({hardware: {network_dim: 64}})));
   const page = file('js/lora-page.js');
   assert.match(page, /if \(P !== page \|\| !page\.screen\.active \|\| key !== estKey\(\)\) return;/);
   assert.match(page, /"\/api\/training\/estimate"/);
@@ -396,10 +396,13 @@ test('late answer: it counts only for the same body; a preset click keeps it', (
 
 test('Advanced: untouched sends today\'s body, a change adds only that field, out of range fails', () => {
   const plainBody = {dataset_name: '1_ds', output_name: 'maya', family: 'sdxl', profile: 'regular', base_model: 'realvisxl-v5'};
-  const sug = {train_batch_size: 2, gradient_accumulation_steps: 2, network_dim: 48};
-  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {}, sug)})), plainBody);
-  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '48'}, sug)})), plainBody);
-  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '64'}, sug)})), {...plainBody, hardware: {network_dim: 64}});
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {})})), plainBody);
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '', train_batch_size: ' '})})), plainBody, 'an emptied field uses the preset');
+  assert.deepEqual(plain(L.hardwareProblems('sdxl', {network_dim: ''})), {}, 'an emptied field does not block Start');
+  assert.deepEqual(plain(L.startRunBody(item(), {profile: 'regular', hardware: L.hardwareBody('sdxl', {network_dim: '64'})})), {...plainBody, hardware: {network_dim: 64}});
+  // Review P1: SDXL Fast runs with batch 1 while the GPU suggestion says 2. A typed 2 must reach the run.
+  assert.deepEqual(plain(L.hardwareBody('sdxl', {train_batch_size: '2'})), {train_batch_size: 2});
+  assert.equal(L.hardwareBody.length, 2, 'the suggestion never decides what the run gets');
   assert.deepEqual(Object.keys(L.hardwareProblems('sdxl', {network_dim: '3', train_batch_size: '9', gradient_accumulation_steps: '1.5'})).sort(), ['gradient_accumulation_steps', 'network_dim', 'train_batch_size']);
   assert.deepEqual(plain(L.hardwareProblems('sdxl', {network_dim: '4', train_batch_size: '8'})), {});
   assert.deepEqual(plain(L.hardwareProblems('sdxl', {blocks_to_swap: '99'})), {});

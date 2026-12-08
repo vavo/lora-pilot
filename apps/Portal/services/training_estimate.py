@@ -40,19 +40,25 @@ def hourly_rate():
     return rate, None
 
 
+def _dict(value):
+    return value if isinstance(value, dict) else {}
+
+
 def _measured(run, family, hardware, gpu_name):
-    performance = run.get('performance') or {}
+    """A run counts as evidence only when every field it needs has the right type."""
+    run = _dict(run)
+    performance, spec = _dict(run.get('performance')), _dict(run.get('spec'))
     elapsed = performance.get('elapsed_seconds')
-    spec = run.get('spec') or {}
     return (run.get('status') == 'succeeded' and not run.get('recovery')
             and spec.get('family') == family
-            and {k: v for k, v in (spec.get('hardware') or {}).items() if v is not None} == hardware
-            and (performance.get('gpu') or {}).get('name') == gpu_name
+            and isinstance(spec.get('hardware', {}), dict)
+            and {k: v for k, v in _dict(spec.get('hardware')).items() if v is not None} == hardware
+            and _dict(performance.get('gpu')).get('name') == gpu_name
             and type(elapsed) is int and elapsed > 0)
 
 
 def _run_steps(run):
-    steps = ((run.get('performance') or {}).get('settings') or {}).get('max_train_steps')
+    steps = _dict(_dict(_dict(run).get('performance')).get('settings')).get('max_train_steps')
     return steps if type(steps) is int and steps > 0 else None
 
 
@@ -80,14 +86,16 @@ def presets(family, hardware, runs, gpu, rate, rate_reason, workspace):
             entry['seconds'] = same['performance']['elapsed_seconds']
             entry['steps'] = steps or _run_steps(same)
             entry['checkpoint_bytes'] = checkpoint_bytes(same, workspace)
-            entry['basis'] = f'Measured: {same["spec"].get("output_name", "a run")} took this on {gpu["name"]}.'
+            entry['basis'] = f'Measured: {same["spec"].get("output_name") or "a run"} took this on {gpu["name"]}.'
         elif steps:
             # Same family, GPU and settings at another step count: time per step stays about the same.
             other = next((run for run in measured if _run_steps(run)), None)
             if other:
                 entry['seconds'] = round(other['performance']['elapsed_seconds'] * steps / _run_steps(other))
-                entry['basis'] = (f'Scaled from {other["spec"].get("output_name", "a run")}: '
-                                  f'{_run_steps(other)} steps on {gpu["name"]}.')
+                # The presets also change the rank, so this is a rough time per step, and the basis says so.
+                entry['basis'] = (f'Scaled by steps from {other["spec"].get("output_name") or "a run"}: '
+                                  f'{_run_steps(other)} steps on {gpu["name"]}. '
+                                  'This preset also uses another rank, so the real time can differ.')
         if entry['seconds'] is None:
             entry['reason'] = ('The GPU did not read, so past runs can not be compared.' if not gpu
                                else f'No finished run of this model family with these settings on {gpu["name"]} yet.')
