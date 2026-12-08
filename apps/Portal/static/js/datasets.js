@@ -338,22 +338,8 @@ function openTagpilotDataset(name, image = '') {
   window.pendingTagDataset = name;
   window.pendingTagImage = image;
   window.pendingTagTrigger = window.firstLora?.current?.dataset === name ? window.firstLora.current.trigger_word : '';
-  const params = new URLSearchParams({dataset:name});
-  if (image) params.set('image', image);
-  if (window.pendingTagTrigger) params.set('trigger', window.pendingTagTrigger);
-  const url = `/tagpilot/?${params}`;
-  const iframe = document.querySelector("iframe[src^=\"/tagpilot\"]");
-  if (iframe) {
-    iframe.src = url;
-    if (window.loadSection) window.loadSection("tagpilot");
-  } else if (window.loadSection) {
-    window.loadSection("tagpilot").then(() => {
-      const ifr = document.querySelector("iframe[src^=\"/tagpilot\"]");
-      if (ifr) ifr.src = url;
-    });
-  } else {
-    window.location.href = url;
-  }
+  if (window.loadSection) window.loadSection("tagpilot");
+  else window.location.href = tagpilotUrl(name);
 }
 
 function wireUpload() {

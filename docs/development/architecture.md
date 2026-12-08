@@ -791,4 +791,6 @@ class CloudStorageManager:
 
 Was this helpful? [Suggest improvements on GitHub Discussions](https://github.com/vavo/lora-pilot/discussions/categories/documentation-feedback)
 
+## Vendored TagPilot
 
+`apps/TagPilot` is vendored from the TagPilot repository as `index.html`, `lora-pilot.json` and `UPSTREAM`. Do not edit these files by hand. Run `scripts/vendor-tagpilot.sh <commit>` to change the pinned commit; `tests/test_tagpilot_vendor.py` checks the file hash.
