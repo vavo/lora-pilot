@@ -179,7 +179,7 @@
       if (S.busy) return;
       if (item.run_count > 0 && name !== P.item.dataset) {
         const ok = await confirmDialog("Change the dataset?", `This LoRA has ${P.sh.plural(P.item.run_count, "run", "runs")}. They keep their files. The next run trains on “${dsLabel(name)}”.`, "Change dataset");
-        if (!ok || !P) return;
+        if (!ok || P !== page || !page.screen.active) return;  // The user left this LoRA while the dialog was open.
       }
       S.busy = true; S.error = ""; draw();
       try {
@@ -261,7 +261,7 @@
       window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger,
         onTrain: async () => {
           try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; }
-          if (!P) return;
+          if (P !== page || !page.screen.active) return;
           if (F().captionsDone(P.item)) P.ctx.go(F().routeHash(P.item.id, "train"));
           else { extra = `${P.sh.plural(F().uncaptioned(P.item), "image still has", "images still have")} no caption.`; bar(); }
         }});
@@ -347,7 +347,7 @@
     }
     async function stopRun(run) {
       const ok = await confirmDialog("Stop this run?", "Checkpoints that are saved stay in your workspace.", "Stop run", true);
-      if (!ok || !P) return;
+      if (!ok || P !== page || !page.screen.active) return;
       try { await send(P.screen, `/api/training/runs/${run.id}/cancel`, "POST", {}); await refresh(); await loadRuns(); }
       catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); drawAll(); }
     }
