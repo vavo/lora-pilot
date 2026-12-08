@@ -143,3 +143,6 @@ depot.json
 /video-production/
 /creative-production/
 /LoraPilot_Ads/
+
+# Local data left by the removed MediaPilot app
+/apps/MediaPilot/

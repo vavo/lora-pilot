@@ -22,7 +22,7 @@ The fixed seed is your friend during this phase. It keeps the composition simila
 
 ## Compare Outputs Side by Side
 
-Your eyes are unreliable when images arrive one at a time. Compare candidates side by side with the prompt, model, seed, sampler, scheduler, CFG, steps, denoise, resolution, VAE, and LoRA weights nearby. MediaPilot exists for this job: use it to review outputs, keep winners, and avoid turning your downloads folder into a landfill with thumbnails.
+Your eyes are unreliable when images arrive one at a time. Compare candidates side by side with the prompt, model, seed, sampler, scheduler, CFG, steps, denoise, resolution, VAE, and LoRA weights nearby. The Gallery exists for this job: use it to review outputs, keep winners, and avoid turning your downloads folder into a landfill with thumbnails.
 
 In ComfyUI, keep generated PNGs while testing. Dragging a ComfyUI-generated PNG back onto the canvas can recover the embedded workflow metadata. In InvokeAI, keep boards and metadata organized so good outputs do not become folklore.
 

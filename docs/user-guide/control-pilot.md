@@ -10,7 +10,7 @@ Open ControlPilot through your pod's exposed port `7878`, or visit `http://local
 
 The Dashboard puts four starting points ahead of the hardware details: prepare a dataset, train a LoRA, generate with ComfyUI, or explore your outputs. Its compact status strip shows the detected GPU, free workspace storage, and service availability. Expand **Hardware details** when you need resource readings, or **Scheduled shutdown** when you want to configure the existing timer.
 
-The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens MediaPilot. Below them are Caption images and Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
+The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens Guided training; Gallery opens the Gallery page. Below them are Caption images and Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
 
 A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 
@@ -92,7 +92,7 @@ A failed or stopped run keeps its status and logs rather than showing a success 
 
 *Caption editor view from [lorapilot.com](https://lorapilot.com/). Save your edits to the workspace before returning to training.*
 
-**ComfyUI** opens the generation workspace. **Gallery** opens MediaPilot to review saved media. Both use the shared workspace, which lets you prepare a dataset, train an adaptation, and inspect generated results without copying files between containers. For file work outside these views, use the JupyterLab or code-server link in Services.
+**ComfyUI** opens the generation workspace. **Gallery** lists saved media to review. Both use the shared workspace, which lets you prepare a dataset, train an adaptation, and inspect generated results without copying files between containers. For file work outside these views, use the JupyterLab or code-server link in Services.
 
 ## Make room for the next experiment
 
@@ -108,7 +108,7 @@ Settings groups preferences into **General**, **Storage**, **API keys**, **Spend
 
 API keys holds the Hugging Face and GitHub Copilot tokens and the OpenAI, Gemini and Grok keys that Caption images uses. Each key has its own save control; leaving a credential field blank keeps the saved value unless you choose Clear or Remove. Spending shows the RunPod hourly rate and an estimate of the session cost, and the shutdown defaults. These defaults prefill the timer; configure an actual schedule from the Dashboard's **Scheduled shutdown** section.
 
-Access contains ControlPilot password protection, optional ComfyUI protection, the MediaPilot password and Jupyter access. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod.
+Access contains ControlPilot password protection, optional ComfyUI protection, and Jupyter access. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod.
 
 ## Give an assistant selected access
 

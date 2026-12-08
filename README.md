@@ -30,7 +30,7 @@ Release-by-release details: [`CHANGELOG`](CHANGELOG)
 - **ControlPilot** - central command center for services, models, datasets, docs, and training orchestration.
 - **TagPilot** - fast dataset tagging/prep flow.
 - **TrainPilot** - guided Kohya run flow with sane profile defaults.
-- **MediaPilot** - generated image browser/organizer for curation and review.
+- **Gallery** - ControlPilot's page to browse, like, tag and organize generated images and videos.
 - **JupyterLab** for notebooks and terminals. **VS Code Server** is an optional install from ControlPilot → Services.
 - **Copilot sidecar (optional)** - workspace-aware assistant integration.
 
@@ -110,7 +110,6 @@ Expected directories (created on boot if possible):
   - Diffusion Pipe under `/workspace/apps/diffusion-pipe`
   - Invoke under `/workspace/apps/invoke`
   - Kohya under `/workspace/apps/kohya`
-  - MediaPilot under `/workspace/apps/MediaPilot` (https://github.com/vavo/MediaPilot)
   - TagPilot under `/workspace/apps/TagPilot` (https://github.com/vavo/TagPilot)
   - TrainPilot under `/workspace/apps/TrainPilot`(not yet on GitHub)
 - `/opt/pilot/repos/ai-toolkit` (source) with persistent links to `/workspace/datasets`, `/workspace/models`, and `/workspace/outputs/ai-toolkit`
@@ -148,7 +147,7 @@ Typical entries:
 | ComfyUI | `5555` |
 | Kohya SS | `6666` |
 | ControlPilot | `7878` |
-| MediaPilot | `7878` (`/mediapilot`) |
+| Gallery | `7878` (`/#gallery`, inside ControlPilot) |
 | code-server (optional install) | `8443` |
 | AI Toolkit | `8675` |
 | JupyterLab | `8888` |
@@ -258,8 +257,8 @@ See full details in [`CHANGELOG`](CHANGELOG).
 - Unified command center for services, model/dataset management, trainers, logs, and docs.
 - Cleaner operations UX with better service actions, autostart control, model pulls, and dashboard telemetry.
 
-### MediaPilot and TagPilot workflow integration
-- **MediaPilot** is now the built-in output browser for fast curation, comparison, and cleanup.
+### Gallery and TagPilot workflow integration
+- **Gallery** is the built-in output browser in ControlPilot for fast curation, comparison, and cleanup.
 - **TagPilot** handles dataset tagging/prep in the same stack, including reliable large dataset saves to `/workspace`.
 
 ### Service maintenance and updateability

@@ -13,9 +13,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     copilotSave: document.getElementById("settings-copilot-save"),
     copilotClear: document.getElementById("settings-copilot-clear"),
     copilotStatus: document.getElementById("settings-copilot-status"),
-    mediapilotInput: document.getElementById("settings-mediapilot-password"),
-    mediapilotSave: document.getElementById("settings-mediapilot-save"),
-    mediapilotStatus: document.getElementById("settings-mediapilot-status"),
     themes: document.querySelectorAll('input[name="settings-theme"]'),
     uiSave: document.getElementById("settings-ui-save"),
     sidebarCompact: document.getElementById("settings-sidebar-compact"),
@@ -202,15 +199,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
         ? "•••••••• saved. Enter a new token to replace it."
         : "Not configured.";
     }
-    if (updates('mediapilot') && els.mediapilotInput) {
-      els.mediapilotInput.value = "";
-      els.mediapilotInput.placeholder = settings && settings.mediapilot_password_set
-        ? "Password set. Enter new value or leave empty to remove it"
-        : "Empty = no password";
-      if (els.mediapilotStatus) els.mediapilotStatus.textContent = settings && settings.mediapilot_password_set
-        ? "•••••••• saved. Enter a new password to replace it."
-        : "Not configured.";
-    }
     if (updates('jupyter') && els.jupyterToken) {
       els.jupyterToken.value = "";
       els.jupyterToken.placeholder = settings && settings.jupyter_token_set
@@ -327,27 +315,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       if (!screen.active) return;
       if (statusEl) statusEl.textContent = e.message || String(e);
       return false;
-    }
-  }
-
-  async function saveMediaPilotPassword() {
-    const password = ((els.mediapilotInput && els.mediapilotInput.value) || "").trim();
-    if (els.mediapilotStatus) els.mediapilotStatus.textContent = password ? "Saving..." : "Clearing...";
-    try {
-      const res = await screen.json("/api/settings/mediapilot/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
-      if (els.mediapilotStatus) {
-        els.mediapilotStatus.textContent = res && res.set
-          ? "MediaPilot password saved."
-          : "MediaPilot password cleared.";
-      }
-      await refresh('mediapilot');
-    } catch (e) {
-      if (!screen.active) return;
-      if (els.mediapilotStatus) els.mediapilotStatus.textContent = e.message || String(e);
     }
   }
 
@@ -498,10 +465,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
         if (screen.active) els.copilotStatus.textContent = settingsError(error);
       }
     });
-  }
-  if (els.mediapilotSave && !els.mediapilotSave.dataset.bound) {
-    els.mediapilotSave.dataset.bound = "1";
-    els.mediapilotSave.addEventListener("click", saveMediaPilotPassword);
   }
   if (els.uiSave && !els.uiSave.dataset.bound) {
     els.uiSave.dataset.bound = "1";

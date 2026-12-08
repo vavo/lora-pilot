@@ -117,7 +117,7 @@ function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
     start,
     generate: {state: generateState, cta: "Open Generate", primary: false},
     train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: start !== "models"},
-    gallery: {state: gallery?.available === true ? "Images and videos from this box" : gallery ? "Gallery unavailable" : "Status unavailable", cta: "Open gallery", primary: false},
+    gallery: {state: Number.isFinite(gallery?.total) ? (gallery.total ? `${gallery.total.toLocaleString("en-US")} file${gallery.total === 1 ? "" : "s"}` : "No images yet") : "Status unavailable", cta: "Open gallery", primary: false},
     models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: start === "models"},
   };
 }
@@ -182,7 +182,7 @@ function renderDashboardRunning() {
 
 async function refreshDashboardHub(screen) {
   const read = url => screen.json(url).catch(error => { screen.check(); return null; });
-  const [models, runs, gallery, made] = await Promise.all([read("/api/models"), read("/api/training/runs?limit=100"), read("/api/mediapilot/status"), read("/api/generate/jobs")]);
+  const [models, runs, gallery, made] = await Promise.all([read("/api/models"), read("/api/training/runs?limit=100"), read("/api/gallery/counts"), read("/api/generate/jobs")]);
   screen.check();
   // Images in Generate's history; null when the list did not load.
   const images = Array.isArray(made?.jobs) ? made.jobs.filter(job => job.status === "succeeded").length : null;

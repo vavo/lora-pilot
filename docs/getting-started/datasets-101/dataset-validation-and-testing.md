@@ -10,7 +10,7 @@ Most bad training runs announce themselves before training starts. The clues are
 
 Use three passes before the first run. The visual pass looks at thumbnails, crops, blur, duplicates, and wrong images. The caption pass checks trigger words, visible details, and consistency. The training pass is a tiny run with saved samples and checkpoint comparison.
 
-TagPilot handles the visual and caption passes well. TrainPilot or your chosen trainer handles the small run. MediaPilot helps compare outputs.
+TagPilot handles the visual and caption passes well. TrainPilot or your chosen trainer handles the small run. The Gallery helps compare outputs.
 
 > **Why does this work?** You catch cheap mistakes while they are still cheap. Fixing a caption before training costs seconds. Discovering the same bad caption after a three-hour run costs patience and probably snacks.
 

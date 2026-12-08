@@ -667,7 +667,46 @@
     await Promise.all([loadOptions(screen), loadLoras(screen)]);
     screen.check();
     renderPage();
+    takePendingRequest();
+    takePendingLora();
     await Promise.all([refreshJobs(screen), refreshContext(screen)]);
+  }
+  // "Generate again" in the Gallery leaves {request, missing}. Fill the form, show what is missing, never submit.
+  function takePendingRequest() {
+    const pending = window.pendingGenerateRequest;
+    if (!pending || !G.options || !G.form.model) return;
+    window.pendingGenerateRequest = null;
+    const notes = (pending.missing || []).map(text => /[.!?]$/.test(text) ? text : `${text}.`);
+    if (pending.request && applyRequest(G, pending.request, true)) { syncForm(); R.f.prompt.focus?.(); }
+    else if (pending.request) {
+      // The base model is not installed: keep the prompt, so the words are not lost.
+      const {text, style} = splitStyle(pending.request.prompt || "");
+      Object.assign(G.form, {prompt: text, style});
+      syncForm();
+      if (!notes.length) notes.push("The base model of this image is not installed. Pick another one under Advanced.");
+    }
+    G.error = notes.join(" ");
+    syncStatus();
+  }
+
+  // "Generate with it" on the LoRAs page leaves the LoRA's file name. Add it to the chain at strength 1, never submit.
+  function takePendingLora() {
+    const file = window.pendingGenerateLora;
+    if (!file || !G.options || !G.form.model) return;
+    window.pendingGenerateLora = null;
+    const lora = G.loras.find(l => l.name === file);
+    const say = text => { G.error = text; syncStatus(); };
+    if (!lora) return say("This LoRA is not in the Generate list yet. Open Models to check that its file is installed.");
+    if (lora.family && lora.family !== G.form.family) {
+      const family = familyOf(G, lora.family), base = selectable(family) && family.base_models.find(m => m.installed);
+      if (!base) return say(`${lora.label} is made for ${lora.family_label || lora.family}. Install a ${lora.family_label || lora.family} base model in Models to use it.`);
+      selectModel(G, family.id, base.id);
+    }
+    if (G.form.chain.some(c => c.name === lora.name)) return syncForm();
+    if (G.form.chain.length >= 4) return say("The LoRA chain is full. Remove one, then add this LoRA.");
+    G.form.chain.push({name: lora.name, strength: 1});
+    G.error = "";
+    syncForm(); syncStatus();
   }
 
   window.initGenerate = async function (screen = window.createScreenLifecycle()) {

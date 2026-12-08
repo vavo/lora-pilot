@@ -213,18 +213,3 @@ test('an OS appearance change keeps an unsaved Settings theme choice',()=>{
   assert.equal(root.attrs['data-theme'],'dark');
   assert.deepEqual(radios.filter(r=>r.checked).map(r=>r.value),['light']);
 });
-
-test('the Gallery iframe follows the dark shell when System removes the theme key',()=>{
-  const shell=themePage(true);shell.page.setTheme('light');assert.equal(shell.storage.get('theme'),'light');
-  const source=fs.readFileSync('apps/MediaPilot/static/main.js','utf8');
-  const code=source.slice(source.indexOf('const THEME_KEY'),source.indexOf('\ninitThemeSync();'));
-  const handlers={},frameRoot={attrs:{},setAttribute(k,v){this.attrs[k]=v;}};
-  const frame=vm.createContext({URLSearchParams,MutationObserver:class{observe(){}},localStorage:shell.page.localStorage,document:{documentElement:frameRoot},
-    window:{parent:{document:{documentElement:shell.root}},location:{search:''},addEventListener:(e,h)=>handlers[e]=h}});
-  frame.window.location=frame.location={search:''};
-  vm.runInContext(code+'\ninitThemeSync();',frame);
-  assert.equal(frameRoot.attrs['data-theme'],'light');
-  shell.page.setTheme('system');assert.equal(shell.storage.has('theme'),false);
-  handlers.storage({key:'theme',newValue:null});
-  assert.equal(shell.root.attrs['data-theme'],'dark');assert.equal(frameRoot.attrs['data-theme'],'dark');
-});
