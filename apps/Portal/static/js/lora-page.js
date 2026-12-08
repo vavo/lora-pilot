@@ -32,7 +32,9 @@
     const {h} = P.sh;
     return new Promise(resolve => {
       const dialog = h("dialog", {class: "lp-dialog", "aria-label": title});
-      const done = value => { dialog.close(); dialog.remove(); resolve(value); };
+      let open = true, unlink = null;
+      const done = value => { if (!open) return; open = false; unlink?.(); dialog.close(); dialog.remove(); resolve(value); };
+      unlink = P.screen.onCleanup(() => done(false));  // The page hides: the dialog closes and confirms nothing.
       dialog.addEventListener("cancel", event => { event.preventDefault(); done(false); });
       dialog.append(h("h3", {text: title}), h("p", {class: "lp-note", text}),
         h("div", {class: "lp-dialog-actions"}, h("button", {type: "button", class: "btn", text: "Cancel", on: {click: () => done(false)}}), h("button", {type: "button", class: `btn ${danger ? "danger" : "primary"}`, text: ok, on: {click: () => done(true)}})));
@@ -51,7 +53,8 @@
   async function show(route, ctx) {
     hide();
     const screen = ctx.screen.latest("lora-page");
-    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: ""};
+    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: "", writes: 0, note: window.pendingLorasNote || ""};
+    window.pendingLorasNote = null;
     const {h} = P.sh;
     fill(P.root, h("p", {class: "lp-note", text: "Loading…"}));
     if (route.view === "new") return renderNew();
@@ -83,6 +86,7 @@
     P.host = h("div", {class: "lw-stage", id: "lw-stage", "data-stage": stage});
     fill(P.root, P.top, P.host);
     renderTop();
+    if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: P.note}))); P.note = ""; }
     const st = F().stageStates(item)[stage];
     if (st.state === "locked") {
       const to = F().defaultStage(item);
@@ -100,10 +104,18 @@
     }, 3000);
   }
 
+  // A GET that started before a write and answers after it holds old data: it is dropped. The next poll reads again.
   async function refresh() {
-    const screen = P.screen;
-    const item = await screen.json(`/api/lora-library/${P.item.id}`);
+    const page = P, seq = page.writes;
+    const item = await page.screen.json(`/api/lora-library/${page.item.id}`);
+    if (P !== page || page.writes !== seq) return false;
     setItem(item);
+    return true;
+  }
+  async function write(fn) {
+    const page = P;
+    page.writes++;
+    try { return await fn(); } finally { page.writes++; }
   }
   function setItem(item) {
     const key = JSON.stringify(item);
@@ -157,31 +169,37 @@
     const name = value.trim();
     if (!name) { P.renameError = "Type a name."; renderTop(); return; }
     if (name === P.item.name) { P.renaming = false; renderTop(); return; }
-    try { const item = await send(P.screen, `/api/lora-library/${P.item.id}`, "PATCH", {name}); P.renaming = false; P.renameError = ""; setItem(item); renderTop(); }
+    const page = P;
+    try { const item = await write(() => send(page.screen, `/api/lora-library/${page.item.id}`, "PATCH", {name})); if (P !== page) return; P.renaming = false; P.renameError = ""; setItem(item); renderTop(); }
     catch (error) { if (!P?.screen.active) return; P.renameError = P.sh.errorText(error); renderTop(); }
   }
-  async function patch(body) {
-    const item = await send(P.screen, `/api/lora-library/${P.item.id}`, "PATCH", body);
-    setItem(item);
+  async function patch(body, id = P.item.id) {
+    const page = P;
+    const item = await write(() => send(page.screen, `/api/lora-library/${id}`, "PATCH", body));
+    if (P === page && page.item.id === id) setItem(item);
     return item;
   }
 
   // ---- Dataset stage ----
   function datasetStage() {
     const {h, svg} = P.sh, item = P.item;
-    const S = {list: null, error: "", status: "", busy: false, picking: !item.dataset || !!item.dataset_info?.missing || !item.dataset_info?.images};
+    // A dataset list that did not load opens no picker: the dataset can still be there.
+    const needsPick = it => !it.dataset || (!it.dataset_info?.error && (!!it.dataset_info?.missing || !it.dataset_info?.images));
+    const S = {list: null, error: "", status: "", busy: false, picking: needsPick(item)};
     const el = h("section", {class: "lw-card", "aria-label": "Dataset"});
     const thumbs = info => h("div", {class: "lw-thumbs"}, (info.preview_files || []).map(f => h("img", {src: previewUrl(info.name, f), alt: "", loading: "lazy"})));
 
     async function choose(name) {
       if (S.busy) return;
+      const page = P, id = P.item.id;
       if (item.run_count > 0 && name !== P.item.dataset) {
         const ok = await confirmDialog("Change the dataset?", `This LoRA has ${P.sh.plural(P.item.run_count, "run", "runs")}. They keep their files. The next run trains on “${dsLabel(name)}”.`, "Change dataset");
-        if (!ok || !P) return;
+        if (!ok || P !== page || !page.screen.active) return;
       }
       S.busy = true; S.error = ""; draw();
       try {
-        const updated = await patch({dataset: name});
+        const updated = await patch({dataset: name}, id);
+        if (P !== page || !page.screen.active) return;
         P.ctx.go(F().routeHash(updated.id, F().currentStage(updated)));
         if (F().currentStage(updated) === "dataset") { S.picking = false; S.busy = false; draw(); }
       } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); S.busy = false; draw(); }
@@ -206,12 +224,15 @@
       window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
     }
     async function loadList() {
-      try { S.list = await P.screen.json("/api/datasets"); } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); S.list = []; }
+      S.listError = ""; try { const list = await P.screen.json("/api/datasets"); if (!Array.isArray(list)) throw new Error("The answer is not a list."); S.list = list; } catch (error) { if (!P?.screen.active) return; S.listError = `Your datasets did not load. ${P.sh.errorText(error)}`; S.list = null; }
       draw();
     }
     function current() {
       const info = P.item.dataset_info;
       if (!P.item.dataset) return h("div", {class: "lw-empty"}, h("h2", {text: "Add the images this LoRA learns from"}), h("p", {text: "Pick a dataset you already have, upload a ZIP, or build one from a description or a photo."}));
+      if (info?.error) return h("div", {class: "lp-box lp-box-warn", role: "alert"}, h("strong", {text: info.error}), h("p", {text: `The dataset “${dsLabel(P.item.dataset)}” can still be there. Try again.`}),
+        h("button", {type: "button", class: "btn", text: "Try again", on: {click: async () => { const page = P; S.error = ""; try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
+          if (P !== page) return; S.picking = needsPick(P.item); draw(); if (S.picking && !S.list) loadList(); }}}));
       if (!info || info.missing) return h("div", {class: "lp-box lp-box-warn", role: "alert"}, h("strong", {text: `The dataset “${dsLabel(P.item.dataset)}” was not found.`}), h("p", {text: "It may have been renamed or deleted. Choose another dataset."}));
       return h("div", {class: "lw-current"}, thumbs(info), h("div", {class: "lw-current-t"}, h("h2", {text: dsLabel(info.name)}),
         h("p", {text: info.images ? `${P.sh.plural(info.images, "image", "images")} · ${info.captioned_images} captioned` : "This dataset has no images."}),
@@ -231,7 +252,7 @@
           h("div", {class: "lw-way"}, h("strong", {text: "Build one"}), h("p", {text: "Make images from a description or a photo. You come back here to caption them."}), h("button", {type: "button", class: "btn", disabled: S.busy, text: "Build a dataset", on: {click: build}}))),
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         h("h3", {class: "lw-sub", text: "Or use a dataset you have"}),
-        S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}));
+        S.listError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.listError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.listError = ""; draw(); loadList(); }}})) : S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}));
     }
     function draw() {
       fill(el, current(), S.picking ? picker() : null, S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null);
@@ -247,18 +268,22 @@
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
     const el = h("section", {class: "lw-card lw-card-flush", "aria-label": "Captions"}, note, iframe);
     const next = h("a", {class: "btn primary", href: F().routeHash(item.id, "train"), text: "Done. Go to Runs"});
-    let extra = "";
+    let extra = "", failed = "";
     function bar() {
       const done = F().captionsDone(P.item), n = F().uncaptioned(P.item), info = P.item.dataset_info;
+      if (failed) { fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: "Could not check the captions."}), h("small", {text: failed})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       fill(note, h("div", {class: "lw-cap-t"}, h("strong", {text: done ? "Every image has a caption." : `${P.sh.plural(n, "image has", "images have")} no caption yet.`}),
         h("small", {text: extra || (info ? `${info.captioned_images} of ${info.images} captioned. Runs unlock when every image has one.` : "")})), done ? next : h("span", {class: "lw-cap-wait", text: "Runs are locked"}));
     }
     bar();
-    return {el, update: () => bar(), start: () => {
+    return {el, update: () => { failed = ""; bar(); }, start: () => {
       window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger,
         onTrain: async () => {
-          try { await refresh(); } catch (error) { if (!P?.screen.active) return; }
-          if (!P) return;
+          const page = P;
+          failed = "";
+          let fresh;
+          try { fresh = await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; failed = P.sh.errorText(error); P.last = ""; bar(); return; }
+          if (P !== page || !fresh) return;  // A dropped answer is old; the next poll reads again.
           if (F().captionsDone(P.item)) P.ctx.go(F().routeHash(P.item.id, "train"));
           else { extra = `${P.sh.plural(F().uncaptioned(P.item), "image still has", "images still have")} no caption.`; bar(); }
         }});
@@ -342,8 +367,9 @@
       } catch (error) { if (!P?.screen.active) return; S.starting = false; S.error = P.sh.errorText(error); drawStart(); }
     }
     async function stopRun(run) {
+      const page = P;
       const ok = await confirmDialog("Stop this run?", "Checkpoints that are saved stay in your workspace.", "Stop run", true);
-      if (!ok || !P) return;
+      if (!ok || P !== page || !page.screen.active) return;
       try { await send(P.screen, `/api/training/runs/${run.id}/cancel`, "POST", {}); await refresh(); await loadRuns(); }
       catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); drawAll(); }
     }
@@ -418,7 +444,7 @@
     window.loraTestPick = null;
     const base = P.item.checkpoint || {};
     const runId = cp?.run_id || base.run_id;
-    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 1, state: {status: "none", images: []}, busy: false, msg: ""};
+    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 1, state: {status: "none", images: []}, stateError: "", writes: 0, busy: false, msg: ""};
     const el = h("div", {class: "lw-test"});
     const formEl = h("section", {class: "lw-card lw-form", "aria-label": "Test settings"}), outEl = h("div", {class: "lw-out"});
     el.append(formEl, outEl);
@@ -431,26 +457,34 @@
         const names = (S.detail.artifacts || []).map(a => a.name);
         if (!names.includes(S.artifact)) S.artifact = F().sortCheckpoints(S.detail.artifacts || [])[0]?.name || "";
       } catch (error) { if (!P?.screen.active) return; S.error = P.sh.errorText(error); }
-      try { S.state = await P.screen.json(api()); } catch (error) { if (!P?.screen.active) return; S.error = S.error || P.sh.errorText(error); }
+      await loadState();
       drawAll();
+    }
+    // The saved test. A read error shows with Retry, never as "No test yet". A read that started before a write is dropped.
+    async function loadState() {
+      const seq = S.writes;
+      try { const next = await P.screen.json(api()); if (seq === S.writes) { S.state = next; S.stateError = ""; } }
+      catch (error) { if (!P?.screen.active) return; if (seq === S.writes) S.stateError = `The saved test did not load. ${P.sh.errorText(error)}`; }
     }
     async function generate() {
       const body = {artifact: S.artifact, prompt: S.prompt, seed: S.seed, strength: S.strength};
       const problem = F().testProblem(body);
       if (problem) { S.msg = problem; drawAll(); return; }
-      S.busy = true; S.msg = ""; S.error = ""; S.state = {status: "submitting", images: []}; drawAll();
+      S.busy = true; S.msg = ""; S.error = ""; S.stateError = ""; S.state = {status: "submitting", images: []}; S.writes++; drawAll();
       try { S.state = await send(P.screen, api(), "POST", F().testBody(body)); }
       catch (error) { if (!P?.screen.active) return; S.state = {status: "failed", images: [], error: P.sh.errorText(error)}; }
-      S.busy = false; drawAll();
+      S.writes++; S.busy = false; drawAll();
     }
     async function poll() {
       if (!P || !active() || S.busy) return;
-      try { const next = await P.screen.json(api()); S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
+      const seq = S.writes;
+      try { const next = await P.screen.json(api()); if (seq !== S.writes) return; S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
     }
     async function reset() {
-      try { S.state = await send(P.screen, api("/reset"), "POST", {}); S.msg = ""; }
+      S.writes++;
+      try { S.state = await send(P.screen, api("/reset"), "POST", {}); S.msg = ""; S.stateError = ""; }
       catch (error) { if (!P?.screen.active) return; S.msg = P.sh.errorText(error); }
-      drawAll();
+      S.writes++; drawAll();
     }
 
     function drawForm() {
@@ -480,7 +514,9 @@
     function drawOut() {
       const st = S.state, it = P.item;
       let main;
-      if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
+      if (S.stateError) main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test result is not known."}), h("p", {text: S.stateError}),
+        h("button", {type: "button", class: "btn", text: "Retry", on: {click: async () => { S.stateError = ""; drawOut(); await loadState(); drawAll(); }}}));
+      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
         h("p", {class: "lw-faint", text: "Same seed and prompt. Only the LoRA differs."}));
       else if (active()) main = h("div", {class: "lw-wait", role: "status"}, h("div", {class: "lw-pair"}, [0, 1].map(() => h("div", {class: "lw-skel"}))), h("p", {text: st.status === "queued" ? "Waiting in the ComfyUI queue…" : st.status === "running" ? "Generating both images…" : "Sending to ComfyUI…"}));
       else if (st.status === "failed" || st.status === "unavailable" || st.status === "unknown") main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test did not finish."}), h("p", {text: st.error || "ComfyUI did not return the images."}),
@@ -518,7 +554,7 @@
       draw();
     }
     async function loadDatasets() {
-      try { S.datasets = await screen.json("/api/datasets"); } catch (error) { if (!screen.active) return; S.datasets = []; S.error = P.sh.errorText(error); }
+      S.datasetsError = ""; try { S.datasets = await screen.json("/api/datasets"); } catch (error) { if (!screen.active) return; S.datasets = null; S.datasetsError = `Your datasets did not load. ${P.sh.errorText(error)}`; }
       draw();
     }
     async function create() {
@@ -551,7 +587,7 @@
     }
     function sourceCards() {
       const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); draw(); }}}, h("strong", {text: label}), h("small", {text}));
-      const detail = S.source === "existing" ? (S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}) : (() => {
+      const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}) : (() => {
         const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
         sel.value = S.dataset; return sel;
       })()) : S.source === "upload" ? (() => {

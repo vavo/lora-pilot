@@ -213,3 +213,91 @@ test('New LoRA offers every family that guided training accepts, with the same n
   const labels = file('js/loras.js');
   for (const id of accepted) assert.match(labels, new RegExp(`${id}: "`));
 });
+
+test('a dataset list that does not load shows the error and Try again, never "You have no datasets yet"', () => {
+  const page = file('js/lora-page.js');
+  assert.doesNotMatch(page, /S\.list = \[\];|S\.datasets = \[\];/);
+  assert.match(page, /S\.listError = `Your datasets did not load\. \$\{P\.sh\.errorText\(error\)\}`; S\.list = null;/);
+  assert.match(page, /S\.datasets = null; S\.datasetsError = `Your datasets did not load\./);
+  assert.ok(page.indexOf('S.listError ? h("div"') < page.indexOf('You have no datasets yet. Upload a ZIP or build one."}));'));
+});
+
+test('a dataset list that did not load is a warning with its reason, never "not found", and opens no picker', () => {
+  const failed = item({dataset_info: {name: '1_ds', missing: false, error: 'The dataset list did not load.', images: 0, captioned_images: 0, preview_files: []}});
+  assert.deepEqual(state(failed, 'dataset'), {state: 'warn', text: 'The dataset list did not load.'});
+  assert.equal(state(failed, 'captions').reason, 'The dataset list did not load.');
+  assert.equal(state(failed, 'train').reason, 'The dataset list did not load.');
+  assert.equal(L.hasImages(failed), false);
+  assert.deepEqual(plain(L.nextStep(failed)), {label: 'Check the dataset', stage: 'dataset'});
+  const page = file('js/lora-page.js');
+  assert.match(page, /const needsPick = it => !it\.dataset \|\| \(!it\.dataset_info\?\.error && /);
+  assert.ok(page.indexOf('if (info?.error) return') < page.indexOf('was not found.'), 'the error shows before the not-found box');
+});
+
+test('an unreadable saved test is a warning, never "Not tested yet" or "Tested"', () => {
+  const it = item({status: 'ready', checkpoint: checkpoint({chosen: true}), test: {status: 'unreadable', error: 'The saved test did not load.', images: []}});
+  assert.deepEqual(state(it, 'test'), {state: 'warn', text: 'The saved test did not load.'});
+  assert.deepEqual(plain(L.nextStep(it)), {label: 'Check the test', stage: 'test'});
+});
+
+test('Test stage: a comparison GET that fails shows the error and Retry, not "No test yet"', () => {
+  const page = file('js/lora-page.js');
+  assert.match(page, /S\.stateError = `The saved test did not load\. \$\{P\.sh\.errorText\(error\)\}`/);
+  assert.match(page, /if \(S\.stateError\) main = h\("div", \{class: "lp-box lp-box-err", role: "alert"\}[^]*?text: "Retry"/);
+  assert.ok(page.indexOf('if (S.stateError) main') < page.indexOf('h("h2", {text: "No test yet"})'));
+});
+
+test('Captions Done: a refresh that fails says "Could not check the captions." and stops', () => {
+  const page = file('js/lora-page.js');
+  assert.match(page, /catch \(error\) \{ if \(P !== page \|\| !page\.screen\.active\) return; failed = P\.sh\.errorText\(error\); P\.last = ""; bar\(\); return; \}/);
+  assert.match(page, /if \(failed\) \{ fill\(note, .*"Could not check the captions\."/);
+});
+
+test('confirm dialogs: a write goes to the LoRA of the click, and a hidden page closes the dialog', () => {
+  const page = file('js/lora-page.js');
+  assert.match(page, /unlink = P\.screen\.onCleanup\(\(\) => done\(false\)\)/);
+  const choose = page.slice(page.indexOf('async function choose('), page.indexOf('async function upload('));
+  assert.match(choose, /const page = P, id = P\.item\.id;\n.*\n.*await confirmDialog[^\n]*\n\s*if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/);
+  assert.match(choose, /await patch\(\{dataset: name\}, id\)/);
+  const stop = page.slice(page.indexOf('async function stopRun('), page.indexOf('async function pick('));
+  assert.match(stop, /const page = P;\n.*await confirmDialog[^\n]*\n\s*if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/);
+  // Every confirm is followed by the same check.
+  assert.equal((page.match(/await confirmDialog\(/g) || []).length, (page.match(/if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/g) || []).length);
+});
+
+test('a read that started before a write never undoes the write on screen', async () => {
+  const page = file('js/lora-page.js');
+  // Run the real refresh/write/setItem of lora-page.js with a held GET and a PATCH.
+  const src = page.slice(page.indexOf('  async function refresh()'), page.indexOf('  function renderTop()'));
+  const shown = [];
+  const P = {item: {id: 'x', v: 0}, last: '', writes: 0, view: {update: it => shown.push(it.v)}, screen: {}};
+  const fn = new Function('P', 'renderTop', `${src}; return {refresh, write, setItem};`)(P, () => {});
+  let answer;
+  P.screen.json = () => new Promise(resolve => { answer = resolve; });
+  const read = fn.refresh();
+  await fn.write(async () => { fn.setItem({id: 'x', v: 2}); });
+  answer({id: 'x', v: 1});
+  assert.equal(await read, false);
+  assert.deepEqual(shown, [2]);
+  // A read after the write is shown.
+  const next = fn.refresh(); answer({id: 'x', v: 3});
+  assert.equal(await next, true);
+  assert.deepEqual(shown, [2, 3]);
+  // The rename, the pick and the Test poll use the same rule.
+  assert.match(page, /await write\(\(\) => send\(page\.screen, `\/api\/lora-library\/\$\{page\.item\.id\}`, "PATCH", \{name\}\)\)/);
+  assert.match(page, /const item = await write\(\(\) => send\(page\.screen, `\/api\/lora-library\/\$\{id\}`, "PATCH", body\)\)/);
+  assert.match(page, /const next = await P\.screen\.json\(api\(\)\); if \(seq !== S\.writes\) return;/);
+  const list = file('js/loras.js');
+  assert.match(list, /if \(seq !== L\.writes\) return;/);
+  assert.match(list, /list\.writes\+\+;\n\s*try \{\n\s*const updated = await screen\.json/);
+});
+
+test('builder hand-off: a failed PATCH opens the Dataset stage, and the LoRA page shows the note once', () => {
+  const list = file('js/loras.js');
+  assert.match(list, /catch \(error\) \{ stage = "dataset"; window\.pendingLorasNote = `The dataset .* was saved, but it could not be added to the LoRA\./);
+  assert.match(list, /window\.lorasOpen\(window\.loraFlowLogic\.routeHash\(back\.id, stage\)\)/);
+  assert.match(list, /if \(forList\) window\.pendingLorasNote = null;/);
+  const page = file('js/lora-page.js');
+  assert.match(page, /note: window\.pendingLorasNote \|\| ""\};\n\s*window\.pendingLorasNote = null;/);
+  assert.match(page, /if \(P\.note\) \{ P\.host\.append\(.*P\.note = ""; \}/);
+});

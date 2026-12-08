@@ -27,7 +27,9 @@
   const routeHash = (id, stage) => `#loras/${id}${stage ? `/${stage}` : ""}`;
 
   const info = item => item.dataset_info || null;
-  const hasImages = item => !!item.dataset && !!info(item) && !info(item).missing && info(item).images > 0;
+  // dataset_info.error: the dataset list did not load. The dataset may be there; nothing says "not found".
+  const datasetError = item => (item.dataset && info(item)?.error) || "";
+  const hasImages = item => !!item.dataset && !!info(item) && !info(item).missing && !info(item).error && info(item).images > 0;
   const uncaptioned = item => hasImages(item) ? Math.max(0, info(item).images - info(item).captioned_images) : 0;
   // Train unlocks when every image has a caption.
   const captionsDone = item => hasImages(item) && info(item).captioned_images === info(item).images;
@@ -42,17 +44,18 @@
     const i = info(item);
     const out = {};
     if (!item.dataset) out.dataset = {state: "current", text: "No dataset yet"};
+    else if (datasetError(item)) out.dataset = {state: "warn", text: datasetError(item)};
     else if (!i || i.missing) out.dataset = {state: "warn", text: "Dataset not found"};
     else if (!i.images) out.dataset = {state: "warn", text: "No images in it"};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
-    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: "Add a dataset with images first."};
+    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
     else if (captionsDone(item)) out.captions = {state: "done", text: `${i.captioned_images} captioned`};
     else if (i.captioned_images === 0) out.captions = {state: "current", text: "Ready to caption"};
     else out.captions = {state: "warn", text: `${uncaptioned(item)} without a caption`};
 
     const run = item.latest_run;
-    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Caption every image first."};
+    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: datasetError(item) || "Caption every image first."};
     else if (runActive(item)) {
       const p = run?.progress;
       out.train = {state: "current", text: run?.status === "queued" ? "Waiting in the queue" : p != null ? `Training ${Math.round(p)}%` : "Starting training"};
@@ -66,6 +69,7 @@
     else if (testActive(item)) out.test = {state: "current", text: "Testing…"};
     else if (item.test?.status === "succeeded") out.test = {state: "done", text: "Tested"};
     else if (item.test?.status === "failed" || item.test?.status === "unavailable") out.test = {state: "warn", text: "Last test failed"};
+    else if (item.test?.status === "unreadable") out.test = {state: "warn", text: item.test.error || "The saved test did not load."};
     else out.test = {state: chosen(item) ? "current" : "todo", text: "Not tested yet"};
     return out;
   }
@@ -80,11 +84,13 @@
   // The one button of a list row. null when nothing is left to do or the LoRA is downloaded.
   function nextStep(item) {
     if (item.source !== "trained" || item.status === "deleting") return null;
+    if (datasetError(item)) return {label: "Check the dataset", stage: "dataset"};
     if (!item.dataset || !hasImages(item)) return {label: "Add a dataset", stage: "dataset"};
     if (!captionsDone(item)) { const n = uncaptioned(item); return {label: `Caption ${plural(n, "image", "images")}`, stage: "captions"}; }
     if (runActive(item)) return {label: "Watch the run", stage: "train"};
     if (!hasCheckpoint(item)) return {label: item.status === "failed" ? "Try again" : "Start a run", stage: "train"};
     if (!chosen(item)) return {label: "Pick a checkpoint", stage: "train"};
+    if (item.test?.status === "unreadable") return {label: "Check the test", stage: "test"};
     if (item.test?.status !== "succeeded") return {label: "Test it", stage: "test"};
     return null;
   }
@@ -188,7 +194,7 @@
   }
 
   window.loraFlowLogic = {STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
-    nextStep, rowProgress, captionsDone, hasImages, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
+    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards};
 })();
