@@ -313,6 +313,23 @@ class DeleteTests(Base):
         self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
         self.assertFalse(run_dir.exists())
 
+    def test_a_run_folder_that_cannot_be_removed_after_its_run_json_is_still_removed_by_a_retry(self):
+        # Breaking review: rmdir failed after run.json was gone; sync() dropped the run and the retry left the folder.
+        run_dir = self.queue.root / self.foo['runs'][0]
+        real_rmdir = Path.rmdir
+
+        def rmdir(path, *args, **kwargs):
+            if path == run_dir:
+                raise PermissionError(13, 'Permission denied')
+            return real_rmdir(path, *args, **kwargs)
+
+        with patch.object(Path, 'rmdir', rmdir), self.assertRaises(HTTPException):
+            self.records.delete(self.foo['id'])
+        self.assertFalse((run_dir / 'run.json').exists())
+        self.records.sync()
+        self.assertEqual(self.records.delete(self.foo['id'])['status'], 'deleted')
+        self.assertFalse(run_dir.exists())
+
     def test_a_record_file_that_cannot_be_removed_fails_the_delete(self):
         real_unlink = Path.unlink
         record = self.records._path(self.foo['id'])
@@ -402,6 +419,28 @@ class DeleteTests(Base):
         self.records.startup()
         self.assertFalse(self.records.journal.exists())
         self.assertEqual(self.records._load()[self.foo['id']]['dataset'], '1_new')
+
+    def test_a_kept_rename_journal_is_finished_before_the_next_rename_starts(self):
+        # Breaking review: a second rename wrote over a kept journal, so the first rename never reached the records.
+        self.records.begin_rename('1_foo', '1_new')
+        (self.workspace / 'datasets/1_foo').rename(self.workspace / 'datasets/1_new')
+        real_read = Path.read_text
+        journal = self.records.journal
+
+        def read_text(path, *args, **kwargs):
+            if path == journal:
+                raise PermissionError(13, 'Permission denied')
+            return real_read(path, *args, **kwargs)
+
+        with patch.object(Path, 'read_text', read_text):
+            with self.assertRaises(PermissionError):
+                self.records.finish_rename()
+            with self.assertRaises(HTTPException) as caught:  # Still unreadable: the next rename waits.
+                self.records.begin_rename('1_other', '1_else')
+            self.assertEqual(caught.exception.status_code, 409)
+        self.records.begin_rename('1_other', '1_else')  # Readable again: the first rename finishes first.
+        self.assertEqual(self.records._load()[self.foo['id']]['dataset'], '1_new')
+        self.assertEqual(json.loads(journal.read_text()), {'old': '1_other', 'new': '1_else'})
 
 class RecordApiTests(Base):
     def setUp(self):
