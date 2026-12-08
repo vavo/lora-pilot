@@ -62,6 +62,7 @@ try:
     from .services.dataset_builder import create_router as create_dataset_builder_router
     from .services.generate import Generator, create_router as create_generate_router
     from .services.gallery import Gallery, create_router as create_gallery_router
+    from .services import gallery_access
     from .services import service_registry, code_server
 except (ImportError, ValueError):
     try:
@@ -83,6 +84,7 @@ except (ImportError, ValueError):
         from services.dataset_builder import create_router as create_dataset_builder_router
         from services.generate import Generator, create_router as create_generate_router
         from services.gallery import Gallery, create_router as create_gallery_router
+        from services import gallery_access
         from services import service_registry, code_server
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -103,6 +105,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.dataset_builder import create_router as create_dataset_builder_router
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
+        from apps.Portal.services import gallery_access
         from apps.Portal.services import service_registry, code_server
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -1142,6 +1145,9 @@ async def controlpilot_auth_middleware(request: Request, call_next):
             return await call_next(request)
         if not _controlpilot_request_authenticated(request):
             return JSONResponse(status_code=401, content={"detail": "ControlPilot password required"})
+        # A MediaPilot password guarded the gallery before; it still does. 403, so the ControlPilot login stays closed.
+        if gallery_access.guarded(path) and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            return JSONResponse(status_code=403, content=gallery_access.LOCKED)
     return await call_next(request)
 
 README_PRIMARY = Path("/opt/pilot/README.md")
@@ -4077,6 +4083,7 @@ _generator = Generator(WORKSPACE_ROOT, MODELS_DIR, _training_queue.base_models,
 _gallery = Gallery(WORKSPACE_ROOT)
 app.include_router(create_generate_router(_generator, _gallery))
 app.include_router(create_gallery_router(_gallery))
+app.include_router(gallery_access.create_router(lambda: WORKSPACE_ROOT, _controlpilot_cookie_kwargs))
 
 
 @app.on_event("startup")

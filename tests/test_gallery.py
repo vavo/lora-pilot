@@ -473,6 +473,76 @@ class ImportTests(Base):
                 self.assertTrue(self.g.import_mediapilot())
                 self.assertEqual(self.state()[0], ['Faces/a.png', 'b.png', 'c.png'])
 
+    # Review finding (vavo, #40): a liked Faces/a.png in the young-file window lost its like and its collection.
+    def young_library(self):
+        self.png('c.png', color=2)
+        self.png('Faces/a.png', age=0)  # Written now: the scan leaves it for the next pass.
+        self.mediapilot(likes=['output/Faces/a.png', 'c.png'])
+
+    def age(self, relative):
+        stamp = time.time() - 60
+        os.utime(self.comfy_dir / relative, (stamp, stamp))
+
+    def test_a_liked_file_in_the_young_window_keeps_its_like_and_collection_after_the_next_scan(self):
+        self.young_library()
+        self.g.step()
+        self.assertNotIn(('comfy', 'Faces/a.png'), self.rows())
+        self.assertEqual(self.state(), (['c.png'], {'Faces': []}))
+        self.assertEqual(self.query('SELECT count(*) FROM import_pending'), [(2,)])
+        self.age('Faces/a.png')
+        self.g.step()
+        self.assertEqual(self.state(), (['Faces/a.png', 'c.png'], {'Faces': ['Faces/a.png']}))
+        self.assertEqual(self.query('SELECT count(*) FROM import_pending'), [(0,)])
+
+    def test_a_restart_between_the_scans_keeps_the_pending_import(self):
+        self.young_library()
+        self.g.step()
+        self.age('Faces/a.png')
+        restarted = Gallery(self.root, mediapilot_db=self.root / 'mediapilot.db')
+        restarted.step()
+        self.assertEqual(self.state(), (['Faces/a.png', 'c.png'], {'Faces': ['Faces/a.png']}))
+        self.assertEqual(self.query("SELECT count(*) FROM meta WHERE key = 'mediapilot_import'"), [(1,)])
+
+    def test_a_like_removed_after_the_retry_does_not_come_back(self):
+        self.young_library()
+        self.g.step()
+        self.age('Faces/a.png')
+        self.g.step()
+        self.g.like([self.file_id('Faces/a.png')], False)
+        self.g.collect(self.query("SELECT id FROM collections WHERE name = 'Faces'")[0][0], [self.file_id('Faces/a.png')], True)
+        self.g.step()
+        Gallery(self.root, mediapilot_db=self.root / 'mediapilot.db').step()
+        self.assertEqual(self.state(), (['c.png'], {'Faces': []}))
+
+    def test_a_pending_file_deleted_from_disk_is_dropped_and_a_deleted_collection_is_not_made_again(self):
+        self.young_library()
+        self.png('Faces/b.png', age=0, color=5)
+        self.g.step()
+        (self.comfy_dir / 'Faces/a.png').unlink()
+        self.g.delete_collection(self.query("SELECT id FROM collections WHERE name = 'Faces'")[0][0])
+        self.age('Faces/b.png')
+        self.g.step()
+        self.assertEqual(self.state(), (['c.png'], {}))
+        self.assertEqual(self.query('SELECT count(*) FROM import_pending'), [(0,)])
+
+    def test_a_scan_that_cannot_read_a_folder_defers_the_import(self):
+        self.png('Faces/a.png')
+        self.png('c.png', color=2)
+        self.mediapilot(likes=['output/Faces/a.png', 'c.png'])
+        real = os.scandir
+
+        def blocked(path):
+            if str(path).endswith('Faces'):
+                raise PermissionError('no access')
+            return real(path)
+
+        with patch.object(gallery_module.os, 'scandir', side_effect=blocked):
+            self.g.step()
+        self.assertEqual(self.query("SELECT count(*) FROM meta WHERE key = 'mediapilot_import'"), [(0,)])
+        self.assertEqual(self.state(), ([], {}))
+        self.g.step()
+        self.assertEqual(self.state(), (['Faces/a.png', 'c.png'], {'Faces': ['Faces/a.png']}))
+
 
 class ImportLockTests(Base):
     def test_the_import_reads_the_folders_before_it_takes_the_write_lock(self):
