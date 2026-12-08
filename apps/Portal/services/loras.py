@@ -299,6 +299,12 @@ class LoraRecords:
 
     def begin_rename(self, old, new):
         with self.lock:
+            if self.journal.exists():
+                # An earlier rename kept its journal after a read error. Finish it first, never write over it.
+                try:
+                    self.recover_rename()
+                except (OSError, ValueError, KeyError, TypeError):
+                    raise HTTPException(409, 'An earlier dataset rename is not finished. Try again in a moment.') from None
             self.root.mkdir(parents=True, exist_ok=True)
             write_json(self.journal, {'old': old, 'new': new})
 
@@ -534,13 +540,18 @@ class LoraRecords:
 
     def _delete_runs(self, record):
         with self.queue.lock:
-            for run_id in record.get('runs') or []:
+            for run_id in record.get('delete_runs') or record.get('runs') or []:
                 try:
-                    run = self.queue.get(run_id)
                     directory = self.queue.directory(run_id)
                 except HTTPException:
                     continue
-                output = self._output_dir(run)
+                if not directory.is_dir():
+                    continue
+                try:
+                    run = self.queue.get(run_id)
+                except HTTPException:
+                    run = None  # An earlier try removed run.json but not the folder: the folder still goes.
+                output = self._output_dir(run) if run else None
                 if output is not None and output.is_dir():
                     shutil.rmtree(output)
                 # run.json goes last: a failed try keeps it, so sync() keeps the run in the record and a retry finds it.
@@ -567,7 +578,10 @@ class LoraRecords:
             # so check again here. Lock order everywhere: self.lock first, then the queue lock.
             if not record.get('deleting') and any(run.get('status') in ACTIVE for run in self._runs_by_id(record).values()):
                 raise HTTPException(409, 'A training run of this LoRA started. Stop it first.')
-            self._save(dict(record, deleting=True, updated_at=now()))
+            # Keep every run id of the first try: sync() drops a run whose run.json a failed try already removed.
+            record = dict(record, deleting=True, updated_at=now(),
+                          delete_runs=list(dict.fromkeys((record.get('delete_runs') or []) + (record.get('runs') or []))))
+            self._save(record)
             try:
                 self._delete_files(record)
                 self._delete_runs(record)
