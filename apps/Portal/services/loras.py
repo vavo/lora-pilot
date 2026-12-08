@@ -288,9 +288,13 @@ class LoraRecords:
         checkpoint = self._checkpoint(group)
         chosen = record.get('checkpoint') or {}
         ids = [run['id'] for run in group]
-        # A checkpoint the user picked stays until a newer run succeeds, or until its file is gone.
-        keep = (chosen.get('chosen') and chosen.get('run_id') in ids and self._checkpoint_path(record) is not None
-                and not any(run.get('status') == 'succeeded' for run in group[ids.index(chosen['run_id']) + 1:]))
+        # A checkpoint the user picked stays until a run succeeds after the pick, or until its file is gone.
+        # succeeded_runs holds the runs that had succeeded at the pick. Older picks have none: a newer run then replaces them.
+        if isinstance(chosen.get('succeeded_runs'), list):
+            later = any(run.get('status') == 'succeeded' and run['id'] not in chosen['succeeded_runs'] for run in group)
+        else:
+            later = chosen.get('run_id') in ids and any(run.get('status') == 'succeeded' for run in group[ids.index(chosen['run_id']) + 1:])
+        keep = chosen.get('chosen') and chosen.get('run_id') in ids and self._checkpoint_path(record) is not None and not later
         if checkpoint is not None and not keep:
             new['checkpoint'] = checkpoint
         if record.get('runs') != new['runs']:  # A new run: take its dataset, family and caption set.
@@ -451,10 +455,15 @@ class LoraRecords:
         if not record.get('dataset'):
             return None
         try:
+            if isinstance(datasets, Exception):  # list() read it once and logged the error.
+                raise datasets
             entry = (self.datasets() if datasets is None else datasets).get(record['dataset'])
-        except Exception:
-            log.exception('Dataset list unavailable for LoRA records')
-            entry = None
+        except Exception as error:
+            if error is not datasets:
+                log.exception('Dataset list unavailable for LoRA records')
+            # A read error is not a missing dataset: the page says so and does not ask for another one.
+            return {'name': record['dataset'], 'missing': False, 'error': 'The dataset list did not load.', 'images': 0,
+                    'captioned_images': 0, 'preview_files': []}
         if not entry:
             return {'name': record['dataset'], 'missing': True, 'images': 0, 'captioned_images': 0, 'preview_files': []}
         return {'name': record['dataset'], 'missing': False, 'images': entry.get('images', 0),
@@ -474,27 +483,35 @@ class LoraRecords:
         return summary
 
     def _test(self, record):
-        """The saved LoRA test of the chosen checkpoint's run. Reads the file only; ComfyUI is not asked."""
-        run_id = (record.get('checkpoint') or {}).get('run_id')
+        """The saved LoRA test of the chosen checkpoint. Reads the file only; ComfyUI is not asked.
+        None when there is no test of that checkpoint; status 'unreadable' when the file did not load."""
+        checkpoint = record.get('checkpoint') or {}
+        run_id = checkpoint.get('run_id')
         if not run_id:
             return None
         try:
             path = self.queue.directory(run_id) / 'comparison.json'
-            if path.is_symlink() or not path.is_file():
+            if not path.exists() and not path.is_symlink():
                 return None
+            if path.is_symlink() or not path.is_file():
+                raise ValueError('comparison.json is not a file')
             data = json.loads(path.read_text())
-            return {'run_id': run_id, 'status': data.get('status'), 'artifact': (data.get('request') or {}).get('artifact'),
+            artifact = (data.get('request') or {}).get('artifact')
+            if artifact != checkpoint.get('name'):
+                return None  # The saved test is of another checkpoint of this run.
+            return {'run_id': run_id, 'status': data.get('status'), 'artifact': artifact,
                     'images': [i for i in data.get('images') or [] if isinstance(i, dict)][:8]}
-        except (HTTPException, OSError, ValueError, AttributeError):
-            return None
+        except (HTTPException, OSError, ValueError, AttributeError, TypeError) as error:
+            log.warning('Saved LoRA test of run %s is unreadable: %s', run_id, error)
+            return {'run_id': run_id, 'status': 'unreadable', 'error': 'The saved test did not load.', 'images': []}
 
     def list(self):
         self.sync()
         try:
             datasets = self.datasets()
-        except Exception:
+        except Exception as error:
             log.exception('Dataset list unavailable for LoRA records')
-            datasets = {}
+            datasets = error  # Each item then says the list did not load; none says "not found".
         with self.lock:
             records = sorted(self._load().values(), key=lambda r: (r.get('updated_at', ''), r['id']), reverse=True)
             return [self._item(record, datasets) for record in records]
@@ -613,7 +630,11 @@ class LoraRecords:
             raise HTTPException(503, 'Checkpoints cannot be published here')
         # Lock order: self.lock (held by the caller), then the queue lock inside publish().
         rel = self.publish(run['id'], choice['name'])
-        return {'run_id': run['id'], 'name': choice['name'], 'file': rel, 'chosen': True}
+        # Every run of this LoRA that succeeded before the pick, also one that sync() has not joined yet.
+        names = set(record.get('output_names') or [])
+        succeeded = sorted(r['id'] for r in self.queue.list() if r.get('status') == 'succeeded'
+                           and ((r.get('spec') or {}).get('output_name') in names or r['id'] in (record.get('runs') or [])))
+        return {'run_id': run['id'], 'name': choice['name'], 'file': rel, 'chosen': True, 'succeeded_runs': succeeded}
 
     def download(self, rid):
         self.sync()

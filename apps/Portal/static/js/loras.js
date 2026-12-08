@@ -73,8 +73,12 @@
   };
 
   window.initLoras = async function (screen = window.createScreenLifecycle()) {
-    L = {screen, loras: [], loaded: false, error: "", menu: null, renaming: null, renameError: "", note: window.pendingLorasNote || "", del: null, route: null};
-    window.pendingLorasNote = null;
+    const start = window.pendingLorasRoute || "#loras";
+    window.pendingLorasRoute = null;
+    // A note for a LoRA page stays for lora-page.js, which shows it once.
+    const forList = window.loraFlowLogic.parseRoute(start).view === "list";
+    L = {screen, loras: [], loaded: false, error: "", menu: null, renaming: null, renameError: "", note: forList && window.pendingLorasNote || "", del: null, route: null, writes: 0};
+    if (forList) window.pendingLorasNote = null;
     $("lp-delete").addEventListener("close", () => { const opener = L?.del?.opener; if (L) L.del = null; opener?.isConnected && opener.focus(); });
     const onDoc = event => { if (L.menu && !event.target.closest?.(".lp-menuwrap")) closeMenu(false); };
     const onKey = event => { if (event.key === "Escape" && L.menu) { closeMenu(true); } };
@@ -88,8 +92,6 @@
       if (L.route?.view !== "list" || !L.loaded || L.menu || L.renaming || L.del || !L.loras.some(l => l.status === "training")) return;
       await load(true);
     }, 5000);
-    const start = window.pendingLorasRoute || "#loras";
-    window.pendingLorasRoute = null;
     history.replaceState(null, "", start);
     await applyRoute();
   };
@@ -102,11 +104,13 @@
     window.loadSection("loras");
   };
   // The dataset builder saved a dataset for a LoRA that waits for one: set it, then open its Captions stage.
+  // When that fails, the Dataset stage opens with the reason, because Captions stays locked.
   window.lorasReturn = async function (back, dataset) {
+    let stage = "captions";
     try {
       await window.fetchJson(`/api/lora-library/${encodeURIComponent(back.id)}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({dataset})});
-    } catch (error) { window.pendingLorasNote = `The dataset was saved, but it could not be added to the LoRA. ${errorText(error)}`; }
-    window.lorasOpen(window.loraFlowLogic.routeHash(back.id, "captions"));
+    } catch (error) { stage = "dataset"; window.pendingLorasNote = `The dataset “${String(dataset).replace(/^\d+_/, "")}” was saved, but it could not be added to the LoRA. ${errorText(error)} Choose it in the dataset list.`; }
+    window.lorasOpen(window.loraFlowLogic.routeHash(back.id, stage));
   };
 
   async function applyRoute() {
@@ -125,8 +129,10 @@
     const screen = L.screen;
     L.error = "";
     if (!L.loaded && !quiet) render();
+    const seq = L.writes;
     try {
       const data = await screen.json("/api/lora-library");
+      if (seq !== L.writes) return;  // A rename answered while this list was read; the next poll reads again.
       L.loras = data.loras || [];
       L.loaded = true;
     } catch (error) {
@@ -256,9 +262,11 @@
     const name = value.trim();
     if (!name) { L.renameError = "Type a name."; render(); return; }
     if (name === lora.name) { cancelRename(); return; }
-    const screen = L.screen;
+    const screen = L.screen, list = L;
+    list.writes++;
     try {
       const updated = await screen.json(`/api/lora-library/${encodeURIComponent(lora.id)}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+      list.writes++;
       if (!screen.active) return;
       Object.assign(L.loras.find(l => l.id === lora.id) || {}, updated);
       if (L.renaming !== lora.id) { render(); return; }  // A late answer leaves a rename started since for another LoRA open.

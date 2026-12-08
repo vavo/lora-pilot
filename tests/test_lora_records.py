@@ -555,7 +555,7 @@ class WorkflowTests(Base):
         a = self.foo['runs'][0]
         item = self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
         rel = f'ControlPilot/{a}/foo-000001.safetensors'
-        self.assertEqual(item['checkpoint'], {'run_id': a, 'name': 'foo-000001.safetensors', 'file': rel, 'chosen': True})
+        self.assertEqual(item['checkpoint'], {'run_id': a, 'name': 'foo-000001.safetensors', 'file': rel, 'chosen': True, 'succeeded_runs': [a]})
         self.assertIn(rel, item['files'])
         self.assertEqual(item['status'], 'ready')
         self.records.sync()
@@ -563,6 +563,21 @@ class WorkflowTests(Base):
         # A newer successful run replaces the pick with that run's final file.
         new = self.add_run('foo', created='2026-06-01T00:00:00')
         self.assertEqual(self.records.get(self.foo['id'])['checkpoint'], {'run_id': new['id'], 'name': 'foo.safetensors', 'file': None})
+
+    def test_a_pick_of_an_older_run_stays_until_a_run_succeeds_after_the_pick(self):
+        a = self.foo['runs'][0]
+        self.add_run('foo', created='2026-06-01T00:00:00')  # It succeeded before the pick.
+        self.records.sync()
+        self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.records.sync()
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['name'], 'foo-000001.safetensors')
+        # A run that succeeds after the pick replaces it.
+        newer = self.add_run('foo', created='2026-07-01T00:00:00')
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['run_id'], newer['id'])
+        # A pick saved before succeeded_runs existed keeps the old rule: a newer succeeded run replaces it.
+        record = self.records._record(self.foo['id'])
+        self.records._save(dict(record, checkpoint={'run_id': a, 'name': 'foo-000001.safetensors', 'file': f'ControlPilot/{a}/foo-000001.safetensors', 'chosen': True}))
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['run_id'], newer['id'])
 
     def test_a_pick_whose_file_is_gone_falls_back(self):
         a = self.foo['runs'][0]
@@ -593,10 +608,23 @@ class WorkflowTests(Base):
         (self.queue.root / a / 'comparison.json').write_text(json.dumps({'status': 'succeeded', 'request': {'artifact': 'foo.safetensors'},
                                                                           'images': [{'label': 'Without LoRA', 'url': '/x'}, 'bad']}))
         item = next(i for i in self.records.list() if i['id'] == self.foo['id'])
-        self.assertTrue(item['dataset_info']['missing'])
+        # A read error is not "not found": the item says the list did not load.
+        self.assertEqual(item['dataset_info'], {'name': '1_foo', 'missing': False, 'error': 'The dataset list did not load.', 'images': 0, 'captioned_images': 0, 'preview_files': []})
+        self.assertEqual(self.records.get(self.foo['id'])['dataset_info']['error'], 'The dataset list did not load.')
         self.assertEqual(item['test'], {'run_id': a, 'status': 'succeeded', 'artifact': 'foo.safetensors', 'images': [{'label': 'Without LoRA', 'url': '/x'}]})
+        # A file that does not load is not "No test yet".
         (self.queue.root / a / 'comparison.json').write_text('{broken')
+        self.assertEqual(self.records.get(self.foo['id'])['test'], {'run_id': a, 'status': 'unreadable', 'error': 'The saved test did not load.', 'images': []})
+        (self.queue.root / a / 'comparison.json').unlink()
         self.assertIsNone(self.records.get(self.foo['id'])['test'])
+
+    def test_a_saved_test_of_another_checkpoint_is_not_the_test_of_the_lora(self):
+        a = self.foo['runs'][0]
+        self.assertEqual(self.foo['checkpoint']['name'], 'foo.safetensors')
+        (self.queue.root / a / 'comparison.json').write_text(json.dumps({'status': 'succeeded', 'request': {'artifact': 'foo-000001.safetensors'}, 'images': [{'url': '/x'}]}))
+        self.assertIsNone(self.records.get(self.foo['id'])['test'])
+        self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.assertEqual(self.records.get(self.foo['id'])['test']['status'], 'succeeded')
 
     def test_router_create_and_patch(self):
         from fastapi import FastAPI
