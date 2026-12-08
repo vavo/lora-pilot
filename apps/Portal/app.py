@@ -64,6 +64,7 @@ try:
     from .services.generate import Generator, create_router as create_generate_router
     from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
+    from .services import gallery_access
     from .services import service_registry, code_server
 except (ImportError, ValueError):
     try:
@@ -86,6 +87,7 @@ except (ImportError, ValueError):
         from services.generate import Generator, create_router as create_generate_router
         from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
+        from services import gallery_access
         from services import service_registry, code_server
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -107,6 +109,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
         from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
+        from apps.Portal.services import gallery_access
         from apps.Portal.services import service_registry, code_server
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -909,6 +912,18 @@ async def controlpilot_auth_middleware(request: Request, call_next):
             return await call_next(request)
         if not _controlpilot_request_authenticated(request):
             return JSONResponse(status_code=401, content={"detail": "ControlPilot password required"})
+        # A MediaPilot password guarded the gallery before; it still does. 403, so the ControlPilot login stays closed.
+        if gallery_access.guarded(path) and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            return JSONResponse(status_code=403, content=gallery_access.LOCKED)
+        # A Generate image saved to the Gallery is a Gallery file: the same password applies.
+        job_image = re.fullmatch(r"/api/generate/jobs/([^/]+)/image", path)
+        if job_image and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            try:
+                in_gallery = bool(_generator.get(job_image[1]).get("gallery"))
+            except HTTPException:
+                in_gallery = False
+            if in_gallery:
+                return JSONResponse(status_code=403, content=gallery_access.LOCKED)
     return await call_next(request)
 
 README_PRIMARY = Path("/opt/pilot/README.md")
@@ -3882,6 +3897,7 @@ app.include_router(create_loras_router(_lora_records))
 def _start_lora_records() -> None:
     _lora_records.startup()
 app.include_router(create_gallery_router(_gallery, _generator))
+app.include_router(gallery_access.create_router(lambda: WORKSPACE_ROOT, _controlpilot_cookie_kwargs))
 
 
 @app.on_event("startup")
