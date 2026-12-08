@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import os
 import secrets
+from functools import lru_cache
 from pathlib import Path
 
 from dotenv import dotenv_values
@@ -20,7 +21,9 @@ from pydantic import BaseModel
 KEY = 'MEDIAPILOT_ACCESS_PASSWORD'
 PLACEHOLDERS = {'changeme', 'your_password_here', 'replace-me', 'replace_me', 'password'}
 COOKIE = 'gallery_session'
-SESSION_KEY = secrets.token_bytes(32)
+SALT = secrets.token_bytes(16)
+SESSIONS = {}  # Random session token -> digest of the password it logged in with.
+MAX_SESSIONS = 1000
 LOCKED = {'detail': 'Gallery password required', 'gallery_locked': True}
 
 
@@ -36,28 +39,35 @@ def clean(raw):
 
 
 def read_password(workspace):
+    """The password, '' for no password, or None when an env file exists but cannot be read (the Gallery stays locked)."""
     if KEY in os.environ:  # Also when empty: an empty value clears the password, as in MediaPilot.
         return clean(os.environ[KEY])
     for path in env_files(workspace):
-        if not path.is_file():
-            continue
         try:
-            # python-dotenv, as MediaPilot read it: export, quotes, spaces around = and inline comments.
-            return clean(dotenv_values(path, encoding='utf-8').get(KEY))
+            with open(path, encoding='utf-8') as stream:
+                # python-dotenv, as MediaPilot read it: export, quotes, spaces around = and inline comments.
+                return clean(dotenv_values(stream=stream).get(KEY))
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            continue
         except (OSError, UnicodeDecodeError):
-            return ''  # MediaPilot could not read it either and ran without a password.
+            return None
     return ''
 
 
-def session(password):
-    return hmac.new(SESSION_KEY, b'gallery:' + password.encode('utf-8'), hashlib.sha256).hexdigest()
+def digest(password):
+    return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), SALT, 200_000)
+
+
+stored_digest = lru_cache(maxsize=4)(digest)  # Each Gallery request checks the session; hash the stored password once.
 
 
 def authenticated(cookies, workspace):
     password = read_password(workspace)
+    if password is None:
+        return False
     if not password:
         return True
-    return hmac.compare_digest((cookies.get(COOKIE) or '').strip(), session(password))
+    return hmac.compare_digest(SESSIONS.get((cookies.get(COOKIE) or '').strip(), b''), stored_digest(password))
 
 
 def guarded(path):
@@ -73,18 +83,25 @@ def create_router(workspace, cookie_kwargs):
 
     @router.get('/status')
     def status(request: Request):
-        return {'enabled': bool(read_password(workspace())), 'authenticated': authenticated(request.cookies, workspace())}
+        password = read_password(workspace())
+        return {'enabled': password != '', 'authenticated': authenticated(request.cookies, workspace())}
 
     @router.post('/login')
     def login(body: Login):
         password = read_password(workspace())
+        if password is None:
+            raise HTTPException(503, 'The Gallery password file cannot be read')
         if not password:
             return {'enabled': False, 'authenticated': True}
-        given = hashlib.sha256(body.password.encode('utf-8')).digest()
-        if not hmac.compare_digest(given, hashlib.sha256(password.encode('utf-8')).digest()):
+        expected = stored_digest(password)
+        if not hmac.compare_digest(digest(body.password), expected):
             raise HTTPException(403, 'Wrong Gallery password')
+        token = secrets.token_urlsafe(32)
+        SESSIONS[token] = expected
+        while len(SESSIONS) > MAX_SESSIONS:
+            SESSIONS.pop(next(iter(SESSIONS)))
         response = JSONResponse({'enabled': True, 'authenticated': True})
-        response.set_cookie(COOKIE, session(password), **cookie_kwargs())
+        response.set_cookie(COOKIE, token, **cookie_kwargs())
         return response
 
     return router
