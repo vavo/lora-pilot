@@ -334,3 +334,38 @@ test('a Gallery locked by a kept MediaPilot password asks for it, and opens afte
   assert.deepEqual(t.page.state().items.map(i => i.id), [1, 2, 3, 4, 5]);
   assert.equal(state.hidden, true);
 });
+
+test('a late Open in ComfyUI or Generate again answer does not leave the Gallery after the user moved to another image', async () => {
+  // The vavo case: an answer updates only the item it was sent for.
+  const graph = {'1': {class_type: 'KSampler', inputs: {}}};
+  let release;
+  const held = value => () => new Promise(resolve => { release = () => resolve(value); });
+  const t = await mount({'/api/gallery/files/1/workflow:GET': held({workflow: graph, allowed: true, reason: ''})});
+  t.page.openLightbox(1);
+  const opening = t.page.openInComfy(t.page.state().items[0]);
+  t.page.state().lb.id = 2;  // The user moved on to the next image.
+  release();
+  assert.equal(await opening, 'gone');
+  assert.equal(t.context.loaded, undefined);
+  assert.equal(t.context.pendingComfyWorkflow, undefined);
+  t.answers['/api/gallery/files/1/request:GET'] = held({request: {prompt: 'a fox'}, missing: []});
+  t.page.state().lb.id = 1;
+  const again = t.page.generateAgain(t.page.state().items[0]);
+  t.page.state().lb.id = 2;
+  release();
+  assert.equal(await again, 'gone');
+  assert.equal(t.context.loaded, undefined);
+  assert.equal(t.context.pendingGenerateRequest, undefined);
+  assert.equal(t.page.state().lb.busy, false);
+});
+
+test('a late collection rename answer leaves a rename started since for another collection open', async () => {
+  let release;
+  const t = await mount({'/api/gallery/collections/7:PATCH': () => new Promise(resolve => { release = () => resolve({}); })});
+  const col = {id: 7, name: 'Cabins', count: 2};
+  const renaming = t.page.renameCollection(col, 'Huts');
+  t.page.state().renaming = 8;  // The user starts renaming another collection.
+  release();
+  await renaming;
+  assert.equal(t.page.state().renaming, 8);
+});

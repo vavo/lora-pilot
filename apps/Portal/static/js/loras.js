@@ -259,11 +259,13 @@
     const screen = L.screen;
     try {
       const updated = await screen.json(`/api/lora-library/${encodeURIComponent(lora.id)}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({name})});
+      if (!screen.active) return;
       Object.assign(L.loras.find(l => l.id === lora.id) || {}, updated);
+      if (L.renaming !== lora.id) { render(); return; }  // A late answer leaves a rename started since for another LoRA open.
       L.renaming = null; L.renameError = ""; render();
       document.querySelector(`[data-id="${lora.id}"] .lp-more`)?.focus();
     } catch (error) {
-      if (!screen.active) return;
+      if (!screen.active || L.renaming !== lora.id) return;
       L.renameError = errorText(error); render();
     }
   }

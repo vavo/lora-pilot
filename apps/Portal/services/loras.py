@@ -334,9 +334,12 @@ class LoraRecords:
             try:
                 journal = json.loads(self.journal.read_text())
                 old, new = journal['old'], journal['new']
-            except (OSError, ValueError, KeyError, TypeError):
-                self.journal.unlink(missing_ok=True)
+            except FileNotFoundError:
                 return
+            except (OSError, ValueError, KeyError, TypeError):
+                # Keep an unreadable journal: startup tries again, so the records still get the new dataset name.
+                log.warning('Dataset rename journal %s cannot be read; kept for the next start', self.journal, exc_info=True)
+                raise
             for record in self._load().values():
                 updated = dict(record)
                 if record.get('dataset') == old:
@@ -352,12 +355,9 @@ class LoraRecords:
         with self.lock:
             if not self.journal.exists():
                 return
-            try:
-                journal = json.loads(self.journal.read_text())
-                datasets = self.workspace / 'datasets'
-                moved = (datasets / journal['new']).is_dir() and not (datasets / journal['old']).exists()
-            except (OSError, ValueError, KeyError, TypeError):
-                moved = False
+            journal = json.loads(self.journal.read_text())  # A read error keeps the journal for the next start.
+            datasets = self.workspace / 'datasets'
+            moved = (datasets / journal['new']).is_dir() and not (datasets / journal['old']).exists()
             if moved:
                 self.finish_rename()
             else:
@@ -374,6 +374,9 @@ class LoraRecords:
         # A failed step is logged, not fatal: the migration runs again on the next list.
         try:
             self.recover_rename()
+        except Exception:
+            log.exception('The dataset rename journal could not be finished; the next start tries again')
+        try:
             self.cleanup_staging()
             self.migrate()
         except Exception:
@@ -709,8 +712,16 @@ class LoraRecords:
                 output = self._output_dir(run)
                 if output is not None and output.is_dir():
                     shutil.rmtree(output)
-                if directory.is_dir():
-                    shutil.rmtree(directory)
+                # run.json goes last: a failed try keeps it, so sync() keeps the run in the record and a retry finds it.
+                for child in directory.iterdir():
+                    if child.name == 'run.json':
+                        continue
+                    if child.is_dir() and not child.is_symlink():
+                        shutil.rmtree(child)
+                    else:
+                        child.unlink(missing_ok=True)
+                (directory / 'run.json').unlink(missing_ok=True)
+                directory.rmdir()
 
     def delete(self, rid):
         self.sync()
@@ -729,12 +740,15 @@ class LoraRecords:
             try:
                 self._delete_files(record)
                 self._delete_runs(record)
-            except OSError as error:
+                self._path(rid).unlink(missing_ok=True)
+            except (OSError, ValueError) as error:
                 # Keep the record and its runs, and let the user try again. A crash keeps "deleting" instead.
-                self._save(dict(record, deleting=False, updated_at=now()))
                 log.warning('LoRA delete %s stopped: %s', rid, error)
+                try:
+                    self._save(dict(record, deleting=False, updated_at=now()))
+                except OSError:
+                    log.warning('LoRA %s stays marked as deleting; a retry finishes it', rid, exc_info=True)
                 raise HTTPException(500, 'Could not delete every file of this LoRA. It is kept; check the file permissions and try again.') from error
-            self._path(rid).unlink(missing_ok=True)
         return {'status': 'deleted', 'id': rid, 'dataset': record.get('dataset')}
 
 
