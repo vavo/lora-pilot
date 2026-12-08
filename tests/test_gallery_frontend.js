@@ -319,6 +319,10 @@ test('a Gallery locked by a kept MediaPilot password asks for it, and opens afte
   await new Promise(resolve => setImmediate(resolve));
   assert.match(textOf(state), /That password is not right/);
   assert.equal(t.page.state().phase, 'locked');
+  form.fire('submit'); form.fire('submit'); // Enter twice while the answer is on its way.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(tries, ['wrong', 'wrong'], 'one login per answer');
+  tries = ['wrong'];
   input().value = 'old-secret';
   t.page.load(true); // A re-render keeps the field and the typed text.
   await new Promise(resolve => setImmediate(resolve));

@@ -533,10 +533,14 @@
   function lockedCard() {
     const input = h("input", {class: "input", type: "password", key: "unlock-input", "aria-label": "Gallery password", placeholder: "Gallery password", autocomplete: "current-password"});
     const note = h("p", {class: "gal-small", role: "alert"});
+    let sending = false;
     const unlock = async () => {
+      if (sending) return; // Enter twice sends one login.
       const screen = G.screen;
+      sending = true;
       try { await post("/api/gallery/auth/login", {password: input.value}); }
       catch (error) {
+        sending = false;
         if (!alive(screen)) return;
         setText(note, errorText(error).definite ? "That password is not right. Try again." : errorText(error).text);
         input.focus?.(); input.select?.();
