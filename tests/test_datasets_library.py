@@ -143,6 +143,11 @@ class DatasetLibraryTests(unittest.TestCase):
                 with self.subTest(name=name[:3]), self.assertRaises(HTTPException) as caught:
                     call()
                 self.assertEqual(caught.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as caught:
+            portal_app.create_dataset({'name': 'x' * 300})
+        self.assertEqual(caught.exception.status_code, 400)
+        (self.workspace / 'datasets' / ('1_' + 'z' * 196)).mkdir()
+        self.assertEqual(portal_app.duplicate_dataset('1_' + 'z' * 196, {})['name'], '1_' + 'z' * 180 + '_copy')
         for value in (0, False, []):
             with self.subTest(value=value), self.assertRaises(HTTPException) as caught:
                 portal_app.duplicate_dataset('1_foo', {'name': value})
