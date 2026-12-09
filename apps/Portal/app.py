@@ -1226,6 +1226,15 @@ def _unique_child_path(parent: Path, filename: str) -> Path:
         idx += 1
 
 
+def _new_dataset_dir(leaf: str) -> Path:
+    """A dataset folder name, resolved and checked inside the datasets root in one place, so CodeQL sees the check."""
+    root = os.path.join(os.path.realpath(str(_DATASET_ROOT)), "")
+    resolved = os.path.realpath(os.path.join(root, leaf))
+    if not resolved.startswith(root) or os.path.dirname(resolved) != root.rstrip(os.sep):
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    return Path(resolved)
+
+
 def _safe_dataset_path(candidate: Path) -> Path:
     return _resolve_under_root(_DATASET_ROOT, candidate)
 
@@ -1510,13 +1519,13 @@ def delete_dataset(name: str):
 @app.patch("/api/datasets/{name}")
 def rename_dataset(name: str, payload: dict):
     """Rename a dataset directory"""
-    new_name = payload.get("name", "").strip()
-    if not new_name:
+    new_name = payload.get("name", "")
+    if not isinstance(new_name, str) or not new_name.strip():
         raise HTTPException(status_code=400, detail="new name is required")
+    new_name = new_name.strip()
 
     source = _resolve_existing_dataset_dir(name)
-    target = _dataset_dir(new_name)
-    target = _safe_dataset_path(target)
+    target = _new_dataset_dir(_canonical_dataset_name(new_name))
 
     if not source.exists():
         raise HTTPException(status_code=404, detail="Dataset not found")
@@ -1559,16 +1568,15 @@ def rename_dataset(name: str, payload: dict):
 @app.post("/api/datasets/{name}/duplicate")
 def duplicate_dataset(name: str, payload: Optional[dict] = None):
     source = _resolve_existing_dataset_dir(name)
-    requested = str((payload or {}).get("name") or "").strip()
+    requested = (payload or {}).get("name") or ""
+    if not isinstance(requested, str):
+        raise HTTPException(status_code=400, detail="The dataset name must be text")
+    requested = requested.strip()
     base_name = _clean_name(requested[2:] if requested.startswith("1_") else requested) if requested else _clean_name(source.name[2:]) + "_copy"
-    if requested:
-        target = _DATASET_ROOT / f"1_{base_name}"
-    else:
-        target, number = _DATASET_ROOT / f"1_{base_name}", 2
-        while target.exists():
-            target = _DATASET_ROOT / f"1_{base_name}_{number}"
-            number += 1
-    target = _safe_dataset_path(target)
+    target, number = _new_dataset_dir(f"1_{base_name}"), 2
+    while not requested and target.exists():
+        target = _new_dataset_dir(f"1_{base_name}_{number}")
+        number += 1
     if target.exists():
         raise HTTPException(status_code=409, detail="A dataset with this name already exists")
     size = sum(f.stat().st_size for f in source.rglob("*") if f.is_file() and not f.is_symlink())

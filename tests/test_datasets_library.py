@@ -108,6 +108,31 @@ class DatasetLibraryTests(unittest.TestCase):
         self.assertEqual([p.name for p in (self.workspace / 'datasets').glob('.dup-*')], [])
         self.assertNotIn('.dup', ' '.join(e['name'] for e in portal_app.list_datasets()))
 
+    def test_rename_and_duplicate_stay_directly_in_the_datasets_folder(self):
+        outside = self.workspace / 'outside'
+        outside.mkdir()
+        (self.workspace / 'datasets/1_escape').symlink_to(outside)
+        (self.workspace / 'datasets/1_nested').symlink_to(self.foo / 'sub')
+        for name in ('escape', '1_nested', '../../escape'):
+            for call in (lambda: portal_app.rename_dataset('1_foo', {'name': name}),
+                         lambda: portal_app.duplicate_dataset('1_foo', {'name': name})):
+                with self.assertRaises(HTTPException) as caught:
+                    call()
+                self.assertEqual(caught.exception.status_code, 400, name)
+        self.assertEqual(list(outside.iterdir()), [])
+        self.assertTrue(self.foo.is_dir())
+        self.assertEqual(portal_app.rename_dataset('1_foo', {'name': '../x/bar'})['new_path'],
+                         str((self.workspace / 'datasets/1_bar').resolve()))
+
+    def test_rename_and_duplicate_refuse_a_name_that_is_not_text(self):
+        for value in (['bar'], {'a': 1}, 5):
+            for call in (lambda: portal_app.rename_dataset('1_foo', {'name': value}),
+                         lambda: portal_app.duplicate_dataset('1_foo', {'name': value})):
+                with self.subTest(value=value), self.assertRaises(HTTPException) as caught:
+                    call()
+                self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(sorted(p.name for p in (self.workspace / 'datasets').iterdir()), ['1_foo'])
+
     def test_duplicate_refuses_when_disk_is_short(self):
         usage = type('U', (), {'free': 10, 'total': 1, 'used': 1})
         with patch.object(portal_app.shutil, 'disk_usage', return_value=usage):
