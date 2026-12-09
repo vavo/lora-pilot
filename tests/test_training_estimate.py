@@ -187,6 +187,21 @@ class EstimateTests(unittest.TestCase):
         self.assertIsNone(trigger['captions'])
         self.assertIn('did not read', trigger['error'])
 
+    def test_captions_match_the_image_in_the_same_folder(self):
+        for name in 'abc':
+            (self.dataset / f'{name}.png').unlink()
+            (self.dataset / f'{name}.txt').unlink()
+        (self.dataset / 'one').mkdir()
+        (self.dataset / 'two').mkdir()
+        (self.dataset / 'one/photo.png').write_bytes(b'x' * 100)
+        (self.dataset / 'one/photo.txt').write_text('mayaxp, a photo')
+        (self.dataset / 'one/photo.caption').write_text('no word here')  # .txt wins for this image only.
+        (self.dataset / 'two/photo.png').write_bytes(b'x' * 100)
+        (self.dataset / 'two/photo.caption').write_text('mayaxp portrait')
+        trigger = self.estimate()['trigger']
+        self.assertEqual(trigger['error'], '')
+        self.assertEqual((trigger['captions'], trigger['with_trigger'], trigger['starts']), (2, 2, 2))
+
     def test_sdxl_steps_come_only_from_a_past_run(self):
         data = self.estimate(family='sdxl')
         self.assertTrue(all(entry['steps'] is None for entry in data['presets'].values()))

@@ -168,12 +168,11 @@ def _read_caption(dataset, caption):
 
 def _count_trigger(dataset, files, word):
     images = [path for path in files if path.suffix.lower() in IMAGE_EXTENSIONS]
-    names = {path.name for path in files}
+    paths = set(files)  # Full paths: photo.txt in one folder is not the caption of photo.png in another.
     captions = with_word = starts = 0
     try:
         for image in images:
-            caption = next((image.with_suffix(ext) for ext in ('.txt', '.caption') if image.with_suffix(ext).name in names
-                            and image.with_suffix(ext).parent == image.parent), None)
+            caption = next((image.with_suffix(ext) for ext in ('.txt', '.caption') if image.with_suffix(ext) in paths), None)
             if caption is None:
                 continue
             text = _read_caption(dataset, caption)
