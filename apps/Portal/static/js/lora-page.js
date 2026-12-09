@@ -296,21 +296,90 @@
   function trainStage() {
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
-    const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: ""};
+    const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: "",
+      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
     const item = () => P.item;
-    const spec = () => F().startRunBody(item(), {profile: S.profile, base_model: S.base});
+    const family = () => item().family || "sdxl";
+    const hardware = () => F().hardwareBody(family(), S.hw);
+    const problems = () => F().hardwareProblems(family(), S.hw);
+    const spec = () => F().startRunBody({...item(), base_model: S.base}, {profile: S.profile, base_model: S.base, hardware: hardware()});
+    const estBody = () => F().estimateBody({...item(), base_model: S.base}, {profile: S.profile, base_model: S.base, hardware: hardware()});
+    const estKey = () => F().estimateKey(estBody());
+    // The estimate state for the card now on screen. An answer counts only when it was asked for the same body.
+    const estState = () => Object.keys(problems()).length ? "invalid" : S.estErrorFor === estKey() && S.estError ? "error" : S.est && S.estFor === estKey() ? "ok" : "pending";
+    async function estimate() {
+      const page = P;
+      if (Object.keys(problems()).length || !F().captionsDone(item())) return;
+      // The same body can be asked twice (base A, B, A): only the newest answer counts.
+      const key = estKey(), body = estBody(), seq = ++S.estSeq;
+      S.estSent = key;
+      try {
+        const answer = await send(P.screen, "/api/training/estimate", "POST", body);
+        if (P !== page || !page.screen.active || key !== estKey() || seq !== S.estSeq) return;
+        S.est = answer; S.estFor = key; S.estError = ""; S.estErrorFor = "";
+      } catch (error) {
+        if (P !== page || !page.screen.active || key !== estKey() || seq !== S.estSeq) return;
+        S.est = null; S.estFor = ""; S.estError = P.sh.errorText(error); S.estErrorFor = key;
+      }
+      drawStart();
+    }
+    async function suggest() {
+      const page = P, profile = S.profile, base = S.base;
+      if (!F().captionsDone(item())) return;
+      try {
+        const out = await send(P.screen, "/api/training/recommendation", "POST", F().startRunBody({...item(), base_model: base}, {profile, base_model: base}));
+        if (P !== page || !page.screen.active || profile !== S.profile || base !== S.base) return;
+        S.gpu = out.gpu; S.sug = out.settings; S.sugNote = out.measured ? "Suggested from a run measured on this GPU." : "Suggested for this GPU.";
+      } catch (e) { if (P !== page || !page.screen.active) return; S.sug = null; S.sugNote = ""; }
+      drawAdvanced(); drawStart();
+    }
+    const advBox = h("details", {class: "lw-adv"});
+    const advInputs = {}, advErrors = {};
+    function buildAdvanced() {
+      const fields = F().hardwareFields(family());
+      const note = h("p", {class: "lw-adv-note"}), reset = h("button", {type: "button", class: "btn lp-quiet", text: "Reset", hidden: true, on: {click: () => { S.hw = {}; drawAdvanced(); drawStart(); estimate(); }}});
+      advBox.noteEl = note; advBox.resetEl = reset;
+      advBox.append(h("summary", {}, "Advanced"), h("div", {class: "lw-adv-b"},
+        h("div", {class: "lw-adv-f"}, fields.map(f => {
+          const id = `lw-hw-${f.key}`;
+          const input = h("input", {class: "lw-input", id, type: "number", inputmode: "numeric", min: String(f.min), max: String(f.max), step: "1", "aria-describedby": `${id}-e`, on: {input: () => {
+            S.hw[f.key] = input.value; drawAdvanced(); drawStart(); clearTimeout(S.timer); S.timer = page.screen.timeout(estimate, 300); }}});
+          const err = h("small", {class: "lp-err", id: `${id}-e`, role: "alert"});
+          advInputs[f.key] = input; advErrors[f.key] = err;
+          return h("div", {class: "lw-field lw-adv-i"}, h("label", {for: id, class: "lw-label"}, f.label, h("span", {class: "tipw"}, h("button", {type: "button", class: "tip", "aria-label": `About ${f.label}`, "aria-describedby": `${id}-t`}), h("span", {class: "tipp", id: `${id}-t`, role: "tooltip", text: f.tip}))), input, err);
+        })), note, reset));
+    }
+    function drawAdvanced() {
+      const bad = problems();
+      for (const f of F().hardwareFields(family())) {
+        const input = advInputs[f.key];
+        // The suggestion is a hint, never a value: an empty field runs with the preset's own setting.
+        if (S.hw[f.key] === undefined) input.value = "";
+        input.placeholder = S.sug?.[f.key] != null ? `${S.sug[f.key]} suggested` : "Preset";
+        input.setAttribute("aria-invalid", bad[f.key] ? "true" : "false");
+        advErrors[f.key].textContent = bad[f.key] || "";
+      }
+      const custom = Object.keys(hardware()).length > 0;
+      advBox.noteEl.textContent = custom ? "Your values make a custom run. Empty fields use the preset." : S.sug ? `Empty fields use the preset. ${S.sugNote} Type a value to make a custom run.` : "Empty fields use the preset. Suggested values did not load.";
+      advBox.resetEl.hidden = !Object.values(S.hw).some(v => String(v).trim() !== "");
+      advBox.classList.toggle("is-custom", custom);
+    }
+    buildAdvanced();
     const activeRun = () => (S.runs || []).find(r => ["queued", "running", "stopping"].includes(r.status));
 
     async function checks() {
       if (!F().captionsDone(item())) return;
+      const seq = ++S.pfSeq;  // A preflight for an older base model must not show on the new one.
       try {
-        S.pf = await send(P.screen, "/api/training/preflight", "POST", spec()); S.pfError = "";
-        try { S.gpu = (await send(P.screen, "/api/training/recommendation", "POST", spec())).gpu; } catch (e) { S.gpu = null; }
-      } catch (error) { if (P !== page || !page.screen.active) return; S.pf = null; S.pfError = P.sh.errorText(error); }
+        const pf = await send(P.screen, "/api/training/preflight", "POST", spec());
+        if (P !== page || !page.screen.active || seq !== S.pfSeq) return;
+        S.pf = pf; S.pfError = "";
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); }
       drawStart();
+      suggest();
     }
     async function loadRuns() {
       try {
@@ -329,15 +398,22 @@
     }
 
     function presets() {
+      const state = estState();
       return h("div", {class: "lw-presets", role: "radiogroup", "aria-label": "Preset"}, F().PROFILES.map(p => {
-        const on = S.profile === p.id;
-        return h("button", {type: "button", role: "radio", class: `lw-preset${on ? " is-on" : ""}`, "aria-checked": String(on), "data-profile": p.id, on: {click: () => { S.profile = p.id; drawStart(); }}},
-          h("strong", {text: p.label}), h("small", {text: p.note}));
+        const on = S.profile === p.id, v = F().presetView(p.id, S.est, state, S.estError);
+        const pick = () => { if (S.profile === p.id) return; S.profile = p.id; S.sug = null; drawAdvanced(); drawStart(); suggest(); };
+        const tipId = `lw-pt-${p.id}`;
+        return h("div", {role: "radio", tabindex: "0", class: `lw-preset${on ? " is-on" : ""}`, "aria-checked": String(on), "data-profile": p.id, on: {click: pick, keydown: e => { if (e.target === e.currentTarget && (e.key === " " || e.key === "Enter")) { e.preventDefault(); pick(); } }}},
+          h("div", {class: "lw-preset-n"}, h("strong", {text: p.label}), p.badge ? h("span", {class: "lw-badge", text: p.badge}) : null),
+          v.time ? h("div", {class: "lw-preset-t", text: v.time}) : h("div", {class: "lw-preset-q", text: v.quiet}),
+          v.detail ? h("small", {class: "lw-preset-d", text: v.detail}) : null,
+          h("small", {text: p.note}),
+          v.tip ? h("span", {class: "tipw lw-preset-i", on: {click: e => e.stopPropagation(), keydown: e => e.stopPropagation()}}, h("button", {type: "button", class: "tip", "aria-label": `About the ${p.label} estimate`, "aria-describedby": tipId}), h("span", {class: "tipp", id: tipId, role: "tooltip", text: v.tip})) : null);
       }));
     }
     function baseSelect() {
       if (!S.bases.length) return null;
-      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; drawStart(); checks(); }}},
+      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; S.sug = null; drawAdvanced(); drawStart(); checks(); estimate(); }}},
         S.bases.map(b => h("option", {value: b.id, text: `${b.label}${b.installed ? "" : " (not installed)"}`, selected: b.id === S.base})));
       select.value = S.base;
       return h("div", {class: "lw-field"}, h("label", {for: "lw-base", class: "lw-label", text: "Base model"}), select);
@@ -346,18 +422,25 @@
       const it = item();
       if (!F().captionsDone(it) && !F().hasCheckpoint(it)) { startEl.replaceChildren(); return; }
       if (activeRun() || F().runActive(it)) { startEl.replaceChildren(); return; }
-      const cards = F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError);
-      const blockers = F().startBlockers({...it, base_model: S.base}, S.pf, S.bases);
+      const state = estState();
+      const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
+      const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
+      const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
+      const estBlock = F().estimateBlockers(state === "ok" ? S.est : null, problems());
+      const blockers = [...F().startBlockers({...it, base_model: S.base}, S.pf, S.bases), ...estBlock];
+      const view = F().presetView(S.profile, S.est, state, S.estError);
+      const focus = document.activeElement, spot = advBox.contains(focus) && focus.matches("input") ? [focus.id, focus.selectionStart] : null;
       const failed = it.latest_run?.status === "failed";
-      const start = h("button", {type: "button", class: "btn primary lw-go", id: "lw-start", disabled: S.starting || (blockers.length > 0 && !S.pfError && !!S.pf), text: S.starting ? "Starting…" : `Start ${F().profileLabel(S.profile)} run`, on: {click: startRun}});
+      const start = h("button", {type: "button", class: "btn primary lw-go", id: "lw-start", disabled: S.starting || estBlock.length > 0 || (blockers.length > 0 && !S.pfError && !!S.pf), text: S.starting ? "Starting…" : F().startLabel(S.profile, view), on: {click: startRun}});
       fill(startEl, 
         h("div", {class: "lw-sechead"}, h("h2", {text: (S.runs || []).length ? "Start another run" : "Start a run"}), start),
-        presets(), baseSelect(),
+        presets(), advBox, baseSelect(),
         h("div", {class: "lw-checks-h"}, h("h3", {class: "lw-sub", text: "Before it starts"}), h("span", {class: "lw-faint", text: S.pf ? "checked just now" : ""})),
-        h("div", {class: "lw-checks"}, cards.map(c => h("div", {class: `lw-check is-${c.tone}`, "data-check": c.id}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, c.tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : c.tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: c.title}), h("p", {class: c.mono ? "mono" : "", text: c.text}))))),
-        blockers.length && S.pf ? h("p", {class: "lw-why", text: blockers.join(" ")}) : null,
+        h("div", {class: "lw-checks"}, cards.map(c => h("div", {class: `lw-check is-${c.tone}`, "data-check": c.id}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, c.tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : c.tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: c.title}), h("p", {}, c.word ? h("span", {class: "mono", text: c.word}) : null, c.word ? " " : "", c.text))))),
+        blockers.length && (S.pf || estBlock.length) ? h("p", {class: "lw-why", text: blockers.join(" ")}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         failed && !S.error ? null : null);
+      if (spot) { const input = document.getElementById(spot[0]); if (input) { input.focus(); try { input.setSelectionRange(spot[1], spot[1]); } catch (e) { /* number inputs have no selection */ } } }
     }
     async function startRun() {
       if (S.starting) return;
@@ -434,9 +517,11 @@
       activeEl.replaceChildren();
       drawStart(); drawRuns();
     }
-    return {el, start: () => { drawAll(); checks(); loadRuns(); }, update: it => {
+    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
+      // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.
+      if (S.estSent !== estKey()) estimate();
     }};
   }
 
