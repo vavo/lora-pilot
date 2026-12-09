@@ -1387,10 +1387,10 @@ def _write_dataset_zip(dataset_dir: Path, zip_path: Path) -> None:
 
 @app.post("/api/datasets/create")
 def create_dataset(payload: dict):
-    raw = payload.get("name", "").strip()
-    if not raw:
+    raw = payload.get("name", "")
+    if not isinstance(raw, str) or not raw.strip():
         raise HTTPException(status_code=400, detail="name is required")
-    target = _dataset_dir(raw)
+    target = _dataset_dir(raw.strip())
     if target.exists():
         raise HTTPException(status_code=400, detail="dataset already exists")
     target = _safe_dataset_path(target)
