@@ -531,7 +531,7 @@ class LoraRecords:
         return self.update(rid, {'name': name})
 
     def _dataset_dir(self, name):
-        if not isinstance(name, str) or not name or '/' in name or '\\' in name or name in {'.', '..'} or len(name) > 200:
+        if not isinstance(name, str) or not name or '/' in name or '\\' in name or name in {'.', '..'} or len(name.encode('utf-8', 'surrogatepass')) > 200:
             raise HTTPException(400, 'Choose a dataset from the list')
         path = self.workspace / 'datasets' / name
         if path.is_symlink() or not path.is_dir():
