@@ -168,7 +168,7 @@ These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes ea
 | `POST` | `/api/generate/jobs/{id}/cancel` | Removes a waiting prompt from the ComfyUI queue or interrupts it only when it runs. Other ComfyUI work goes on |
 | `GET` | `/api/generate/jobs/{id}/image` | The PNG of a finished job |
 | `GET` | `/api/generate/jobs/{id}/workflow` | The ComfyUI API-format workflow of the job |
-| `POST` | `/api/generate/jobs/{id}/gallery` | Moves the image to `outputs/comfy/LoRA-Pilot/Generate/<id>.png`, where the Gallery finds it |
+| `POST` | `/api/generate/jobs/{id}/gallery` | Moves the job image to `outputs/comfy/LoRA-Pilot/Generate/<id>.png`. Returns 409 if already saved or the destination conflicts; it does not overwrite a Gallery file. |
 | `DELETE` | `/api/generate/jobs/{id}` | Deletes a finished job and its image |
 
 Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed`, `cancelled` and `interrupted`. ControlPilot chooses the ComfyUI `prompt_id` and saves it before the submission. A lost answer is resolved from ComfyUI's `/history` and `/queue`; the prompt is never sent twice. When ComfyUI restarts or stops, its jobs end as `interrupted`. A LoRA of another known family is refused; a LoRA of an unknown family adds a warning. FLUX.1 uses `FluxGuidance` and ignores the negative prompt and CFG. Trigger words are added to the prompt once, only when the prompt does not have them yet. A running training run adds a warning, not a block.
