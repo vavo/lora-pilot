@@ -124,13 +124,16 @@ class DatasetLibraryTests(unittest.TestCase):
         self.assertEqual(portal_app.rename_dataset('1_foo', {'name': '../x/bar'})['new_path'],
                          str((self.workspace / 'datasets/1_bar').resolve()))
 
-    def test_rename_and_duplicate_refuse_a_name_that_is_not_text(self):
+    def test_create_rename_and_duplicate_refuse_a_name_that_is_not_text(self):
         for value in (['bar'], {'a': 1}, 5):
             for call in (lambda: portal_app.rename_dataset('1_foo', {'name': value}),
                          lambda: portal_app.duplicate_dataset('1_foo', {'name': value})):
                 with self.subTest(value=value), self.assertRaises(HTTPException) as caught:
                     call()
                 self.assertEqual(caught.exception.status_code, 400)
+            with self.subTest(create=value), self.assertRaises(HTTPException) as caught:
+                portal_app.create_dataset({'name': value})
+            self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(sorted(p.name for p in (self.workspace / 'datasets').iterdir()), ['1_foo'])
 
     def test_duplicate_refuses_when_disk_is_short(self):
