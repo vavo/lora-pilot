@@ -169,10 +169,15 @@ def _read_caption(dataset, caption):
 def _count_trigger(dataset, files, word):
     images = [path for path in files if path.suffix.lower() in IMAGE_EXTENSIONS]
     paths = set(files)  # Full paths: photo.txt in one folder is not the caption of photo.png in another.
+    others = {}
+    for path in sorted(paths):
+        if path.suffix.lower() == '.caption':
+            others.setdefault(path.with_suffix(''), path)
     captions = with_word = starts = 0
     try:
         for image in images:
-            caption = next((image.with_suffix(ext) for ext in ('.txt', '.caption') if image.with_suffix(ext) in paths), None)
+            # The trainer reads <stem>.txt, and launch copies a .caption in any case to .txt when that is missing.
+            caption = image.with_suffix('.txt') if image.with_suffix('.txt') in paths else others.get(image.with_suffix(''))
             if caption is None:
                 continue
             text = _read_caption(dataset, caption)

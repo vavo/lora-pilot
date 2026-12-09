@@ -201,6 +201,8 @@ class EstimateTests(unittest.TestCase):
         trigger = self.estimate()['trigger']
         self.assertEqual(trigger['error'], '')
         self.assertEqual((trigger['captions'], trigger['with_trigger'], trigger['starts']), (2, 2, 2))
+        (self.dataset / 'two/photo.caption').rename(self.dataset / 'two/photo.Caption')  # Launch copies it to .txt too.
+        self.assertEqual(self.estimate()['trigger']['with_trigger'], 2)
 
     def test_sdxl_steps_come_only_from_a_past_run(self):
         data = self.estimate(family='sdxl')
