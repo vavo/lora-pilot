@@ -1392,7 +1392,7 @@ def create_dataset(payload: dict):
     raw = payload.get("name", "")
     if not isinstance(raw, str) or not raw.strip():
         raise HTTPException(status_code=400, detail="name is required")
-    target = _dataset_dir(raw.strip())
+    target = _new_dataset_dir(_canonical_dataset_name(raw.strip()))
     if target.exists():
         raise HTTPException(status_code=400, detail="dataset already exists")
     target = _safe_dataset_path(target)
@@ -1577,7 +1577,7 @@ def duplicate_dataset(name: str, payload: Optional[dict] = None):
     if not isinstance(requested, str):
         raise HTTPException(status_code=400, detail="The dataset name must be text")
     requested = requested.strip()
-    base_name = _clean_name(requested[2:] if requested.startswith("1_") else requested) if requested else _clean_name(source.name[2:]) + "_copy"
+    base_name = _clean_name(requested[2:] if requested.startswith("1_") else requested) if requested else _clean_name(source.name[2:])[:180] + "_copy"
     target, number = _new_dataset_dir(f"1_{base_name}"), 2
     while not requested and target.exists():
         target = _new_dataset_dir(f"1_{base_name}_{number}")
