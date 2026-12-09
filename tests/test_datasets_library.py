@@ -136,6 +136,27 @@ class DatasetLibraryTests(unittest.TestCase):
             self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(sorted(p.name for p in (self.workspace / 'datasets').iterdir()), ['1_foo'])
 
+    def test_long_names_and_a_link_to_the_source_are_refused(self):
+        for name in ('x' * 300, '1_' + 'y' * 254):
+            for call in (lambda: portal_app.rename_dataset('1_foo', {'name': name}),
+                         lambda: portal_app.duplicate_dataset('1_foo', {'name': name})):
+                with self.subTest(name=name[:3]), self.assertRaises(HTTPException) as caught:
+                    call()
+                self.assertEqual(caught.exception.status_code, 400)
+        for value in (0, False, []):
+            with self.subTest(value=value), self.assertRaises(HTTPException) as caught:
+                portal_app.duplicate_dataset('1_foo', {'name': value})
+            self.assertEqual(caught.exception.status_code, 400)
+        (self.workspace / 'datasets/1_evil').symlink_to('1_foo')
+        zips = self.workspace / 'datasets/ZIPs'
+        zips.mkdir()
+        (zips / 'foo.zip').write_bytes(b'zip')
+        with self.assertRaises(HTTPException) as caught:
+            portal_app.rename_dataset('1_foo', {'name': 'evil'})
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual([p.name for p in zips.iterdir()], ['foo.zip'])
+        self.assertTrue(self.foo.is_dir())
+
     def test_duplicate_refuses_when_disk_is_short(self):
         usage = type('U', (), {'free': 10, 'total': 1, 'used': 1})
         with patch.object(portal_app.shutil, 'disk_usage', return_value=usage):
