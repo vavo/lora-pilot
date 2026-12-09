@@ -1,5 +1,6 @@
 """ControlPilot history, queue and LoRA comparison endpoints."""
 import json
+import logging
 import filecmp
 import os
 import shutil
@@ -23,6 +24,8 @@ from .experiment_export import ExportRequest, export_plan, build_archive, previe
 from .training_performance import gpu_snapshot, recommendation
 from . import training_estimate
 from .first_lora import create_router as create_first_lora_router
+
+log = logging.getLogger(__name__)
 
 
 class QueueRequest(BaseModel):
@@ -191,17 +194,23 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             files = recipe.dataset_files(dataset)
             dataset_bytes, dataset_error = sum(path.stat().st_size for path in files), ''
             fingerprint = recipe.fingerprint(dataset, files)
-        except (OSError, HTTPException) as error:
+        except HTTPException as error:
             dataset, files, dataset_bytes, fingerprint = None, [], None, None
-            dataset_error = str(getattr(error, 'detail', None) or error)
+            dataset_error = error.detail
+        except OSError:
+            # The OS message names server paths: it goes to the log, the page gets a plain reason.
+            log.exception('Estimate: the dataset did not read')
+            dataset, files, dataset_bytes, fingerprint = None, [], None, None
+            dataset_error = 'a file is unreadable. The server log has the details.'
         gpu = gpu_snapshot()
         rate, rate_reason = training_estimate.hourly_rate()
         hardware = req.hardware.model_dump()
         try:
             runs, runs_error = queue.list(), ''
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPException) as error:
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPException):
             # A run.json that is not a run record must not take the disk and trigger parts down too.
-            runs, runs_error = [], str(getattr(error, 'detail', None) or error) or type(error).__name__
+            log.exception('Estimate: past runs did not read')
+            runs, runs_error = [], 'a run record is unreadable or broken. The server log has the details.'
         presets = training_estimate.presets(req.family, hardware, runs, gpu, rate, rate_reason, workspace, fingerprint)
         if runs_error:
             for entry in presets.values():

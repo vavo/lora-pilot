@@ -143,6 +143,24 @@ class EstimateTests(unittest.TestCase):
             self.assertIsNone(entry['seconds'])
             self.assertIn('Past runs did not read', entry['reason'])
 
+    def test_read_errors_log_the_details_and_answer_without_them(self):
+        secret = '/workspace/private/run.json'
+        self.queue.start()
+        cases = [
+            ('runs', patch.object(self.queue, 'list', side_effect=ValueError(f'bad record in {secret}'))),
+            ('dataset', patch.object(Path, 'stat', side_effect=PermissionError(13, 'Permission denied', secret))),
+            ('caption', patch.object(training_estimate, '_read_caption', side_effect=PermissionError(13, 'Permission denied', secret))),
+        ]
+        for name, failure in cases:
+            training_estimate._TRIGGER_CACHE.clear()
+            with self.subTest(name), failure, self.assertLogs('apps.Portal.services', 'ERROR') as logs:
+                response = self.client.post('/api/training/estimate', json=self.body)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(secret, response.text)
+            self.assertNotIn('Traceback', response.text)
+            self.assertIn(secret, str(logs.records[0].exc_info[1]))
+            self.assertIn('server log', response.text)
+
     def test_disk_blocks_only_below_the_launch_rule(self):
         self.past_run('regular', seconds=60, steps=1200)
         dataset_bytes = 3 * 100 + sum(len(p.read_text()) for p in self.dataset.glob('*.txt'))

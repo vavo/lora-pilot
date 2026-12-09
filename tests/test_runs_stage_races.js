@@ -159,3 +159,17 @@ test('held: a preflight for base A that answers after the switch to base B is dr
   const text = B.root.textContent;
   assert.doesNotMatch(text, /base-a-file/);
 });
+
+test('a stage name that is not a stage (constructor, toString) opens the default stage, never a method by that name', async () => {
+  for (const stage of ['constructor', 'toString', '__proto__']) {
+    const B = boot();
+    const shown = B.page.show({view: 'item', id: A, stage}, {screen: B.screen, shared: B.shared, go() {}});
+    await settle();
+    answer(pending(B.calls, `/api/lora-library/${A}`)[0], H.item(A));
+    await settle();
+    answer(pending(B.calls, '/api/training/base-models')[0], {models: H.bases});
+    await shown; await settle();
+    const host = B.root.find(n => n.id === 'lw-stage');
+    assert.equal(host.getAttribute('data-stage'), B.ctx.loraFlowLogic.defaultStage(H.item(A)), stage);
+  }
+});

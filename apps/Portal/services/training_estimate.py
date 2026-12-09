@@ -2,6 +2,7 @@
 
 Every part says what it is based on. Missing data and failed reads give None with a reason, never 0.
 """
+import logging
 import math
 import os
 import re
@@ -13,6 +14,8 @@ from fastapi import HTTPException
 from . import runpod
 from .guided_training import IMAGE_EXTENSIONS, MODEL_FILES
 from .training_runs import under
+
+log = logging.getLogger(__name__)
 
 PROFILES = ('quick_test', 'regular', 'high_quality')
 # guided_training.launch refuses a run when free space is below the dataset copy plus this margin.
@@ -123,7 +126,7 @@ def disk(directory, dataset_bytes, checkpoint_bytes_needed, dataset_error=''):
     try:
         free = shutil.disk_usage(directory).free
     except OSError as error:
-        return dict(free_bytes=None, error=f'Free space did not read: {error.strerror or error}', block=False)
+        return dict(free_bytes=None, error=f'Free space did not read: {error.strerror or "an OS error"}', block=False)
     if dataset_bytes is None:
         return dict(free_bytes=free, error=f'The dataset did not read: {dataset_error}' if dataset_error else 'The dataset size did not read.', block=False)
     need = dataset_bytes + LAUNCH_MARGIN
@@ -185,7 +188,10 @@ def _count_trigger(dataset, files, word):
             if _has_word(text, word):
                 with_word += 1
                 starts += re.match(r'\W*' + re.escape(word) + r'(?![\w])', text, re.I) is not None
-    except (OSError, UnicodeError, HTTPException) as error:
+    except HTTPException as error:
+        return dict(trigger=word, captions=None, with_trigger=None, starts=None, error=f'A caption did not read: {error.detail}')
+    except (OSError, UnicodeError):
+        log.exception('Estimate: a caption did not read')
         return dict(trigger=word, captions=None, with_trigger=None, starts=None,
-                    error=f'A caption did not read: {getattr(error, "detail", None) or getattr(error, "strerror", None) or error}')
+                    error='A caption did not read: it is unreadable or not UTF-8 text. The server log has the details.')
     return dict(trigger=word, captions=captions, with_trigger=with_word, starts=starts, error='')

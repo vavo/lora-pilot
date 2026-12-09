@@ -77,11 +77,22 @@
   const crumb = name => { const {h} = P.sh; return h("nav", {class: "lw-crumb", "aria-label": "Breadcrumb"}, h("a", {href: "#loras", text: "LoRAs"}), h("span", {"aria-hidden": "true", text: "›"}), h("span", {text: name})); };
 
   // ---- LoRA page ----
+  // A fixed switch, not a lookup by the route's name: a name from the URL never picks the function to call.
+  function stageView(stage) {
+    switch (stage) {
+      case "dataset": return datasetStage();
+      case "captions": return captionsStage();
+      case "train": return trainStage();
+      case "test": return testStage();
+      default: throw new Error(`Unknown stage: ${stage}`);
+    }
+  }
+
   function renderItem() {
     const {h} = P.sh, item = P.item;
-    const stage = P.route.stage || F().defaultStage(item);
+    const stage = F().STAGES.includes(P.route.stage) ? P.route.stage : F().defaultStage(item);
     P.stage = stage;
-    if (!P.route.stage) history.replaceState(null, "", F().routeHash(item.id, stage));
+    if (stage !== P.route.stage) history.replaceState(null, "", F().routeHash(item.id, stage));
     P.top = h("div", {class: "lw-top"});
     P.host = h("div", {class: "lw-stage", id: "lw-stage", "data-stage": stage});
     fill(P.root, P.top, P.host);
@@ -94,8 +105,7 @@
         h("a", {class: "btn primary", href: F().routeHash(item.id, to), text: `Go to ${F().STAGE_TITLES[to]}`})));
       return;
     }
-    const make = {dataset: datasetStage, captions: captionsStage, train: trainStage, test: testStage}[stage];
-    P.view = make();
+    P.view = stageView(stage);
     P.host.append(P.view.el);
     P.view.start?.();
     P.screen.poll(async () => {
