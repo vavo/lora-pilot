@@ -1228,6 +1228,8 @@ def _unique_child_path(parent: Path, filename: str) -> Path:
 
 def _new_dataset_dir(leaf: str) -> Path:
     """A dataset folder name, resolved and checked inside the datasets root in one place, so CodeQL sees the check."""
+    if len(leaf.encode("utf-8", "surrogatepass")) > 200:
+        raise HTTPException(status_code=400, detail="The dataset name is too long")
     root = os.path.join(os.path.realpath(str(_DATASET_ROOT)), "")
     resolved = os.path.realpath(os.path.join(root, leaf))
     if not resolved.startswith(root) or os.path.dirname(resolved) != root.rstrip(os.sep):
@@ -1532,6 +1534,8 @@ def rename_dataset(name: str, payload: dict):
 
     if target.exists() and target != source:
         raise HTTPException(status_code=400, detail="Dataset with new name already exists")
+    if target == source and _canonical_dataset_name(new_name) != source.name:
+        raise HTTPException(status_code=400, detail="Dataset with new name already exists")  # A link to this dataset.
 
     try:
         # The queue lock keeps a new run from taking the dataset between the check and the move.
@@ -1568,7 +1572,8 @@ def rename_dataset(name: str, payload: dict):
 @app.post("/api/datasets/{name}/duplicate")
 def duplicate_dataset(name: str, payload: Optional[dict] = None):
     source = _resolve_existing_dataset_dir(name)
-    requested = (payload or {}).get("name") or ""
+    requested = (payload or {}).get("name")
+    requested = "" if requested is None else requested
     if not isinstance(requested, str):
         raise HTTPException(status_code=400, detail="The dataset name must be text")
     requested = requested.strip()
