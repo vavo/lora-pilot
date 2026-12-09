@@ -501,5 +501,162 @@ class RecordApiTests(Base):
         self.assertEqual(client.get(f'/api/lora-library/{foo["id"]}').status_code, 404)
 
 
+class WorkflowTests(Base):
+    """L2: New LoRA, the editable fields and the checkpoint the user picks."""
+
+    def setUp(self):
+        super().setUp()
+        self.published = []
+        self.records = self.make(datasets=lambda: {'1_foo': {'images': 3, 'captioned_images': 2, 'preview_files': ['a.png', 'b.png', 'c.png', 'd.png']}},
+                                 publish=self.publish)
+        self.seed()
+        self.records.migrate()
+        self.foo = self.by_name('foo')
+
+    def publish(self, run_id, name):
+        rel = f'ControlPilot/{run_id}/{name}'
+        source = Path(self.queue.get(run_id)['output_dir']) / name
+        target = self.models / 'loras' / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+        self.published.append(rel)
+        return rel
+
+    def test_create_makes_a_draft_that_adopts_its_first_run(self):
+        item = self.records.create({'name': 'Foo', 'kind': 'person', 'trigger': 'fooxp', 'dataset': '1_foo'})
+        self.assertEqual((item['source'], item['kind'], item['trigger'], item['family'], item['status']), ('trained', 'person', 'fooxp', 'sdxl', 'empty'))
+        self.assertEqual(item['output_names'], ['foo_2'])  # "foo" is taken by the migrated runs.
+        self.assertEqual(item['dataset_info'], {'name': '1_foo', 'missing': False, 'images': 3, 'captioned_images': 2, 'preview_files': ['a.png', 'b.png', 'c.png']})
+        run = self.add_run('foo_2', status='running', created='2026-04-01T00:00:00')
+        adopted = self.records.get(item['id'])
+        self.assertEqual((adopted['runs'], adopted['status'], adopted['trigger'], adopted['kind']), ([run['id']], 'training', 'fooxp', 'person'))
+        self.assertEqual(adopted['latest_run']['status'], 'running')
+        self.assertEqual(sum(r['name'] == 'Foo' for r in self.records.list()), 1)
+
+    def test_create_and_update_refuse_bad_fields(self):
+        for payload in ({}, {'name': ''}, {'name': 'x', 'kind': 'robot'}, {'name': 'x', 'trigger': '1abc'},
+                        {'name': 'x', 'dataset': '../etc'}, {'name': 'x', 'dataset': '1_none'}, {'name': 'x', 'colour': 'red'},
+                        {'name': 'x', 'family': 'sd9'}, {'name': 'x', 'checkpoint': {'run_id': 'a', 'name': 'b'}}):
+            with self.subTest(payload=payload), self.assertRaises(HTTPException):
+                self.records.create(payload)
+        downloaded = self.records._record(record_id('file', 'foo.safetensors'))
+        with self.assertRaises(HTTPException):
+            self.records.update(downloaded['id'], {'dataset': '1_foo'})
+        self.assertEqual(self.records.update(downloaded['id'], {'trigger': 'ohwx2'})['trigger'], 'ohwx2')
+
+    def test_a_new_dataset_drops_the_old_caption_set(self):
+        (self.workspace / 'datasets/1_bar').mkdir(parents=True)
+        self.assertIsNotNone(self.foo['caption_set'])
+        item = self.records.update(self.foo['id'], {'dataset': '1_bar'})
+        self.assertEqual((item['dataset'], item['caption_set']), ('1_bar', None))
+        self.assertEqual(item['dataset_info']['missing'], True)  # 1_bar is not in the dataset list.
+
+    def test_pick_a_checkpoint_publishes_it_and_keeps_it_over_sync(self):
+        a = self.foo['runs'][0]
+        item = self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        rel = f'ControlPilot/{a}/foo-000001.safetensors'
+        self.assertEqual(item['checkpoint'], {'run_id': a, 'name': 'foo-000001.safetensors', 'file': rel, 'chosen': True, 'succeeded_runs': [a]})
+        self.assertIn(rel, item['files'])
+        self.assertEqual(item['status'], 'ready')
+        self.records.sync()
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['name'], 'foo-000001.safetensors')
+        # A newer successful run replaces the pick with that run's final file.
+        new = self.add_run('foo', created='2026-06-01T00:00:00')
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint'], {'run_id': new['id'], 'name': 'foo.safetensors', 'file': None})
+
+    def test_a_pick_of_an_older_run_stays_until_a_run_succeeds_after_the_pick(self):
+        a = self.foo['runs'][0]
+        self.add_run('foo', created='2026-06-01T00:00:00')  # It succeeded before the pick.
+        self.records.sync()
+        self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.records.sync()
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['name'], 'foo-000001.safetensors')
+        # A run that succeeds after the pick replaces it.
+        newer = self.add_run('foo', created='2026-07-01T00:00:00')
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['run_id'], newer['id'])
+        # A pick saved before succeeded_runs existed keeps the old rule: a newer succeeded run replaces it.
+        record = self.records._record(self.foo['id'])
+        self.records._save(dict(record, checkpoint={'run_id': a, 'name': 'foo-000001.safetensors', 'file': f'ControlPilot/{a}/foo-000001.safetensors', 'chosen': True}))
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['run_id'], newer['id'])
+
+    def test_a_pick_whose_file_is_gone_falls_back(self):
+        a = self.foo['runs'][0]
+        self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        (self.models / 'loras' / f'ControlPilot/{a}/foo-000001.safetensors').unlink()
+        self.assertEqual(self.records.get(self.foo['id'])['checkpoint']['name'], 'foo.safetensors')
+
+    def test_pick_refuses_other_runs_failed_runs_and_unknown_files(self):
+        failed, other = self.foo['runs'][1], self.by_name('bar')['runs'][0]
+        for choice, code in (({'run_id': other, 'name': 'bar.safetensors'}, 400), ({'run_id': failed, 'name': 'x'}, 409),
+                             ({'run_id': self.foo['runs'][0], 'name': '../x.safetensors'}, 404), ('foo', 400)):
+            with self.subTest(choice=choice), self.assertRaises(HTTPException) as caught:
+                self.records.update(self.foo['id'], {'checkpoint': choice})
+            self.assertEqual(caught.exception.status_code, code)
+        self.assertEqual(self.published, [])
+
+    def test_crash_after_publish_before_the_record_is_saved_then_retry(self):
+        a = self.foo['runs'][0]
+        with patch.object(loras, 'write_json', side_effect=OSError('disk full')), self.assertRaises(OSError):
+            self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.assertNotEqual(self.records.get(self.foo['id'])['checkpoint']['name'], 'foo-000001.safetensors')
+        item = self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.assertEqual(item['checkpoint']['name'], 'foo-000001.safetensors')
+
+    def test_list_survives_a_failing_dataset_list_and_reads_the_saved_test(self):
+        self.records.datasets = lambda: (_ for _ in ()).throw(OSError('disk'))
+        a = self.foo['runs'][0]
+        (self.queue.root / a / 'comparison.json').write_text(json.dumps({'status': 'succeeded', 'request': {'artifact': 'foo.safetensors'},
+                                                                          'images': [{'label': 'Without LoRA', 'url': '/x'}, 'bad']}))
+        item = next(i for i in self.records.list() if i['id'] == self.foo['id'])
+        # A read error is not "not found": the item says the list did not load.
+        self.assertEqual(item['dataset_info'], {'name': '1_foo', 'missing': False, 'error': 'The dataset list did not load.', 'images': 0, 'captioned_images': 0, 'preview_files': []})
+        self.assertEqual(self.records.get(self.foo['id'])['dataset_info']['error'], 'The dataset list did not load.')
+        self.assertEqual(item['test'], {'run_id': a, 'status': 'succeeded', 'artifact': 'foo.safetensors', 'images': [{'label': 'Without LoRA', 'url': '/x'}]})
+        # A file that does not load is not "No test yet".
+        (self.queue.root / a / 'comparison.json').write_text('{broken')
+        self.assertEqual(self.records.get(self.foo['id'])['test'], {'run_id': a, 'status': 'unreadable', 'error': 'The saved test did not load.', 'images': []})
+        (self.queue.root / a / 'comparison.json').unlink()
+        self.assertIsNone(self.records.get(self.foo['id'])['test'])
+
+    def test_a_saved_test_of_another_checkpoint_is_not_the_test_of_the_lora(self):
+        a = self.foo['runs'][0]
+        self.assertEqual(self.foo['checkpoint']['name'], 'foo.safetensors')
+        (self.queue.root / a / 'comparison.json').write_text(json.dumps({'status': 'succeeded', 'request': {'artifact': 'foo-000001.safetensors'}, 'images': [{'url': '/x'}]}))
+        self.assertIsNone(self.records.get(self.foo['id'])['test'])
+        self.records.update(self.foo['id'], {'checkpoint': {'run_id': a, 'name': 'foo-000001.safetensors'}})
+        self.assertEqual(self.records.get(self.foo['id'])['test']['status'], 'succeeded')
+
+    def test_router_create_and_patch(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        app = FastAPI()
+        app.include_router(loras.create_router(self.records))
+        client = TestClient(app)
+        made = client.post('/api/lora-library', json={'name': 'Cat character', 'kind': 'character', 'trigger': 'ctchr'})
+        self.assertEqual(made.status_code, 200)
+        self.assertEqual(made.json()['output_names'], ['cat_character'])
+        rid = made.json()['id']
+        self.assertEqual(client.patch(f'/api/lora-library/{rid}', json={'dataset': '1_foo'}).json()['dataset'], '1_foo')
+        self.assertEqual(client.patch(f'/api/lora-library/{rid}', json={'nope': 1}).status_code, 400)
+
+    def test_router_refuses_wrong_field_types_on_post_and_patch(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        app = FastAPI()
+        app.include_router(loras.create_router(self.records))
+        client = TestClient(app, raise_server_exceptions=False)
+        before = len(self.records.list())
+        for field, value in (('kind', ['person']), ('kind', {'a': 1}), ('family', {'sdxl': 1}), ('family', ['sdxl']),
+                             ('name', ['x']), ('trigger', {'a': 1}), ('base_model', ['x']), ('dataset', ['1_foo']),
+                             ('builder_job', {'a': 1}), ('checkpoint', ['a', 'b']), ('dataset', 'ü' * 200)):
+            with self.subTest(field=field, value=value):
+                made = client.post('/api/lora-library', json={'name': 'Typed', field: value} if field != 'name' else {field: value})
+                self.assertEqual(made.status_code, 400, made.text)
+                changed = client.patch(f'/api/lora-library/{self.foo["id"]}', json={field: value})
+                self.assertEqual(changed.status_code, 400, changed.text)
+        self.assertEqual(len(self.records.list()), before)
+        self.assertEqual(client.post('/api/lora-library', json=['name']).status_code, 422)
+
+
 if __name__ == '__main__':
     unittest.main()

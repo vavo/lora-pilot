@@ -51,6 +51,7 @@ window.firstLora = (() => {
       if (!current || busy) return;
       if (!current.dataset) { await change('install'); return; }
       if (!current.reviewed) { openTagpilotDataset(current.dataset); return; }
+      // The guide fills the classic form (SDXL Quick test, its sample prompt), which the LoRA page cannot take yet.
       if (current.run_id) window.pendingTrainingRun = current.run_id;
       else { window.pendingTrainDataset = current.dataset; window.pendingFirstLora = {...current}; }
       window.loadSection('trainpilot');

@@ -24,7 +24,7 @@ test('the Datasets library shows usage, a menu and a delete that names the LoRAs
   assert.equal(D.dsAgo(Date.now() / 1000 - 3 * 86400), '3 days ago');
   const js = file('js/datasets.js');
   for (const text of ['"Captions"', '"Rename"', '"Duplicate"', '"Train"', '"Delete…"', '/duplicate`']) assert.ok(js.includes(text), text);
-  assert.match(js, /function openTagpilotDataset\(name, image = ''\) \{\n  window\.pendingTagDataset = name;/);
+  assert.match(js, /function openTagpilotDataset\(name, image = '', fromBuilder = false\) \{\n(?:  .*\n)*?  window\.pendingTagDataset = name;/);
   const html = file('views/datasets.html');
   assert.match(html, /<h1>Datasets<\/h1>/);
   for (const id of ['ds-search', 'ds-new', 'db-open', 'ds-upload-open', 'dataset-builder', 'first-lora-guide']) assert.ok(html.includes(`id="${id}"`), id);

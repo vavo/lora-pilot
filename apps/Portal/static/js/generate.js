@@ -403,9 +403,11 @@
       const fam = G.options.families, flux = fam.find(x => x.id === "flux1");
       const dl = G.download, fluxOnly = flux?.base_models.some(m => m.installed) && flux.missing.length;
       setText(R.emptyTitle, dl ? `Downloading ${dl.label}${Number.isFinite(dl.progress) ? ` · ${Math.round(dl.progress)}%` : ""}` : "Get a base model first");
-      setText(R.emptyText, dl ? "Generate is ready when the download ends. You can leave this page." : fluxOnly
+      // A LoRA from the LoRAs page waits for the base model; say so, so it is not lost silently.
+      const waiting = window.pendingGenerateLora ? " Your LoRA goes into the chain when a base model is installed." : "";
+      setText(R.emptyText, (dl ? "Generate is ready when the download ends. You can leave this page." : fluxOnly
         ? `FLUX.1 also needs ${flux.missing.join(", ")}. Get it on the Models page, or pick a base model of another family.`
-        : "Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.");
+        : "Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.") + waiting);
       setText(R.emptyGo, dl ? "Open Models" : "Get a base model");
     }
     if (usable && !G.form.model) {
@@ -692,6 +694,7 @@
   // "Generate with it" on the LoRAs page leaves the LoRA's file name. Add it to the chain at strength 1, never submit.
   function takePendingLora() {
     const file = window.pendingGenerateLora;
+    // With no base model the LoRA waits; the empty state names it (see renderPage).
     if (!file || !G.options || !G.form.model) return;
     window.pendingGenerateLora = null;
     const lora = G.loras.find(l => l.name === file);
