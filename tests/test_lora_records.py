@@ -648,7 +648,7 @@ class WorkflowTests(Base):
         before = len(self.records.list())
         for field, value in (('kind', ['person']), ('kind', {'a': 1}), ('family', {'sdxl': 1}), ('family', ['sdxl']),
                              ('name', ['x']), ('trigger', {'a': 1}), ('base_model', ['x']), ('dataset', ['1_foo']),
-                             ('builder_job', {'a': 1}), ('checkpoint', ['a', 'b'])):
+                             ('builder_job', {'a': 1}), ('checkpoint', ['a', 'b']), ('dataset', 'ü' * 200)):
             with self.subTest(field=field, value=value):
                 made = client.post('/api/lora-library', json={'name': 'Typed', field: value} if field != 'name' else {field: value})
                 self.assertEqual(made.status_code, 400, made.text)
