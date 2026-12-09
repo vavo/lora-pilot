@@ -549,7 +549,7 @@ class LoraRecords:
         if 'name' in payload:
             fields['name'] = check_name(payload['name'])
         if 'kind' in payload:
-            if payload['kind'] not in KINDS:
+            if not isinstance(payload['kind'], str) or payload['kind'] not in KINDS:
                 raise HTTPException(400, 'Kind must be person, character or style')
             fields['kind'] = payload['kind']
         if 'trigger' in payload:
@@ -558,7 +558,7 @@ class LoraRecords:
                 raise HTTPException(400, 'A trigger word starts with a letter and has up to 40 letters, digits or _')
             fields['trigger'] = trigger
         if 'family' in payload:
-            if payload['family'] not in FAMILIES:
+            if not isinstance(payload['family'], str) or payload['family'] not in FAMILIES:
                 raise HTTPException(400, 'Unknown training model family')
             fields['family'] = payload['family']
         if 'base_model' in payload:

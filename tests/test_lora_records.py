@@ -639,6 +639,24 @@ class WorkflowTests(Base):
         self.assertEqual(client.patch(f'/api/lora-library/{rid}', json={'dataset': '1_foo'}).json()['dataset'], '1_foo')
         self.assertEqual(client.patch(f'/api/lora-library/{rid}', json={'nope': 1}).status_code, 400)
 
+    def test_router_refuses_wrong_field_types_on_post_and_patch(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        app = FastAPI()
+        app.include_router(loras.create_router(self.records))
+        client = TestClient(app, raise_server_exceptions=False)
+        before = len(self.records.list())
+        for field, value in (('kind', ['person']), ('kind', {'a': 1}), ('family', {'sdxl': 1}), ('family', ['sdxl']),
+                             ('name', ['x']), ('trigger', {'a': 1}), ('base_model', ['x']), ('dataset', ['1_foo']),
+                             ('builder_job', {'a': 1}), ('checkpoint', ['a', 'b'])):
+            with self.subTest(field=field, value=value):
+                made = client.post('/api/lora-library', json={'name': 'Typed', field: value} if field != 'name' else {field: value})
+                self.assertEqual(made.status_code, 400, made.text)
+                changed = client.patch(f'/api/lora-library/{self.foo["id"]}', json={field: value})
+                self.assertEqual(changed.status_code, 400, changed.text)
+        self.assertEqual(len(self.records.list()), before)
+        self.assertEqual(client.post('/api/lora-library', json=['name']).status_code, 422)
+
 
 if __name__ == '__main__':
     unittest.main()
