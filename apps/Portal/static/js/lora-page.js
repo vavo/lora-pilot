@@ -109,9 +109,18 @@
     P.host.append(P.view.el);
     P.view.start?.();
     P.screen.poll(async () => {
-      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item))) return;
+      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item) || F().buildRunning(P.item))) return;
       await refresh();
     }, 3000);
+  }
+
+  // The stage switched between "images are being made" and the plain dataset view: build it again.
+  function remountStage() {
+    if (!P?.host || !P.view) return;
+    P.view.stop?.();
+    P.view = stageView(P.stage);
+    P.host.replaceChildren(P.view.el);
+    P.view.start?.();
   }
 
   // A GET that started before a write and answers after it holds old data: it is dropped. The next poll reads again.
@@ -191,12 +200,20 @@
   }
 
   // ---- Dataset stage ----
+  // Images being made from a description show the build; every other state shows the plain dataset view.
+  const datasetMode = it => F().builderOwns(it) ? `build:${it.builder.id}` : "plain";
   function datasetStage() {
+    const mode = datasetMode(P.item);
+    const view = mode === "plain" ? plainDatasetStage() : buildStage(P.item.builder.id);
+    const update = view.update;
+    return {...view, update: it => { if (datasetMode(it) !== mode) remountStage(); else update?.(it); }};
+  }
+  function plainDatasetStage() {
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh, item = P.item;
     // A dataset list that did not load opens no picker: the dataset can still be there.
     const needsPick = it => !it.dataset || (!it.dataset_info?.error && (!!it.dataset_info?.missing || !it.dataset_info?.images));
-    const S = {list: null, error: "", status: "", busy: false, picking: needsPick(item)};
+    const S = {list: null, error: "", status: "", busy: false, picking: needsPick(item), gen: null};
     const el = h("section", {class: "lw-card", "aria-label": "Dataset"});
     const thumbs = info => h("div", {class: "lw-thumbs"}, (info.preview_files || []).map(f => h("img", {src: previewUrl(info.name, f), alt: "", loading: "lazy"})));
 
@@ -230,9 +247,18 @@
         await choose(name);
       } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = `Upload failed. ${P.sh.errorText(error)}`; draw(); }
     }
-    function build() {
-      window.pendingLoraReturn = {id: P.item.id, name: P.item.name};
-      window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
+    function openGen() { S.gen = genState(); draw(); loadPreflight(S.gen, page, draw); document.getElementById("lw-gen-prompt")?.focus(); }
+    async function startGen() {
+      if (S.busy || !genReady(S.gen)) return;
+      const id = P.item.id;
+      S.busy = true; S.error = ""; S.status = "Starting your build…"; draw();
+      try {
+        await startBuild(page, P.item, S.gen);
+        if (P !== page || !page.screen.active || P.item.id !== id) return;
+        S.busy = false; S.status = "";
+        await refresh();  // The LoRA now has a builder job: the stage shows it.
+        if (P === page && page.screen.active && datasetMode(P.item) === "plain") draw();
+      } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = P.sh.errorText(error); draw(); }
     }
     async function loadList() {
       S.listError = ""; try { const list = await P.screen.json("/api/datasets"); if (!Array.isArray(list)) throw new Error("The answer is not a list."); S.list = list; } catch (error) { if (P !== page || !page.screen.active) return; S.listError = `Your datasets did not load. ${P.sh.errorText(error)}`; S.list = null; }
@@ -240,7 +266,9 @@
     }
     function current() {
       const info = P.item.dataset_info;
-      if (!P.item.dataset) return h("div", {class: "lw-empty"}, h("h2", {text: "Add the images this LoRA learns from"}), h("p", {text: "Pick a dataset you already have, upload a ZIP, or build one from a description or a photo."}));
+      if (P.item.builder?.error && !P.item.dataset) return h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "Your image build did not load."}), h("p", {text: P.item.builder.error}), h("p", {class: "lw-faint", text: "The images may still be there. Try again, or choose another dataset."}),
+        h("button", {type: "button", class: "btn", text: "Try again", on: {click: async () => { const page = P; S.error = ""; try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); } if (P === page) draw(); }}}));
+      if (!P.item.dataset) return h("div", {class: "lw-empty"}, h("h2", {text: "Add the images this LoRA learns from"}), h("p", {text: "Pick a dataset you already have, upload a ZIP, or generate one from a description."}));
       if (info?.error) return h("div", {class: "lp-box lp-box-warn", role: "alert"}, h("strong", {text: info.error}), h("p", {text: `The dataset “${dsLabel(P.item.dataset)}” can still be there. Try again.`}),
         h("button", {type: "button", class: "btn", text: "Try again", on: {click: async () => { const page = P; S.error = ""; try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
           if (P !== page) return; S.picking = needsPick(P.item); draw(); if (S.picking && !S.list) loadList(); }}}));
@@ -260,16 +288,280 @@
         h("div", {class: "lw-pick-head"}, h("h2", {text: item.dataset ? "Change the dataset" : "Choose images"}), P.item.dataset && P.item.dataset_info && !P.item.dataset_info.missing ? h("button", {type: "button", class: "btn lp-quiet", text: "Cancel", on: {click: () => { S.picking = false; draw(); }}}) : null),
         h("div", {class: "lw-ways"},
           h("div", {class: "lw-way"}, h("strong", {text: "Upload a ZIP"}), h("p", {text: "Images, and optional .txt captions with the same names."}), file, h("button", {type: "button", class: "btn", disabled: S.busy, text: "Choose a ZIP", on: {click: () => file.click()}})),
-          h("div", {class: "lw-way"}, h("strong", {text: "Build one"}), h("p", {text: "Make images from a description or a photo. You come back here to caption them."}), h("button", {type: "button", class: "btn", disabled: S.busy, text: "Build a dataset", on: {click: build}}))),
+          h("div", {class: "lw-way"}, h("strong", {text: "Generate from a description"}), h("p", {text: "We make the images, here. You pick a look and watch them come in."}), S.gen ? null : h("button", {type: "button", class: "btn", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
+        S.gen ? h("div", {class: "lw-way lw-way-gen"}, genFields(S.gen, "lw-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
+          h("button", {type: "button", class: "btn lp-quiet", disabled: S.busy, text: "Cancel", on: {click: () => { S.gen = null; draw(); }}}))) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         h("h3", {class: "lw-sub", text: "Or use a dataset you have"}),
-        S.listError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.listError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.listError = ""; draw(); loadList(); }}})) : S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}));
+        S.listError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.listError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.listError = ""; draw(); loadList(); }}})) : S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or generate one."}));
     }
     function draw() {
+      const spot = el.contains(document.activeElement) ? document.activeElement.id : "", at = document.activeElement?.selectionStart;
       fill(el, current(), S.picking ? picker() : null, S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null);
+      const again = spot && document.getElementById(spot);
+      if (again) { again.focus({preventScroll: true}); try { if (at != null) again.setSelectionRange(at, at); } catch (e) { /* not a text field */ } }
     }
     draw();
     return {el, start: () => { if (S.picking) loadList(); }, update: () => { if (!S.busy && !S.picking) draw(); }};
+  }
+
+  // ---- Dataset stage while images are made from a description ----
+  const BUILD_ICON = {check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', redo: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M7 4l13 8-13 8z"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', alert: '<path d="M12 8v5M12 16.5v.01"/><circle cx="12" cy="12" r="9.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>'};
+  const jobImage = (id, file) => `/api/dataset-builder/jobs/${id}/images/${encodeURIComponent(file)}`;
+
+  // The generate form: a description, a count and a style. g is the form state; the caller owns where it shows.
+  // It works out what the first build needs from /preflight. A warning there never stops Start: the server downloads missing models itself.
+  function genState(extra = {}) { return {prompt: "", count: "30", style: "photo", pf: null, pfError: "", pfSeq: 0, ...extra}; }
+  async function loadPreflight(g, page, redraw) {
+    const seq = ++g.pfSeq, style = g.style;
+    g.pf = null; g.pfError = ""; redraw();
+    try {
+      const pf = await page.screen.json(`/api/dataset-builder/preflight?source=prompt&style=${encodeURIComponent(style)}`);
+      if (P !== page || !page.screen.active || seq !== g.pfSeq) return;
+      g.pf = pf;
+    } catch (error) { if (P !== page || !page.screen.active || seq !== g.pfSeq) return; g.pfError = P.sh.errorText(error); }
+    redraw();
+  }
+  function genFields(g, ids, onChange) {
+    const {h} = P.sh;
+    const prompt = h("textarea", {class: "lw-input lw-prompt", id: `${ids}-prompt`, rows: "3", maxlength: "2000", placeholder: "A woman in her early 30s, dark wavy hair, natural light", "aria-label": "Describe your subject", on: {input: () => { g.prompt = prompt.value; onChange(); }}});
+    prompt.value = g.prompt;
+    const note = h("small", {class: "lw-faint", id: `${ids}-count-note`});
+    const count = h("input", {type: "number", class: "lw-input lw-count-in", id: `${ids}-count`, min: "4", max: "100", step: "1", inputmode: "numeric", "aria-describedby": `${ids}-count-note`, on: {input: () => { g.count = count.value; paint(); onChange(); }}});
+    count.value = g.count;
+    const style = h("select", {class: "lw-select lw-style-in", id: `${ids}-style`, "aria-label": "Style of the first look", on: {change: () => { g.style = style.value; onChange(); }}}, h("option", {value: "photo", text: "Photo"}), h("option", {value: "illustration", text: "Illustration"}));
+    style.value = g.style;
+    function paint() {
+      const bad = F().countProblem(g.count), eta = !bad ? F().buildEta(Number(g.count), null) : null;
+      note.className = bad ? "lp-err" : "lw-faint";
+      note.textContent = bad || [F().countNote(g.count), `About ${eta.text}, based on ${eta.basis}.`].filter(Boolean).join(" ");
+    }
+    paint();
+    let pf = null;
+    if (g.pfError) pf = h("p", {class: "lp-note", role: "status", text: `Could not check what is needed. ${g.pfError} You can still start.`});
+    else if (!g.pf) pf = h("p", {class: "lp-note", role: "status", text: "Checking what is needed…"});
+    else if (g.pf.missing?.length) pf = h("p", {class: "lp-note", role: "status", text: `${P.sh.plural(g.pf.missing.length, "model is", "models are")} missing: ${g.pf.missing.join(", ")}. They download first when you start. That adds time, once.`});
+    else if (g.pf.problems?.length) pf = h("p", {class: "lp-note", role: "status", text: `${g.pf.problems.join(" ")} Start may fail until this is fixed.`});
+    else pf = h("p", {class: "lp-note", role: "status", text: "The models for this are installed."});
+    return h("div", {class: "lw-gen"},
+      h("div", {class: "lw-field lw-field-first"}, h("label", {class: "lw-label", for: `${ids}-prompt`, text: "Describe your subject"}), prompt,
+        h("small", {class: "lw-faint", text: "We make 4 takes of this look. You pick one, check 3 trial images, then we make the rest."})),
+      h("div", {class: "lw-row2"},
+        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-count`, text: "How many images?"}), count, note),
+        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
+      pf);
+  }
+  const genReady = g => !!g.prompt.trim() && !F().countProblem(g.count);
+
+  // Make the job for a LoRA. The dataset name is the LoRA's output name; a name in use gets _2, _3 … Both a list and a 409 can say "taken".
+  async function startBuild(page, item, g) {
+    let taken = [];
+    try { const list = await page.screen.json("/api/datasets"); if (Array.isArray(list)) taken = list.map(d => dsLabel(d.name)); } catch (error) { /* the server still refuses a name in use when it saves */ }
+    let name = F().buildName(item, taken);
+    for (let attempt = 0; ; attempt++) {
+      const body = new FormData();
+      body.append("spec", JSON.stringify(F().buildBody(item, g, name)));
+      try { return await page.screen.json("/api/dataset-builder/jobs", {method: "POST", body}); }
+      catch (error) {
+        const text = P?.sh.errorText(error) || String(error?.message || error);
+        if (attempt < 3 && /name.*(taken|exists|in use)|already exists/i.test(text) && !/already running/i.test(text)) { taken.push(name); name = F().buildName(item, taken); continue; }
+        throw new Error(F().buildErrorText(text));
+      }
+    }
+  }
+
+  function buildStage(jobId) {
+    const page = P, loraId = P.item.id, sent = {jobId, loraId};
+    const {h, svg} = P.sh;
+    const S = {job: null, busy: "", error: "", loadError: "", okAt: 0, fails: 0, writes: 0, take: "", pace: F().newPace(), sig: "", dead: false, savedSeen: false};
+    const el = h("section", {class: "lw-card lw-build", "aria-label": "Dataset"});
+    const api = `/api/dataset-builder/jobs/${jobId}`;
+    const live = () => !S.dead && P === page && page.screen.active;
+    const keys = new Map();
+    const track = (name, node) => { keys.set(name, node); node.setAttribute("data-focus", name); return node; };
+    const icon = name => svg(BUILD_ICON[name]);
+    const stale = () => S.fails >= 1 && S.okAt > 0 && Date.now() - S.okAt >= 6000;
+    const locked = () => !!S.busy;
+    // A button that stays focusable while it waits: a disabled one would drop the focus.
+    const btn = (focus, cls, label, onClick, o = {}) => track(focus, h("button", {type: "button", class: `btn ${cls}`, "aria-disabled": o.off || locked() ? "true" : null, title: o.title || null, "aria-label": o.aria || null,
+      on: {click: () => { if (o.off || locked()) return; onClick(); }}}, o.icon ? icon(o.icon) : null, h("span", {text: label}), ...(o.after || [])));
+
+    // ---- Reads and writes. A read counts only for this job and LoRA, and only when no write came after it started. ----
+    function accept(job) {
+      if (!F().jobAnswerFor(sent, job)) return false;
+      S.job = job; S.okAt = Date.now(); S.fails = 0; S.loadError = "";
+      S.pace = F().paceStep(S.pace, {status: job.status, made: F().buildCounts(job).made, at: Date.now()});
+      if (job.status === "saved") { if (!S.savedSeen) { S.savedSeen = true; refresh().catch(() => { S.savedSeen = false; }); } }
+      else if (live() && P.item.id === loraId) setItem({...P.item, builder: F().builderSummary(job)});
+      return true;
+    }
+    async function load() {
+      const seq = S.writes;
+      try {
+        const job = await page.screen.json(api);
+        if (!live() || seq !== S.writes) return;
+        accept(job);
+      } catch (error) {
+        if (!live() || seq !== S.writes) return;
+        S.fails++; S.loadError = P.sh.errorText(error);
+      }
+      draw();
+    }
+    async function act(name, fn) {
+      if (S.busy) return;
+      S.busy = name; S.error = ""; S.writes++; draw();
+      let answered = false;
+      try { const out = await fn(); if (live() && out && out.id) answered = accept(out); }
+      catch (error) { if (!live()) return; S.error = F().buildErrorText(P.sh.errorText(error)); }
+      if (!live()) return;
+      S.writes++; S.busy = ""; draw();
+      if (!answered) await load();
+    }
+    const post = (suffix, body) => send(page.screen, `${api}/${suffix}`, "POST", body || {});
+    const patchImage = (x, accepted) => send(page.screen, `${api}/images/${x.slot}`, "PATCH", {accepted, file: x.file});
+    const choose = (x, accepted) => act(`keep:${x.slot}`, () => patchImage(x, accepted));
+    const redo = x => act(`redo:${x.slot}`, () => post(`images/${x.slot}/regenerate`, {file: x.file}));
+    const pause = () => act("pause", async () => { await post("pause"); });
+    const resume = () => act("resume", () => post("resume"));
+    const useTake = file => act("take", () => post("reference", {file}));
+    const makeRest = () => act("make", async () => {
+      // "Looks right" is your decision: a trial image the check flagged is kept first, then the rest start.
+      for (const x of F().trialToKeep(S.job)) await patchImage(x, true);
+      return post("approve-trial");
+    });
+    const redoTrial = () => act("redo-trial", async () => { let out = null; for (const x of F().trialItems(S.job)) if (x.file) out = await post(`images/${x.slot}/regenerate`, {file: x.file}); return out; });
+    const save = () => act("save", () => post("finish", {files: F().keptFiles(S.job)}));
+
+    // ---- Pieces ----
+    const tip = (id, text) => h("span", {class: "tipw"}, h("button", {type: "button", class: "tip", "aria-label": "About this", "aria-describedby": id}), h("span", {class: "tipp", id, role: "tooltip", text}));
+    const kindWord = () => ({person: "person", style: "style"}[P.item.kind] || "character");
+
+    function slotCard(job, view, actions) {
+      const c = F().buildCounts(job), old = stale();
+      const trial = job.trial_approved === false, done = c.made;
+      const busySlot = job.busy_slot;
+      const seg = i => { const x = job.items?.[i]; return h("i", {class: x?.file ? (x.accepted ? "on" : "chk") : i === busySlot ? "cur" : ""}); };
+      const run = (a, b) => Array.from({length: Math.max(0, b - a)}, (_, k) => seg(a + k));
+      const pausing = view === "pausing", paused = view === "paused";
+      const running = F().BUILD_RUNNING.includes(job.status);
+      const left = view === "trial-run" ? 3 - done : c.total - done;
+      const eta = !old && left > 0 && ["trial-run", "making", "paused", "pausing"].includes(view) && view !== "pausing" ? F().buildEta(left, S.pace) : null;
+      const etaId = "lw-eta-tip";
+      const pill = pausing ? h("span", {class: "lp-status run"}, icon("clock"), h("span", {text: `Pausing · finishing image ${(busySlot ?? c.made) + 1}`})) : paused ? h("span", {class: "lp-status"}, icon("pause"), h("span", {text: "Paused"})) : null;
+      return h("div", {class: `lw-slot${old ? " is-stale" : ""}`, "data-k": "slots"},
+        h("div", {class: "lw-slot-top"},
+          h("span", {class: "lw-count"}, h("b", {text: `${c.made} made`}), h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.making} making`, h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.left} to make`),
+          pill, h("span", {class: "lw-sp"}),
+          eta?.text ? h("span", {class: "lw-eta"}, icon("clock"), h("span", {text: paused ? `${eta.text} if resumed` : `${eta.text} left`}), tip(etaId, `An estimate from ${eta.basis}.`)) : null,
+          (running || paused) && !old ? h("span", {class: "lw-safe", text: "● Safe to leave"}) : null,
+          actions),
+        h("div", {class: "lw-segs", role: "img", "aria-label": `${c.made} of ${c.total} images made`},
+          h("div", {class: "lw-sg3"}, h("small", {}, "Trial", tip("lw-trial-tip", "The first 3 images are a trial. Check they look right before we spend hours making the rest.")), h("div", {class: "lw-sr lw-sr3"}, run(0, 3))),
+          h("div", {class: "lw-sgr", style: `flex:${Math.max(1, c.total - 3)}`}, h("small", {}, "\u00a0"), h("div", {class: "lw-sr", style: `grid-template-columns:repeat(${Math.max(1, c.total - 3)},1fr)`}, run(3, c.total)))),
+        job.message && (running || view === "failed") ? h("p", {class: "lw-build-msg", role: "status", text: job.message}) : null);
+    }
+    function pauseButton(job, view) {
+      if (view === "paused" || view === "failed") return btn("pause-resume", "primary", view === "failed" ? "Try again" : "Resume", resume, {icon: "play"});
+      if (view === "pausing") return btn("pause-resume", "", "Resume", resume, {icon: "play", off: true, title: "It stops after this image. Then you can resume."});
+      return btn("pause-resume", "", job.phase === "setup" ? "Pause setup" : "Pause", pause, {icon: "pause"});
+    }
+
+    function tile(job, i, view, nextIdx) {
+      const x = job.items[i], busySlot = job.busy_slot;
+      const trialLock = job.trial_approved === false && i >= 3;
+      if (x?.file && busySlot !== i && !job.regenerate_slots?.includes(i)) {
+        const flagged = !x.accepted && !x.user_reviewed && (x.warnings || []).length;
+        const reason = x.attempts >= 3 ? "Three attempts used for this image." : "";
+        const url = jobImage(job.id, x.file);
+        const mark = x.accepted ? h("span", {class: "tk", "aria-hidden": "true"}, icon("check")) : flagged ? h("span", {class: "tk warn", title: x.warnings.map(F().friendlyWarning).join(" "), "aria-hidden": "true"}, icon("alert")) : x.user_reviewed ? h("span", {class: "tk out", "aria-hidden": "true"}, icon("x")) : null;
+        return h("div", {class: `lw-tile${x.accepted ? "" : " is-out"}`, "data-slot": String(i), tabindex: "-1"},
+          h("a", {class: "lw-im", href: url, target: "_blank", rel: "noopener", "aria-label": `Open image ${i + 1} full size`}, h("img", {src: url, alt: `Image ${i + 1}${x.shot ? `, ${x.shot}` : ""}${flagged ? `. ${x.warnings.map(F().friendlyWarning).join(" ")}` : ""}`, loading: "lazy"}), mark),
+          h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: i < 3 ? `${i + 1} · ${F().shotLabel(x.shot)}` : String(i + 1)})),
+          h("div", {class: "lw-hov"},
+            btn(`keep:${i}`, "lw-ib", "", () => choose(x, !x.accepted), {icon: x.accepted ? "x" : "check", aria: x.accepted ? `Exclude image ${i + 1}` : `Keep image ${i + 1}`, title: x.accepted ? "Exclude this image" : "Keep this image", off: !!job.finish_requested}),
+            btn(`redo:${i}`, "lw-ib", "", () => redo(x), {icon: "redo", aria: `Redo image ${i + 1}`, title: reason || "Make this image again. It uses one of three tries.", off: !!reason || !!job.finish_requested})),
+          flagged ? h("p", {class: "lw-warn", title: x.warnings.map(F().friendlyWarning).join(" "), text: "Check this one"}) : null);
+      }
+      if (x?.file && job.regenerate_slots?.includes(i) && busySlot !== i) return h("div", {class: "lw-tile q", "data-slot": String(i)}, h("div", {class: "lw-im"}, icon("redo")), h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: `${i + 1} · Redo queued`})));
+      if (busySlot === i) {
+        const big = view === "making" || view === "pausing";
+        return h("div", {class: `lw-tile live${big ? " big" : ""}`, "data-slot": String(i), "aria-busy": "true", tabindex: "-1"}, h("div", {class: "lw-im"}, h("span", {class: "badge2"}, icon("redo"), h("span", {text: String(i + 1)}))),
+          h("div", {class: "lw-bd"}, h("b", {text: `Making image ${i + 1}`}), h("div", {class: "lp-bar lw-ind", "aria-hidden": "true"}, h("span"))));
+      }
+      const next = view === "paused" && i === nextIdx;
+      return h("div", {class: `lw-tile q${trialLock ? " lockd" : ""}`, "data-slot": String(i)}, h("div", {class: "lw-im"}, icon(next ? "pause" : "clock")), h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: i < 3 ? F().shotLabel(x?.shot) || String(i + 1) : next ? "Next" : String(i + 1)})));
+    }
+    function grid(job, view) {
+      const nextIdx = job.items.findIndex(x => !x.file), out = [];
+      for (let i = 0; i < job.items.length; i++) {
+        out.push(tile(job, i, view, nextIdx));
+        if (view === "trial" && i === 2) {
+          const rest = job.items.length - 3, again = F().buildEta(3, S.pace), more = F().buildEta(rest, S.pace);
+          out.push(h("div", {class: "lw-approve", "data-k": "approve"}, h("b", {class: "lw-ask", text: `Same ${kindWord()}?`}), tip("lw-approve-tip", `Times are estimates from ${more.basis}.`), h("span", {class: "lw-sp"}),
+            btn("redo-trial", "", `Redo 3 · ${again.text}`, redoTrial, {icon: "redo"}), btn("make-rest", "primary", `Looks right · make ${rest} · ${more.text}`, makeRest, {icon: "check", off: rest < 1 || !!F().trialExcluded(job).length, title: F().trialExcluded(job).length ? "You excluded a trial image. Keep it or redo it first." : ""})));
+        }
+      }
+      return h("div", {class: "lw-bgrid"}, out);
+    }
+    function takes(job, running) {
+      const refs = job.references || [], choice = refs.includes(S.take) ? S.take : refs[0];
+      const n = 4, tiles = [];
+      for (let i = 0; i < Math.max(n, refs.length); i++) {
+        const file = refs[i];
+        if (file) { const on = file === choice; tiles.push(track(`take:${i}`, h("button", {type: "button", role: "radio", class: `lw-take${on ? " sel" : ""}`, "aria-checked": String(on), "aria-label": `Take ${i + 1}`, on: {click: () => { S.take = file; draw(); }}},
+          h("span", {class: "lw-im"}, h("img", {src: jobImage(job.id, file), alt: `Take ${i + 1}`}), h("span", {class: "radio", "aria-hidden": "true"}, on ? icon("check") : null)), h("span", {class: "lw-take-t"}, h("b", {text: `Take ${i + 1}`}))))); }
+        else tiles.push(h("div", {class: "lw-take q", "aria-hidden": "true"}, h("span", {class: "lw-im"}, icon(running && i === refs.length ? "redo" : "clock")), h("span", {class: "lw-take-t"}, h("b", {text: `Take ${i + 1}`}))));
+      }
+      const idx = refs.indexOf(choice);
+      return [h("div", {class: "lw-shead"}, h("h2", {text: running ? "Making your takes" : "Pick a take"}), tip("lw-take-tip", "A take is one possible look for your subject. Pick the one closest to what you imagine. Every other image is made to match it."), h("span", {class: "lw-sp"}),
+          running ? null : btn("use-take", "primary", `Use take ${idx + 1}`, () => useTake(choice), {off: !choice})),
+        h("div", {class: "lw-takes", role: "radiogroup", "aria-label": "Takes"}, tiles),
+        job.spec?.prompt ? h("p", {class: "lw-faint lw-quote", text: `“${job.spec.prompt}”`}) : null];
+    }
+
+    function body(job) {
+      const view = F().buildView(job);
+      switch (view) {
+        case "setup": return [slotCard(job, view, pauseButton(job, view)), h("div", {class: "lw-setup"}, h("h2", {text: "Getting the image models ready"}), h("p", {class: "lp-note", text: "The first build downloads the models it needs. This happens once. You can leave this page."}))];
+        case "takes-run": return [slotCard(job, view, pauseButton(job, view)), ...takes(job, true)];
+        case "takes": return [slotCard(job, view, null), ...takes(job, false)];
+        case "failed": return [h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The images stopped."}), h("p", {text: job.message || "The build stopped with an error."}), h("p", {class: "lw-faint", text: "Your finished images are kept. Try again picks up where it stopped."})),
+          slotCard(job, view, pauseButton(job, view)), job.items?.length ? grid(job, view) : null];
+        case "done": return [h("p", {class: "lp-note", role: "status", text: `${P.sh.plural(job.exported_count ?? F().buildCounts(job).kept, "image", "images")} saved. Opening your dataset…`})];
+        case "review": {
+          const c = F().buildCounts(job), flagged = job.items.filter(x => x.file && !x.accepted && !x.user_reviewed && (x.warnings || []).length).length;
+          return [h("div", {class: "lw-slot lw-review", "data-k": "slots"}, h("div", {class: "lw-slot-top"}, h("span", {class: "lw-count"}, h("b", {text: `${c.kept} kept`}), h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.made} made`),
+              flagged ? h("span", {class: "lp-status warn", text: `${flagged} to look at`}) : null, h("span", {class: "lw-sp"}), btn("save", "primary", c.kept ? `Save ${P.sh.plural(c.kept, "image", "images")}` : "Keep at least one image", save, {icon: "check", off: !F().keptFiles(job).length})),
+            h("p", {class: "lw-build-msg", text: "Keep or redo any image. Automatic checks are suggestions. Your choice decides what is saved."})), grid(job, view)];
+        }
+        default: return [slotCard(job, view, view === "trial" ? null : pauseButton(job, view)), job.items?.length ? grid(job, view) : null, view === "unknown" ? h("p", {class: "lp-note", text: job.message || ""}) : null];
+      }
+    }
+
+    function draw() {
+      if (S.dead) return;
+      const job = S.job, old = stale();
+      const sig = JSON.stringify([job, S.busy, S.error, S.take, S.loadError, old, S.fails > 0]);
+      if (sig === S.sig) return;
+      S.sig = sig;
+      const spot = el.contains(document.activeElement) ? document.activeElement.getAttribute?.("data-focus") : null;
+      keys.clear();
+      const bar = [];
+      if (old) bar.push(h("div", {class: "lp-box lp-box-warn lw-stale-box", role: "alert"}, h("strong", {text: "The numbers below may be old."}), h("p", {text: `ControlPilot did not answer. ${F().staleText(S.okAt, Date.now())} Trying again.`}),
+        btn("retry", "", "Retry now", () => { S.sig = ""; load(); })));
+      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert", text: S.error}));
+      if (!job) fill(el, S.loadError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The build did not load."}), h("p", {text: S.loadError}), btn("retry", "", "Try again", () => { S.sig = ""; load(); })) : h("p", {class: "lp-note", role: "status", text: "Loading your build…"}));
+      else fill(el, bar.slice(0, 1), body(job), bar.slice(1));
+      if (spot && keys.has(spot)) keys.get(spot).focus({preventScroll: true});
+      else if (spot) { const m = /:(\d+)$/.exec(spot); el.querySelector?.(m ? `[data-slot="${m[1]}"]` : `[data-focus="${spot}"]`)?.focus({preventScroll: true}); }
+    }
+    // Keeps the stale warning honest while polls fail: it appears 6 s after the last good answer.
+    return {el, stop: () => { S.dead = true; }, start: () => {
+      draw(); load();
+      const tick = async () => { if (!live()) return; await load(); if (live()) page.screen.timeout(tick, 3000); };
+      page.screen.timeout(tick, 3000);
+    }, update: () => {}};
   }
 
   // ---- Captions stage: TagPilot in the page ----
@@ -634,13 +926,13 @@
   // ---- New LoRA ----
   async function renderNew() {
     const {h, svg} = P.sh, screen = P.screen;
-    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, base: "", source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: ""};
-    const root = P.root;
+    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, base: "", source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: "", gen: genState()};
+    const page = P, root = P.root;
     const slugTrigger = name => { const t = name.replace(/[^A-Za-z0-9]/g, "").toLowerCase().replace(/^[0-9]+/, "").slice(0, 36); return t ? `${t}xp` : ""; };
     const nameBad = () => !S.name.trim() ? "Type a name." : S.name.trim().length > 80 ? "Use up to 80 characters." : "";
     const triggerBad = () => S.trigger && !TRIGGER.test(S.trigger) ? "Start with a letter. Use letters, digits and _ only. Up to 40 characters." : "";
     const baseOf = () => (S.bases || []).find(b => b.id === S.base);
-    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || S.dataset) && (S.source !== "upload" || S.file);
+    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || S.dataset) && (S.source !== "upload" || S.file) && (S.source !== "generate" || genReady(S.gen));
     const mount = h("div", {class: "lw-new"});
     fill(root, crumb("New LoRA"), h("header", {class: "lw-newhead"}, h("h1", {text: "New LoRA"}), h("p", {class: "lp-sub", text: "Three questions. Then you land on its page, one stage at a time."})), mount);
 
@@ -677,10 +969,13 @@
         }
         S.status = "Creating your LoRA…"; draw();
         const item = await send(screen, "/api/lora-library", "POST", F().createBody({name: S.name, kind: S.kind, trigger: S.trigger, family: S.family, base_model: S.base, dataset}));
-        if (S.source === "build") {
-          window.pendingLoraReturn = {id: item.id, name: item.name};
-          history.replaceState(null, "", F().routeHash(item.id, "dataset"));
-          window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
+        if (S.source === "generate") {
+          // The LoRA exists now. When the build does not start, its Dataset stage opens with the reason and the form to try again.
+          S.status = "Starting your build…"; draw();
+          try { await startBuild(page, item, S.gen); }
+          catch (error) { if (P !== page || !screen.active) return; window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`; P.ctx.go(F().routeHash(item.id, "dataset")); return; }
+          if (P !== page || !screen.active) return;
+          P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
         P.ctx.go(F().routeHash(item.id, F().landingStage(item)));
@@ -691,15 +986,15 @@
       return h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "What are you making?"}, KINDS.map(([id, label, text]) => h("button", {type: "button", role: "radio", class: `lw-opt${S.kind === id ? " is-on" : ""}`, "aria-checked": String(S.kind === id), "data-kind": id, on: {click: () => { S.kind = id; draw(); }}}, h("strong", {text: label}), h("small", {text}))));
     }
     function sourceCards() {
-      const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); draw(); }}}, h("strong", {text: label}), h("small", {text}));
-      const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}) : (() => {
+      const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); if (S.source === "generate" && !S.gen.pf && !S.gen.pfError) loadPreflight(S.gen, page, draw); draw(); }}}, h("strong", {text: label}), h("small", {text}));
+      const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or generate one."}) : (() => {
         const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; S.error = ""; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
         sel.value = S.dataset; return sel;
       })()) : S.source === "upload" ? (() => {
         const file = h("input", {type: "file", accept: ".zip,application/zip", hidden: true, on: {change: event => { S.file = event.target.files[0] || null; draw(); }}});
         return h("div", {class: "lw-fileline"}, file, h("button", {type: "button", class: "btn", text: S.file ? "Choose another ZIP" : "Choose a ZIP", on: {click: () => file.click()}}), h("span", {class: "lp-note", text: S.file ? S.file.name : "Images, and optional .txt captions with the same names."}));
-      })() : S.source === "build" ? h("p", {class: "lp-note", text: "We create the LoRA, then open the dataset builder. When you save the images, you come back to its Captions."}) : null;
-      return h("div", {}, h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "Where do the images come from?"}, opt("existing", "An existing dataset", "Reuse one from your library."), opt("upload", "Upload a ZIP", "Images you already have."), opt("build", "Build one", "From a description or a photo.")), detail ? h("div", {class: "lw-source-detail"}, detail) : null,
+      })() : S.source === "generate" ? genFields(S.gen, "lw-ngen", draw) : null;
+      return h("div", {}, h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "Where do the images come from?"}, opt("existing", "An existing dataset", "Reuse one from your library."), opt("upload", "Upload a ZIP", "Images you already have."), opt("generate", "Generate from a description", "We make them. About 4 min each.")), detail ? h("div", {class: "lw-source-detail"}, detail) : null,
         !S.source ? h("p", {class: "lw-faint", text: "Not sure yet? Skip this. You choose the images on the next screen."}) : null);
     }
     function baseBlock() {
@@ -712,7 +1007,7 @@
     function preflight() {
       const base = baseOf();
       const line = (tone, title, text) => h("li", {class: `lw-pf is-${tone}`}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: title}), h("p", {text})));
-      const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "build" ? "Built in the next step" : "";
+      const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "generate" ? `${S.gen.count || "?"} images, made for you` : "";
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
           S.bases == null ? line("wait", "Checking base models…", "") : !base ? line("warn", "No base model", "Install one in Models before you train.")
@@ -722,7 +1017,7 @@
         base && !base.installed ? h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Open Models"}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
-        h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : "Create LoRA", on: {click: create}}));
+        h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : S.source === "generate" ? "Create LoRA and make images" : "Create LoRA", on: {click: create}}));
     }
     function draw() {
       const active = document.activeElement, id = active?.id, pos = active?.selectionStart;
