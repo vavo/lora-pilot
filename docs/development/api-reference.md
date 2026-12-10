@@ -216,7 +216,7 @@ These routes use ControlPilot's existing `/api/*` authentication. Generation is 
 | `GET` | `/api/dataset-builder/preflight` | Query `source=prompt` (default) or `photo`, and `style=photo` (default) or `illustration`; checks the selected reference workflow and returns `ready`, missing model IDs, problems and recipe version. Does not start downloads |
 | `GET` | `/api/dataset-builder/plan` | Query `count` (4–100, default 30), `subject`, `goal`, `vary_clothes`, `vary_hair`; returns framing/viewpoint counts and effective variation choices from the existing recipe, without creating a job or running inference; planned, not verified coverage |
 | `GET` | `/api/dataset-builder/jobs` | Up to 100 most recently updated jobs |
-| `POST` | `/api/dataset-builder/jobs` | Multipart `spec` JSON string and optional `photo`; returns saved job, not completion |
+| `POST` | `/api/dataset-builder/jobs` | Multipart `spec` JSON string and optional `photo`; returns saved job, not completion. `spec.lora_id` (32 lowercase hex) makes the job belong to that LoRA: 422 for a wrong form, 404 for an unknown LoRA, 409 when it is not trained or is being deleted. The job is saved first, then the record gets `builder_job`; a finished job sets the LoRA dataset. The job and the tray item carry `lora_id`, and the tray item has `section: loras` |
 | `GET` | `/api/dataset-builder/jobs/{id}` | Job state, candidates, reviews, attempt counts and `accepted_count`; older jobs may retain caption drafts |
 | `GET` | `/api/dataset-builder/jobs/{id}/images/{filename}` | PNG for a reference or current candidate belonging to the job |
 | `POST` | `/api/dataset-builder/jobs/{id}/reference` | `{"file":"reference-0.png"}`; explicit reference approval starts three trial variations for new jobs |

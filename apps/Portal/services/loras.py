@@ -68,7 +68,8 @@ def run_of_path(rel):
 
 class LoraRecords:
     def __init__(self, workspace, models, queue, generate_jobs=lambda: [], comfy_queue=read_comfy_queue,
-                 owned_paths=lambda: set(), datasets=lambda: {}, publish=None):
+                 owned_paths=lambda: set(), datasets=lambda: {}, publish=None,
+                 builder=None, builder_links=lambda: {}):
         self.workspace, self.models = Path(workspace), Path(models)
         self.root = self.workspace / 'config/loras'
         self.folder = self.models / 'loras'
@@ -76,6 +77,8 @@ class LoraRecords:
         self.comfy_queue, self.owned_paths = comfy_queue, owned_paths
         # datasets() -> {dir name: {images, captioned_images, preview_files}}; publish(run_id, name) -> library path.
         self.datasets, self.publish = datasets, publish
+        # builder(job id) -> job summary or raises; builder_links() -> {lora id: job id}. Both read files and take no lock.
+        self.builder, self.builder_links = builder, builder_links
         self.lock = threading.RLock()
 
     # Store
@@ -449,7 +452,46 @@ class LoraRecords:
         return dict(record, status=status, size_bytes=path.stat().st_size if path else 0,
                     checkpoint_count=len(artifacts), run_count=len(record.get('runs') or []),
                     dataset_info=self._dataset_info(record, datasets), latest_run=self._run_summary(latest),
-                    test=self._test(record))
+                    test=self._test(record), builder=self._builder_view(record))
+
+    def _builder_view(self, record):
+        job_id = record.get('builder_job')
+        if not job_id or self.builder is None:
+            return None
+        try:
+            job = self.builder(job_id)
+            return {k: job[k] for k in ('id', 'status', 'phase', 'made', 'total', 'accepted', 'trial_approved')}
+        except Exception as error:
+            if not (isinstance(error, HTTPException) and error.status_code == 404):
+                log.warning('Dataset builder job %s is unreadable: %s', job_id, error)
+            # An unreadable job must not look like "no job".
+            return {'id': job_id, 'error': 'The dataset builder job did not load.'}
+
+    def _repair(self):
+        """The job file is the source of truth: relink a lost builder_job, and add the dataset of a saved job that the record missed."""
+        if self.builder is None:
+            return
+        try:
+            links = self.builder_links()
+        except Exception:
+            log.exception('Dataset builder jobs unavailable for LoRA records')
+            links = {}
+        for rid, record in list(self._load().items()):
+            if record.get('source') != 'trained' or record.get('deleting'):
+                continue
+            changed = {}
+            if not record.get('builder_job') and rid in links:
+                changed['builder_job'] = links[rid]
+            job_id = changed.get('builder_job') or record.get('builder_job')
+            if job_id and not record.get('dataset'):
+                try:
+                    job = self.builder(job_id)
+                    if job['status'] == 'saved' and job.get('dataset'):
+                        changed.update(dataset=self._dataset_dir(job['dataset']), caption_set=None)
+                except Exception:
+                    pass  # A job or dataset that does not load is shown by _builder_view; nothing to repair.
+            if changed:
+                self._save(dict(record, **changed, updated_at=now()))
 
     def _dataset_info(self, record, datasets):
         if not record.get('dataset'):
@@ -507,6 +549,8 @@ class LoraRecords:
 
     def list(self):
         self.sync()
+        with self.lock:
+            self._repair()
         try:
             datasets = self.datasets()
         except Exception as error:
@@ -525,6 +569,7 @@ class LoraRecords:
     def get(self, rid):
         self.sync()
         with self.lock:
+            self._repair()
             return self._item(self._record(rid))
 
     def rename(self, rid, name):

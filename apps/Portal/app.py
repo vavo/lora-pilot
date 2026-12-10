@@ -3863,7 +3863,8 @@ _training_router, _training_queue = create_training_router(
 app.include_router(_training_router)
 
 _dataset_builder_router, _dataset_builder = create_dataset_builder_router(
-    WORKSPACE_ROOT, MODELS_DIR, _invalidate_dataset_list_cache, downloads=_model_downloads)
+    WORKSPACE_ROOT, MODELS_DIR, _invalidate_dataset_list_cache, downloads=_model_downloads,
+    loras=lambda: _lora_records)
 app.include_router(_dataset_builder_router)
 
 
@@ -3904,7 +3905,8 @@ _lora_records = LoraRecords(WORKSPACE_ROOT, MODELS_DIR, _training_queue, lambda:
                                 MANIFEST if MANIFEST.exists() else DEFAULT_MANIFEST, DEFAULT_MANIFEST, MODELS_DIR, CONFIG_DIR, read_only=True)
                                 for p in models_service.owned_files(e, MODELS_DIR)},
                             datasets=lambda: {e.name: e.model_dump() for e in _list_dataset_entries()},
-                            publish=lambda run_id, name: _training_queue.publish(run_id, name))
+                            publish=lambda run_id, name: _training_queue.publish(run_id, name),
+                            builder=_dataset_builder.lora_summary, builder_links=_dataset_builder.lora_links)
 app.include_router(create_loras_router(_lora_records))
 
 

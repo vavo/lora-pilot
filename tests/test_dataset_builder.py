@@ -12,7 +12,9 @@ from PIL import Image
 
 from apps.Portal.services.dataset_builder import DatasetBuilder, create_router, image_checks, safe_path
 from apps.Portal.services.dataset_generation import MODEL_FILES, MODEL_SIZES, REFERENCE_MODELS, reference_graph, variation_graph, shot_plan, validate_graph
+from apps.Portal.services.loras import LoraRecords
 from apps.Portal.services.tagpilot_local import parse_review
+from apps.Portal.services.training_runs import TrainingRuns
 
 
 def photo_bytes():
