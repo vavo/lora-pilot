@@ -63,18 +63,32 @@ def digest(password):
 stored_digest = lru_cache(maxsize=4)(digest)  # Each Gallery request checks the session; hash the stored password once.
 
 
-def authenticated(cookies, workspace):
+def current_password(workspace):
+    """Read the password and end the sessions of any other one. Call it with SESSIONS_LOCK held.
+
+    Both routes call it, and the read, the cleanup and the caller's use of SESSIONS form one step, so a request that
+    read an older password can neither add a session for it nor end a session of the newer one.
+    Returns (password, digest). An empty password ends every session, so none comes back with the old password.
+    An unreadable file (None) keeps the sessions: the Gallery stays locked, and the next read decides.
+    """
     password = read_password(workspace)
+    if password is None:
+        return None, None
+    expected = stored_digest(password) if password else None
+    for key in [key for key, value in SESSIONS.items() if expected is None or not hmac.compare_digest(value, expected)]:
+        del SESSIONS[key]
+    return password, expected
+
+
+def authenticated(cookies, workspace):
+    token = (cookies.get(COOKIE) or '').strip()
+    with SESSIONS_LOCK:
+        password, expected = current_password(workspace)
+        held = SESSIONS.get(token, b'')
     if password is None:
         return False
     if not password:
         return True
-    token, expected = (cookies.get(COOKIE) or '').strip(), stored_digest(password)
-    with SESSIONS_LOCK:
-        # Any check that sees a new password ends the sessions of the old one, so they stay ended if it changes back.
-        for key in [key for key, value in SESSIONS.items() if not hmac.compare_digest(value, expected)]:
-            del SESSIONS[key]
-        held = SESSIONS.get(token, b'')
     return bool(held) and hmac.compare_digest(held, expected)
 
 
@@ -96,19 +110,20 @@ def create_router(workspace, cookie_kwargs):
 
     @router.post('/login')
     def login(body: Login):
-        password = read_password(workspace())
+        given = digest(body.password)  # Slow on purpose; hash it before the lock.
+        token = secrets.token_urlsafe(32)
+        with SESSIONS_LOCK:
+            password, expected = current_password(workspace())
+            if password and hmac.compare_digest(given, expected):
+                SESSIONS[token] = expected
+                while len(SESSIONS) > MAX_SESSIONS:
+                    SESSIONS.pop(next(iter(SESSIONS)))
         if password is None:
             raise HTTPException(503, 'The Gallery password file cannot be read')
         if not password:
             return {'enabled': False, 'authenticated': True}
-        expected = stored_digest(password)
-        if not hmac.compare_digest(digest(body.password), expected):
+        if not hmac.compare_digest(given, expected):
             raise HTTPException(403, 'Wrong Gallery password')
-        token = secrets.token_urlsafe(32)
-        with SESSIONS_LOCK:
-            SESSIONS[token] = expected
-            while len(SESSIONS) > MAX_SESSIONS:
-                SESSIONS.pop(next(iter(SESSIONS)))
         response = JSONResponse({'enabled': True, 'authenticated': True})
         response.set_cookie(COOKIE, token, **cookie_kwargs())
         return response

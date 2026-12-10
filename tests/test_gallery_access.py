@@ -176,6 +176,78 @@ class GalleryAccessTests(unittest.TestCase):
         self.client.cookies.set(gallery_access.COOKIE, old)
         self.assert_locked()
 
+    def test_a_password_change_seen_first_by_login_ends_the_old_session(self):
+        # vavo, #40: login() issued a new token without ending the sessions of the old password.
+        os.environ[gallery_access.KEY] = 'first'
+        self.client.post('/api/gallery/auth/login', json={'password': 'first'})
+        old = self.client.cookies.get(gallery_access.COOKIE)
+        os.environ[gallery_access.KEY] = 'second'
+        with TestClient(portal.app) as other:  # The first request after the change is a login.
+            self.assertEqual(other.post('/api/gallery/auth/login', json={'password': 'second'}).status_code, 200)
+        os.environ[gallery_access.KEY] = 'first'  # Changed back: the old session stays ended.
+        self.client.cookies.set(gallery_access.COOKIE, old)
+        self.assert_locked()
+        self.client.cookies.clear()
+        self.client.post('/api/gallery/auth/login', json={'password': 'first'})
+        old = self.client.cookies.get(gallery_access.COOKIE)
+        os.environ[gallery_access.KEY] = 'second'
+        with TestClient(portal.app) as other:  # A wrong login also sees the new password.
+            self.assertEqual(other.post('/api/gallery/auth/login', json={'password': 'first'}).status_code, 403)
+        os.environ[gallery_access.KEY] = 'first'
+        self.client.cookies.set(gallery_access.COOKIE, old)
+        self.assert_locked()
+
+    def test_a_password_cleared_and_set_again_ends_the_old_session(self):
+        for first_seen_by in ('status', 'login', 'gallery'):
+            with self.subTest(first_seen_by=first_seen_by):
+                self.client.cookies.clear()
+                os.environ[gallery_access.KEY] = 'secret'
+                self.client.post('/api/gallery/auth/login', json={'password': 'secret'})
+                old = self.client.cookies.get(gallery_access.COOKIE)
+                self.assert_open()
+                os.environ[gallery_access.KEY] = ''  # Cleared on purpose: the Gallery is open to all.
+                with TestClient(portal.app) as other:
+                    if first_seen_by == 'status':
+                        self.assertEqual(other.get('/api/gallery/auth/status').json(), {'enabled': False, 'authenticated': True})
+                    elif first_seen_by == 'login':
+                        self.assertEqual(other.post('/api/gallery/auth/login', json={'password': 'x'}).json(),
+                                         {'enabled': False, 'authenticated': True})
+                    else:
+                        self.assertNotIn(other.get('/api/gallery/counts').status_code, (401, 403))
+                os.environ[gallery_access.KEY] = 'secret'  # The same password comes back: the old session stays ended.
+                self.client.cookies.set(gallery_access.COOKIE, old)
+                self.assert_locked()
+
+    def test_a_login_that_read_the_old_password_adds_no_session_after_a_change(self):
+        # Breaking review: a login hashed the old password, a change ended the old sessions, then the login added one.
+        import threading
+        os.environ[gallery_access.KEY] = 'old'
+        hashing, go_on, result = threading.Event(), threading.Event(), {}
+        real = gallery_access.digest
+
+        def slow_digest(password):
+            if password == 'old' and not hashing.is_set():
+                hashing.set()
+                go_on.wait(5)
+            return real(password)
+
+        def login():
+            with TestClient(portal.app) as client:
+                result['response'] = client.post('/api/gallery/auth/login', json={'password': 'old'})
+                result['cookie'] = client.cookies.get(gallery_access.COOKIE)
+        with patch.object(gallery_access, 'digest', slow_digest):
+            thread = threading.Thread(target=login)
+            thread.start()
+            self.assertTrue(hashing.wait(5))
+            os.environ[gallery_access.KEY] = 'new'
+            self.assertFalse(self.client.get('/api/gallery/auth/status').json()['authenticated'])
+            go_on.set()
+            thread.join(10)
+        self.assertEqual(result['response'].status_code, 403)
+        os.environ[gallery_access.KEY] = 'old'
+        self.client.cookies.set(gallery_access.COOKIE, result['cookie'] or 'none')
+        self.assert_locked()
+
     def test_concurrent_logins_at_the_session_cap_all_succeed(self):
         import threading
         os.environ[gallery_access.KEY] = 'secret'
