@@ -27,9 +27,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
-from typing import List, Optional
+from typing import Any, List, Optional
 
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
+from fastapi import Body, FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -166,6 +166,8 @@ MODEL_PULL_TIMEOUT_SECONDS = max(1, _parse_int_env("MODEL_PULL_TIMEOUT_SECONDS",
 SERVICE_UPDATE_COMMAND_TIMEOUT_SECONDS = max(1, _parse_int_env("SERVICE_UPDATE_COMMAND_TIMEOUT_SECONDS", 1200))
 COPILOT_SIDECAR_TIMEOUT_SECONDS = max(1, _parse_int_env("COPILOT_SIDECAR_TIMEOUT_SECONDS", 60))
 DATASET_UPLOAD_MAX_BYTES = _parse_int_env("DATASET_UPLOAD_MAX_BYTES", 700 * 1024 * 1024)
+DATASET_IMAGE_MAX_BYTES = _parse_int_env("DATASET_IMAGE_MAX_BYTES", 32 * 1024 * 1024)
+DATASET_IMAGE_MAX_FILES = max(1, _parse_int_env("DATASET_IMAGE_MAX_FILES", 200))
 DATASET_ZIP_MAX_ENTRIES = max(1, _parse_int_env("DATASET_ZIP_MAX_ENTRIES", 10000))
 DATASET_ZIP_MAX_TOTAL_BYTES = max(1, _parse_int_env("DATASET_ZIP_MAX_TOTAL_BYTES", 4 * 1024 * 1024 * 1024))
 DATASET_ZIP_MAX_ENTRY_BYTES = max(1, _parse_int_env("DATASET_ZIP_MAX_ENTRY_BYTES", 2 * 1024 * 1024 * 1024))
@@ -1214,14 +1216,14 @@ def _safe_upload_filename(name: str) -> str:
 
 def _unique_child_path(parent: Path, filename: str) -> Path:
     candidate = parent / filename
-    if not candidate.exists():
+    if not os.path.lexists(candidate):
         return candidate
     stem = Path(filename).stem
     suffix = Path(filename).suffix
     idx = 1
     while True:
         candidate = parent / f"{stem}_{idx}{suffix}"
-        if not candidate.exists():
+        if not os.path.lexists(candidate):
             return candidate
         idx += 1
 
@@ -1388,7 +1390,9 @@ def _write_dataset_zip(dataset_dir: Path, zip_path: Path) -> None:
 
 
 @app.post("/api/datasets/create")
-def create_dataset(payload: dict):
+def create_dataset(payload: Any = Body(None)):
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="name is required")
     raw = payload.get("name", "")
     if not isinstance(raw, str) or not raw.strip():
         raise HTTPException(status_code=400, detail="name is required")
@@ -1489,6 +1493,186 @@ def dataset_preview(name: str, file: str):
     return Response(output.getvalue(), media_type="image/jpeg", headers={
         "Cache-Control": "private, max-age=60", "X-Content-Type-Options": "nosniff",
     })
+
+
+_DATASET_CAPTION_EXTS = (".txt", ".caption")
+_DATASET_BUSY_DETAIL = "A training run is using this dataset. Wait for it or stop it first."
+
+
+def _dataset_image_entries(root: Path) -> list:
+    """Every image under the dataset (symlinks skipped), sorted by relative posix path."""
+    entries = []
+
+    def fail(error: OSError) -> None:
+        raise error
+
+    for current, dirnames, filenames in os.walk(root, followlinks=False, onerror=fail):
+        dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(current, d))]
+        names = set(filenames)
+        for filename in filenames:
+            path = os.path.join(current, filename)
+            stem, suffix = os.path.splitext(filename)
+            if suffix.lower() not in _DATASET_IMAGE_EXTS or os.path.islink(path):
+                continue
+            try:
+                size = os.stat(path).st_size
+            except OSError:
+                continue
+            captioned = False
+            for ext in _DATASET_CAPTION_EXTS:
+                caption = os.path.join(current, stem + ext)
+                if stem + ext in names and not os.path.islink(caption):
+                    try:
+                        captioned = captioned or os.stat(caption).st_size > 0
+                    except OSError:
+                        pass
+            rel = Path(os.path.relpath(path, root)).as_posix()
+            entries.append({"file": rel, "captioned": captioned, "size_bytes": size})
+    entries.sort(key=lambda entry: entry["file"])
+    return entries
+
+
+def _count_dataset_images(root: Path) -> list:
+    try:
+        return _dataset_image_entries(root)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Could not read the dataset")
+
+
+def _total_after_change(root: Path) -> Optional[int]:
+    """The image count after a change that already happened. A failed read gives None, never a 500 that hides the change."""
+    try:
+        return len(_dataset_image_entries(root))
+    except OSError:
+        logger.warning("Could not count the images of %s after a change", root.name)
+        return None
+
+
+_DATASET_IMAGE_FORMATS = {
+    ".png": {"PNG"}, ".jpg": {"JPEG", "MPO"}, ".jpeg": {"JPEG", "MPO"}, ".webp": {"WEBP"}, ".bmp": {"BMP"}, ".gif": {"GIF"},
+}
+
+
+@app.get("/api/datasets/{name}/images")
+def list_dataset_images(name: str):
+    root = _resolve_existing_dataset_dir(name)
+    images = _count_dataset_images(root)
+    return {"name": root.name, "total": len(images), "images": images}
+
+
+def _save_dataset_image(root: Path, upload: UploadFile) -> str:
+    """Save one upload into the dataset's top folder. Returns the relative name, or raises ValueError with the reason."""
+    from PIL import Image
+
+    client_name = _safe_upload_filename(upload.filename or "")
+    if os.path.splitext(client_name)[1].lower() not in _DATASET_IMAGE_EXTS:
+        raise ValueError("This file type is not a supported image.")
+    fd, temp_name = tempfile.mkstemp(prefix=".upload-", suffix=".part", dir=root)
+    temp_path = Path(temp_name)
+    try:
+        total = 0
+        with os.fdopen(fd, "wb") as out:
+            while True:
+                chunk = upload.file.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > DATASET_IMAGE_MAX_BYTES:
+                    raise ValueError(f"The image is larger than {DATASET_IMAGE_MAX_BYTES // (1024 * 1024) or 1} MB.")
+                out.write(chunk)
+        try:
+            with Image.open(temp_path) as probe:
+                image_format = probe.format
+                probe.verify()
+        except Exception:
+            raise ValueError("The file is not a readable image.")
+        extension = os.path.splitext(client_name)[1].lower()
+        if image_format not in _DATASET_IMAGE_FORMATS[extension]:
+            raise ValueError(f"The file content does not match its {extension} name.")
+        destination = _safe_dataset_path(_unique_child_path(root, client_name))
+        if destination.parent != root:
+            raise ValueError("The file name is not valid.")
+        os.replace(temp_path, destination)
+        return destination.name
+    except OSError:
+        raise ValueError("The file could not be saved.")
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+@app.post("/api/datasets/{name}/images")
+def add_dataset_images(name: str, files: List[UploadFile] = File(default=[])):
+    if not files:
+        raise HTTPException(status_code=400, detail="No files were sent")
+    if len(files) > DATASET_IMAGE_MAX_FILES:
+        raise HTTPException(status_code=400, detail=f"Send at most {DATASET_IMAGE_MAX_FILES} files at a time")
+    root = _resolve_existing_dataset_dir(name)
+    added, rejected = [], []
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(root.name):
+            raise HTTPException(status_code=409, detail=_DATASET_BUSY_DETAIL)
+        try:
+            for upload in files:
+                try:
+                    added.append({"file": _save_dataset_image(root, upload)})
+                except ValueError as exc:
+                    rejected.append({"name": upload.filename or "", "reason": str(exc)})
+                except HTTPException:
+                    rejected.append({"name": upload.filename or "", "reason": "The file name is not valid."})
+        finally:
+            _invalidate_dataset_list_cache()
+        total = _total_after_change(root)
+    return {"added": added, "rejected": rejected, "total": total}
+
+
+@app.delete("/api/datasets/{name}/images")
+def remove_dataset_image(name: str, file: str = ""):
+    if not file:
+        raise HTTPException(status_code=400, detail="file is required")
+    root = _resolve_existing_dataset_dir(name)
+    relative = Path(file)
+    if relative.is_absolute() or ".." in relative.parts or "\0" in file:
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    candidate = root / file
+    for part in [candidate, *candidate.parents]:
+        if part == root:
+            break
+        if part.is_symlink():
+            raise HTTPException(status_code=400, detail="Invalid image path")
+    # Resolved and checked inside the dataset in one place, so CodeQL sees the check.
+    root_prefix = os.path.join(os.path.realpath(str(root)), "")
+    resolved = os.path.realpath(os.path.join(root_prefix, file))
+    if not resolved.startswith(root_prefix):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    target = Path(resolved)
+    if target.suffix.lower() not in _DATASET_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(root.name):
+            raise HTTPException(status_code=409, detail=_DATASET_BUSY_DETAIL)
+        if not os.path.isfile(resolved):
+            raise HTTPException(status_code=404, detail="Image not found")
+        try:
+            os.unlink(resolved)
+        except OSError:
+            raise HTTPException(status_code=500, detail="Could not remove the image")
+        try:
+            folder, stem = os.path.dirname(resolved), os.path.splitext(os.path.basename(resolved))[0]
+            shares_caption = any(
+                entry != os.path.basename(resolved) and os.path.splitext(entry)[1].lower() in _DATASET_IMAGE_EXTS and os.path.splitext(entry)[0] == stem
+                for entry in os.listdir(folder)
+            )
+            for ext in () if shares_caption else _DATASET_CAPTION_EXTS:
+                # The link itself goes, never a file it points to.
+                caption = os.path.normpath(os.path.join(folder, stem + ext))
+                if caption.startswith(root_prefix) and (os.path.islink(caption) or os.path.isfile(caption)):
+                    os.unlink(caption)
+        except OSError:
+            raise HTTPException(status_code=500, detail="The image was removed, but its caption file could not be removed")
+        finally:
+            _invalidate_dataset_list_cache()
+        total = _total_after_change(root)
+    return {"removed": Path(os.path.relpath(resolved, root_prefix)).as_posix(), "total": total}
 
 
 @app.delete("/api/datasets/{name}")
