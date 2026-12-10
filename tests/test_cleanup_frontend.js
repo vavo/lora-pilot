@@ -117,7 +117,7 @@ test('malformed items in the list are skipped, never thrown on, and never match 
 
 test('New LoRA drops a chosen dataset that is gone from the library, and says so', () => {
   const page = file('js/lora-page.js');
-  assert.match(page, /if \(S\.dataset && Array\.isArray\(S\.datasets\) && !S\.datasets\.some\(d => d\.name === S\.dataset\)\) \{\n\s*S\.error = `The dataset “\$\{S\.dataset\.replace\(\/\^\\d\+_\/, ""\)\}” is no longer in your library\. Choose another one\.`;\n\s*S\.dataset = "";/);
+  assert.match(page, /if \(S\.dataset && Array\.isArray\(S\.datasets\) && !S\.datasets\.some\(d => d\.name === S\.dataset\)\) \{\n\s*if \(S\.source === "existing"\) S\.error = `The dataset “\$\{S\.dataset\.replace\(\/\^\\d\+_\/, ""\)\}” is no longer in your library\. Choose another one\.`;\n\s*S\.dataset = "";/);
 });
 
 test('the new LoRA page takes the chosen dataset once', () => {

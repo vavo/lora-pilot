@@ -320,3 +320,20 @@ test('few images: Add N more photos and the warn state apply only with no run an
   const odd = item(A, {dataset_info: {...info, images: undefined}});
   assert.notEqual(F.nextStep(odd)?.label, 'Add NaN more photos');
 });
+
+test('New LoRA from an empty dataset (Datasets "Use in a new LoRA"): it says photos go in next, and offers Generate instead', async () => {
+  const B = boot();
+  B.ctx.window.pendingNewLoraDataset = '1_empty';
+  await openNew(B);
+  for (const c of dsList(B)) answer(c, [{name: '1_empty', images: 0, used_by: []}, {name: '1_full', images: 12, used_by: []}]);
+  await settle();
+  assert.equal(source(B, 'existing').getAttribute('aria-checked'), 'true');
+  assert.match(text(B), /“empty” has no images yet/);
+  byId(B, 'lw-empty-gen').click(); await settle();
+  assert.equal(source(B, 'generate').getAttribute('aria-checked'), 'true');
+  assert.equal(B.ctx.document.activeElement?.id, 'lw-ngen-prompt', 'focus moves to the description');
+  // A dataset with images shows no note.
+  source(B, 'existing').click(); await settle();
+  const sel = byId(B, 'lw-dataset'); sel.value = '1_full'; sel.dispatch('change'); await settle();
+  assert.equal(byId(B, 'lw-empty-ds'), null);
+});

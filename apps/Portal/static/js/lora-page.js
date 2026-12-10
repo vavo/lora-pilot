@@ -701,7 +701,7 @@
     const nameBad = () => !S.name.trim() ? "Type a name." : S.name.trim().length > 80 ? "Use up to 80 characters." : "";
     const triggerBad = () => S.trigger && !TRIGGER.test(S.trigger) ? "Start with a letter. Use letters, digits and _ only. Up to 40 characters." : "";
     const baseOf = () => (S.bases || []).find(b => b.id === S.base);
-    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || S.dataset) && (S.source !== "upload" || S.file) && (S.source !== "generate" || genReady(S.gen));
+    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || (S.dataset && Array.isArray(S.datasets))) && (S.source !== "upload" || S.file) && (S.source !== "generate" || genReady(S.gen));
     const mount = h("div", {class: "lw-new"});
     fill(root, crumb("New LoRA"), h("header", {class: "lw-newhead"}, h("h1", {text: "New LoRA"}), h("p", {class: "lp-sub", text: "Three questions. Then you land on its page, one stage at a time."})), mount);
 
@@ -718,7 +718,7 @@
       if (!screen.active) return;
       // A chosen dataset that was deleted or renamed meanwhile is not kept: Create would only fail.
       if (S.dataset && Array.isArray(S.datasets) && !S.datasets.some(d => d.name === S.dataset)) {
-        S.error = `The dataset “${S.dataset.replace(/^\d+_/, "")}” is no longer in your library. Choose another one.`;
+        if (S.source === "existing") S.error = `The dataset “${S.dataset.replace(/^\d+_/, "")}” is no longer in your library. Choose another one.`;
         S.dataset = "";
       }
       draw();
@@ -774,7 +774,11 @@
       const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); if (S.source === "generate" && !S.gen.pf && !S.gen.pfError) loadPreflight(S.gen, page, draw); draw(); }}}, h("strong", {text: label}), h("small", {text}));
       const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or generate one."}) : (() => {
         const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; S.error = ""; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
-        sel.value = S.dataset; return sel;
+        sel.value = S.dataset;
+        // An empty dataset has nothing to train on yet: add photos to it on the next screen, or have images made instead.
+        const empty = S.dataset && S.datasets.find(d => d.name === S.dataset)?.images === 0;
+        return empty ? h("div", {}, sel, h("div", {class: "lw-dropzone", id: "lw-empty-ds"}, h("p", {class: "lp-note", text: `“${dsLabel(S.dataset)}” has no images yet. You add your photos to it on the next screen.`}),
+          h("button", {type: "button", class: "btn", id: "lw-empty-gen", text: "Generate from a description instead", on: {click: () => { S.source = "generate"; S.dataset = ""; if (!S.gen.pf && !S.gen.pfError) loadPreflight(S.gen, page, draw); draw(); document.getElementById("lw-ngen-prompt")?.focus(); }}}))) : sel;
       })()) : S.source === "photos" ? h("div", {class: "lw-dropzone"}, h("p", {class: "lp-note", text: "You add and check your photos on the next screen. 20–40 photos of one subject work best (10 at least)."}),
         h("button", {type: "button", class: "btn lp-quiet", id: "lw-zip-link", text: "I have a ZIP instead", on: {click: () => { S.source = "upload"; draw(); }}})) : S.source === "upload" ? (() => {
         const file = h("input", {type: "file", accept: ".zip,application/zip", hidden: true, on: {change: event => { S.file = event.target.files[0] || null; draw(); }}});
