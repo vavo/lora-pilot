@@ -193,12 +193,14 @@ class DatasetBuilder:
         return dict(id=job_id, status=job['status'], phase=job['phase'], made=sum(bool(x.get('file')) for x in job['items']),
                     total=len(job['items']), accepted=sum(bool(x.get('accepted')) for x in job['items']),
                     trial_approved=job.get('trial_approved'), dataset=job.get('dataset'),
-                    lora_id=job['spec'].get('lora_id'))
+                    lora_id=job['spec'].get('lora_id'), created_at=str(job.get('created_at') or ''))
 
     def lora_links(self):
         """{lora id: id of its newest job by created_at} from the job files, for a record that lost its link. Takes no lock."""
         found = {}
         for path in self.root.glob('*/state.json'):
+            if path.is_symlink() or path.parent.is_symlink():
+                continue  # No read follows a link out of the builder folder.
             try:
                 job = json.loads(path.read_text())
                 lora_id, created = job['spec'].get('lora_id'), str(job.get('created_at') or '')

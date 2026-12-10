@@ -767,3 +767,49 @@ class LoraLinkTests(unittest.TestCase):
         self.builder.save(self.builder.read(old['id']))  # The older job is written last: newest mtime.
         self.records._save(dict(self.records._load()[lid], builder_job=None))
         self.assertEqual(self.records.get(lid)['builder']['id'], 'b' * 32)
+
+    def test_a_symlinked_job_folder_or_state_file_is_ignored(self):
+        lid = self.lora['id']
+        outside = self.root / 'outside'
+        outside.mkdir()
+        (outside / 'state.json').write_text(json.dumps({'spec': {'lora_id': lid}, 'created_at': '9999'}))
+        (self.builder.root).mkdir(parents=True, exist_ok=True)
+        (self.builder.root / ('a' * 32)).symlink_to(outside, target_is_directory=True)
+        folder = self.builder.root / ('b' * 32)
+        folder.mkdir()
+        (folder / 'state.json').symlink_to(outside / 'state.json')
+        self.assertEqual(self.builder.lora_links(), {})
+
+    def test_a_crash_after_the_second_job_save_relinks_to_the_second_job(self):
+        lid = self.lora['id']
+        first = self.build(lid).json()
+        with patch.object(self.records, 'update', side_effect=RuntimeError('crash')):
+            second = self.build(lid).json()
+        self.assertEqual(self.records._load()[lid]['builder_job'], first['id'])
+        self.assertEqual(self.records.get(lid)['builder']['id'], second['id'])
+        self.assertEqual(self.records._load()[lid]['builder_job'], second['id'])
+
+    def test_a_failed_link_with_an_old_dataset_applies_the_new_one_once(self):
+        lid = self.lora['id']
+        (self.root / 'datasets/1_old').mkdir(parents=True)
+        self.records.update(lid, {'dataset': '1_old'})
+        job = self.prepare_review(self.build(lid).json())
+        with patch.object(self.records, 'apply_job_dataset', side_effect=RuntimeError('disk')):
+            self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
+        self.assertEqual(self.records._load()[lid]['dataset'], '1_old')
+        self.assertEqual(self.records.get(lid)['dataset'], '1_character')
+        self.records.update(lid, {'dataset': '1_old'})  # The user's change stays.
+        self.assertEqual(self.records.get(lid)['dataset'], '1_old')
+        self.assertEqual(self.records.list()[0]['dataset'], '1_old')
+
+    def test_get_repairs_and_reads_only_its_own_record(self):
+        other = self.records.create({'name': 'Other'})
+        self.build(other['id'])
+        self.build(self.lora['id'])
+        calls = []
+        real = self.records.builder
+        self.records.builder = lambda job_id: calls.append(job_id) or real(job_id)
+        self.records.get(self.lora['id'])
+        own = self.records._load()[self.lora['id']]['builder_job']
+        self.assertEqual(set(calls), {own})
+        self.assertEqual(len(calls), len(set(calls)) + 1)  # The summary read of the item view; repair read none twice.

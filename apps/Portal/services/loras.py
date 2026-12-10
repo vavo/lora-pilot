@@ -469,8 +469,9 @@ class LoraRecords:
             # An unreadable job must not look like "no job".
             return {'id': job_id, 'error': 'The dataset builder job did not load.'}
 
-    def _repair(self):
-        """The job file is the source of truth: relink a lost builder_job, and add the dataset of a saved job that the record missed."""
+    def _repair(self, only=None):
+        """The job file is the source of truth: relink a lost builder_job, and apply the dataset of a saved job once.
+        Each job is read at most once. `only` limits the repair to one record."""
         if self.builder is None:
             return
         try:
@@ -478,20 +479,38 @@ class LoraRecords:
         except Exception:
             log.exception('Dataset builder jobs unavailable for LoRA records')
             links = {}
+        jobs = {}
+
+        def read(job_id, rid):
+            if job_id not in jobs:
+                try:
+                    jobs[job_id] = self.builder(job_id)
+                except Exception:
+                    jobs[job_id] = None  # Shown by _builder_view; nothing to repair.
+            job = jobs[job_id]
+            return job if job and job.get('lora_id') in (None, rid) else None
+
         for rid, record in list(self._load().items()):
-            if record.get('source') != 'trained' or record.get('deleting'):
+            if (only is not None and rid != only) or record.get('source') != 'trained' or record.get('deleting'):
                 continue
             changed = {}
-            if not record.get('builder_job') and rid in links:
-                changed['builder_job'] = links[rid]
-            job_id = changed.get('builder_job') or record.get('builder_job')
-            if job_id and not record.get('dataset') and record.get('builder_applied') != job_id:
+            current, newest = record.get('builder_job'), links.get(rid)
+            if newest and newest != current:
+                job = read(newest, rid)
+                old = read(current, rid) if current else None
+                # A crash after a second job was saved leaves the first one linked: the newer job wins.
+                if job and (not old or old.get('created_at', '') < job.get('created_at', '')):
+                    changed['builder_job'] = newest
+            job_id = changed.get('builder_job') or current
+            job = read(job_id, rid) if job_id and record.get('builder_applied') != job_id else None
+            if job and job['status'] == 'saved' and job.get('dataset'):
                 try:
-                    job = self.builder(job_id)
-                    if job.get('lora_id') in (None, rid) and job['status'] == 'saved' and job.get('dataset'):
-                        changed.update(dataset=self._dataset_dir(job['dataset']), caption_set=None, builder_applied=job_id)
+                    dataset = self._dataset_dir(job['dataset'])
+                    if dataset != record.get('dataset'):
+                        changed.update(dataset=dataset, caption_set=None)
+                    changed['builder_applied'] = job_id
                 except Exception:
-                    pass  # A job or dataset that does not load is shown by _builder_view; nothing to repair.
+                    pass
             if changed:
                 self._save(dict(record, **changed, updated_at=now()))
 
@@ -579,7 +598,8 @@ class LoraRecords:
     def get(self, rid):
         self.sync()
         with self.lock:
-            self._repair()
+            self._record(rid)
+            self._repair(rid)
             return self._item(self._record(rid))
 
     def rename(self, rid, name):
