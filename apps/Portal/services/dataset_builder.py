@@ -192,19 +192,23 @@ class DatasetBuilder:
         job = self.read(job_id)
         return dict(id=job_id, status=job['status'], phase=job['phase'], made=sum(bool(x.get('file')) for x in job['items']),
                     total=len(job['items']), accepted=sum(bool(x.get('accepted')) for x in job['items']),
-                    trial_approved=job.get('trial_approved'), dataset=job.get('dataset'))
+                    trial_approved=job.get('trial_approved'), dataset=job.get('dataset'),
+                    lora_id=job['spec'].get('lora_id'))
 
     def lora_links(self):
-        """{lora id: newest job id} from the job files, for a record that lost its link. Takes no lock."""
+        """{lora id: id of its newest job by created_at} from the job files, for a record that lost its link. Takes no lock."""
         found = {}
-        for path in sorted(self.root.glob('*/state.json'), key=lambda p: p.stat().st_mtime):
+        for path in self.root.glob('*/state.json'):
             try:
-                lora_id = json.loads(path.read_text())['spec'].get('lora_id')
-            except (OSError, ValueError, KeyError, AttributeError):
+                job = json.loads(path.read_text())
+                lora_id, created = job['spec'].get('lora_id'), str(job.get('created_at') or '')
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
                 continue
-            if lora_id:
-                found[lora_id] = path.parent.name
-        return found
+            if not (isinstance(lora_id, str) and re.fullmatch(r'[a-f0-9]{32}', lora_id) and re.fullmatch(r'[a-f0-9]{32}', path.parent.name)):
+                continue
+            if lora_id not in found or (created, path.parent.name) > found[lora_id]:
+                found[lora_id] = (created, path.parent.name)
+        return {lora_id: name for lora_id, (_, name) in found.items()}
 
     def check_lora(self, lora_id):
         records = self.loras()
@@ -221,7 +225,7 @@ class DatasetBuilder:
         if not lora_id or self.loras() is None:
             return
         try:
-            self.loras().update(lora_id, {'dataset': job['dataset']})
+            self.loras().apply_job_dataset(lora_id, job['id'], job['dataset'])
         except Exception:
             log.exception('Could not set the dataset of LoRA %s after building it', lora_id)
 

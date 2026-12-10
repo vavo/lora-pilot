@@ -460,6 +460,8 @@ class LoraRecords:
             return None
         try:
             job = self.builder(job_id)
+            if job.get('lora_id') not in (None, record['id']):
+                raise ValueError('The job belongs to another LoRA')
             return {k: job[k] for k in ('id', 'status', 'phase', 'made', 'total', 'accepted', 'trial_approved')}
         except Exception as error:
             if not (isinstance(error, HTTPException) and error.status_code == 404):
@@ -483,15 +485,23 @@ class LoraRecords:
             if not record.get('builder_job') and rid in links:
                 changed['builder_job'] = links[rid]
             job_id = changed.get('builder_job') or record.get('builder_job')
-            if job_id and not record.get('dataset'):
+            if job_id and not record.get('dataset') and record.get('builder_applied') != job_id:
                 try:
                     job = self.builder(job_id)
-                    if job['status'] == 'saved' and job.get('dataset'):
-                        changed.update(dataset=self._dataset_dir(job['dataset']), caption_set=None)
+                    if job.get('lora_id') in (None, rid) and job['status'] == 'saved' and job.get('dataset'):
+                        changed.update(dataset=self._dataset_dir(job['dataset']), caption_set=None, builder_applied=job_id)
                 except Exception:
                     pass  # A job or dataset that does not load is shown by _builder_view; nothing to repair.
             if changed:
                 self._save(dict(record, **changed, updated_at=now()))
+
+    def apply_job_dataset(self, rid, job_id, dataset):
+        """Set the dataset a finished build made, once per job: a later change of the dataset by the user stays."""
+        with self.lock:
+            record = self._record(rid)
+            if record.get('deleting') or record.get('source') != 'trained':
+                return
+            self._save(dict(record, dataset=self._dataset_dir(dataset), caption_set=None, builder_applied=job_id, updated_at=now()))
 
     def _dataset_info(self, record, datasets):
         if not record.get('dataset'):
@@ -583,7 +593,7 @@ class LoraRecords:
             raise HTTPException(404, 'Dataset not found')
         return name
 
-    def _fields(self, payload, trained):
+    def _fields(self, payload, trained, rid=None):
         """The editable fields of a payload, checked. Unknown fields are refused, so a typo never passes silently."""
         allowed = {'name', 'kind', 'trigger', 'family', 'base_model', 'dataset', 'builder_job', 'checkpoint'}
         if not isinstance(payload, dict) or set(payload) - allowed:
@@ -616,6 +626,13 @@ class LoraRecords:
             job = payload['builder_job']
             if job is not None and not (isinstance(job, str) and ID.fullmatch(job)):
                 raise HTTPException(400, 'Unknown dataset builder job')
+            if job is not None and self.builder is not None:
+                try:
+                    owner = self.builder(job).get('lora_id')
+                except Exception:
+                    owner = None  # A job that does not load cannot be checked; the record then shows its error.
+                if owner not in (None, rid):
+                    raise HTTPException(400, 'That dataset builder job belongs to another LoRA')
             fields['builder_job'] = job
         return fields
 
@@ -647,7 +664,7 @@ class LoraRecords:
             record = self._record(rid)
             if record.get('deleting'):
                 raise HTTPException(409, 'This LoRA is being deleted')
-            fields = self._fields(payload, record.get('source') == 'trained')
+            fields = self._fields(payload, record.get('source') == 'trained', rid)
             if 'checkpoint' in payload:
                 fields['checkpoint'] = self._choose(record, payload['checkpoint'])
                 if fields['checkpoint']['file'] not in (record.get('files') or []):

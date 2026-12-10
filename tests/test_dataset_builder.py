@@ -681,7 +681,7 @@ class LoraLinkTests(unittest.TestCase):
 
     def test_finish_with_a_failing_record_update_keeps_the_job_and_the_next_read_repairs_it(self):
         job = self.prepare_review(self.build(self.lora['id']).json())
-        with patch.object(self.records, 'update', side_effect=RuntimeError('disk')):
+        with patch.object(self.records, 'apply_job_dataset', side_effect=RuntimeError('disk')):
             result = self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(self.builder.read(job['id'])['status'], 'saved')
@@ -703,3 +703,67 @@ class LoraLinkTests(unittest.TestCase):
                          {'id': job['id'], 'error': 'The dataset builder job did not load.'})
         (self.builder.directory(job['id']) / 'state.json').unlink()
         self.assertIn('error', self.records.list()[0]['builder'])
+
+    def saved_job(self, lora_id):
+        job = self.prepare_review(self.build(lora_id).json())
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 200)
+        return job
+
+    def test_a_job_file_with_a_list_or_object_lora_id_does_not_stop_repair(self):
+        lid = self.lora['id']
+        job = self.build(lid).json()
+        for bad in ('{"spec": null}', '{"spec":{"lora_id":["x"]}}', '{"spec":{"lora_id":{"a":1}}}', '{"spec":{"lora_id":"..%s"}}' % ('a' * 30)):
+            self.records._save(dict(self.records._load()[lid], builder_job=None))
+            directory = self.builder.directory('d' * 32)
+            directory.mkdir(exist_ok=True)
+            (directory / 'state.json').write_text(bad)
+            self.assertEqual(self.records.get(lid)['builder']['id'], job['id'], bad)
+        odd = self.builder.root / 'not-hex'
+        odd.mkdir()
+        (odd / 'state.json').write_text(json.dumps({'spec': {'lora_id': lid}, 'created_at': '9999'}))
+        self.assertNotIn('not-hex', self.builder.lora_links().values())
+
+    def test_a_dataset_the_user_cleared_does_not_come_back(self):
+        lid = self.lora['id']
+        self.saved_job(lid)
+        self.assertEqual(self.records.get(lid)['dataset'], '1_character')
+        self.records.update(lid, {'dataset': None})
+        self.assertIsNone(self.records.get(lid)['dataset'])
+        self.assertIsNone(self.records.list()[0]['dataset'])
+
+    def test_repair_applies_the_job_dataset_once(self):
+        lid = self.lora['id']
+        job = self.prepare_review(self.build(lid).json())
+        with patch.object(self.records, 'apply_job_dataset', side_effect=RuntimeError('disk')):
+            self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
+        item = self.records.get(lid)
+        self.assertEqual((item['dataset'], item['builder_applied']), ('1_character', job['id']))
+        self.records.update(lid, {'dataset': None})
+        self.assertIsNone(self.records.get(lid)['dataset'])
+        self.assertEqual(self.records.get(lid)['builder_applied'], job['id'])
+
+    def test_a_builder_job_of_another_lora_gives_no_dataset_and_is_refused(self):
+        other = self.records.create({'name': 'Other'})
+        job = self.saved_job(other['id'])
+        with self.assertRaises(HTTPException) as caught:
+            self.records.update(self.lora['id'], {'builder_job': job['id']})
+        self.assertEqual(caught.exception.status_code, 400)
+        record = self.records._load()[self.lora['id']]  # A record written by hand still gets no dataset.
+        self.records._save(dict(record, builder_job=job['id']))
+        item = self.records.get(self.lora['id'])
+        self.assertIsNone(item['dataset'])
+        self.assertEqual(item['builder'], {'id': job['id'], 'error': 'The dataset builder job did not load.'})
+        with self.assertRaises(HTTPException) as caught:
+            self.records.create({'name': 'Third', 'builder_job': job['id']})
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_two_jobs_for_one_lora_pick_the_newest_created_at_not_the_newest_file(self):
+        lid = self.lora['id']
+        old = self.build(lid).json()
+        newer = self.builder.read(old['id'])
+        newer.update(id='b' * 32, created_at='2099-01-01T00:00:00+00:00')
+        self.builder.directory('b' * 32).mkdir()
+        self.builder.save(newer)
+        self.builder.save(self.builder.read(old['id']))  # The older job is written last: newest mtime.
+        self.records._save(dict(self.records._load()[lid], builder_job=None))
+        self.assertEqual(self.records.get(lid)['builder']['id'], 'b' * 32)
