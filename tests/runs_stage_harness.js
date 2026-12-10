@@ -19,6 +19,7 @@ function boot() {
   vm.runInContext(src('js/screen-lifecycle.js'), ctx);
   vm.runInContext(src('js/lora-flow-logic.js'), ctx);
   vm.runInContext(src('js/lora-build-stage.js'), ctx);
+  vm.runInContext(src('js/lora-photos-stage.js'), ctx);
   vm.runInContext(src('js/lora-page.js'), ctx);
   document.body.replaceChildren();
   const rootEl = document.createElement('div'); rootEl.id = 'lw-root'; document.body.append(rootEl);

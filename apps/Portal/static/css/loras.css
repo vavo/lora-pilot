@@ -437,6 +437,28 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-step.is-working .lw-mark { border-color:var(--primary); color:var(--primary); }
 .lw-step.is-working .lw-mark .lp-ico { animation:lw-spin 1.6s linear infinite; }
 @keyframes lw-spin { to { transform:rotate(360deg); } }
+/* Dataset stage: photo grid and done grid (v6 ds-own, ds-done) */
+.lw-photos { min-width:0; }
+.lw-sp { flex:1 1 0; }
+.lw-pgrid { border-radius:var(--rc); outline:2px dashed transparent; outline-offset:6px; transition:outline-color .12s; }
+.lw-pgrid.is-drag { outline-color:var(--accent); background:var(--tint); }
+.lw-tile.lw-addt { font:inherit; color:var(--muted); cursor:pointer; padding:0; text-align:left; }
+.lw-tile.lw-addt:hover { background:var(--hover); }
+.lw-tile.lw-addt[aria-disabled="true"], .lw-root .btn[aria-disabled="true"] { opacity:.5; cursor:progress; }
+.lw-x { position:absolute; top:6px; right:6px; width:28px; height:28px; padding:0; border-radius:50%; border:0; background:rgba(0,0,0,.6); color:#fff; display:grid; place-items:center; cursor:pointer; opacity:0; transition:opacity .1s; }
+.lw-tile:hover .lw-x, .lw-x:focus-visible, .lw-tile:focus-within .lw-x { opacity:1; }
+.lw-x:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.lw-x .lp-ico { width:14px; height:14px; color:inherit; }
+@media (hover:none) { .lw-x { opacity:1; } }
+.lw-libq { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:16px; padding-top:12px; border-top:1px solid var(--line); font-size:13px; color:var(--muted); }
+.lw-libq .lp-ico { width:15px; height:15px; }
+.lw-libq strong { color:var(--text); font-weight:600; overflow-wrap:anywhere; }
+.lw-libq a { color:var(--accent); }
+.lw-drop { margin:12px 0 0; color:var(--muted); font-size:13px; }
+.lw-showall { margin-top:12px; }
+.lw-dropzone { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border:1px dashed var(--line2); border-radius:var(--rc); background:var(--soft2); }
+.lw-dropzone .lp-note { margin:0; flex:1 1 240px; }
+@media (max-width:640px) { .lw-photos .lw-shead .btn { flex:1 1 100%; justify-content:center; } }
 @media (prefers-reduced-motion:reduce) { .lw-step.is-working .lw-mark .lp-ico, .lw-sr i.cur, .lw-ind span, .lw-tile.live .lw-im { animation:none; } }
 
 /* Datasets page at phone width: used-by line beside the name, open menu stays above the next row */

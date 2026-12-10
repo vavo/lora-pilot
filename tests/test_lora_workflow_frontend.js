@@ -33,7 +33,10 @@ test('dataset stage: none, missing, empty, and with images', () => {
   assert.equal(state(item({dataset_info: {...full, missing: true, images: 0}}), 'dataset').state, 'warn');
   assert.equal(state(item({dataset_info: {...full, images: 0, captioned_images: 0}}), 'dataset').text, 'No images in it');
   assert.deepEqual(state(item(), 'dataset'), {state: 'done', text: '12 images'});
-  assert.equal(state(item({dataset_info: {...full, images: 1, captioned_images: 1}}), 'dataset').text, '1 image');
+  // Below 10 images the step warns like v6 ("8 images, add 2+"), and Captions still opens.
+  assert.deepEqual(state(item({dataset_info: {...full, images: 1, captioned_images: 1}}), 'dataset'), {state: 'warn', text: '1 image, add 9+'});
+  assert.equal(state(item({dataset_info: {...full, images: 8, captioned_images: 0}}), 'captions').state === 'locked', false);
+  assert.equal(state(item({dataset_info: {...full, images: 10, captioned_images: 10}}), 'dataset').state, 'done');
 });
 
 test('captions stage: locked, ready, partly done, done', () => {
@@ -88,7 +91,7 @@ test('the page opens on the stage that needs the user', () => {
 test('the next-step button of a row', () => {
   const next = it => plain(L.nextStep(it));
   assert.deepEqual(next(item({dataset: null, dataset_info: null})), {label: 'Add a dataset', stage: 'dataset'});
-  assert.deepEqual(next(item({dataset_info: {...full, images: 0, captioned_images: 0}})), {label: 'Add a dataset', stage: 'dataset'});
+  assert.deepEqual(next(item({dataset_info: {...full, images: 0, captioned_images: 0}})), {label: 'Add photos', stage: 'dataset'});
   assert.deepEqual(next(item({dataset_info: {...full, captioned_images: 7}})), {label: 'Caption 5 images', stage: 'captions'});
   assert.deepEqual(next(item({dataset_info: {...full, captioned_images: 11}})), {label: 'Caption 1 image', stage: 'captions'});
   assert.deepEqual(next(item()), {label: 'Start a run', stage: 'train'});
@@ -224,7 +227,7 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
   const page = file('js/lora-page.js');
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 27);
+  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 29);
   assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 

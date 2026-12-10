@@ -33,6 +33,9 @@
   const uncaptioned = item => hasImages(item) ? Math.max(0, info(item).images - info(item).captioned_images) : 0;
   // Train unlocks when every image has a caption.
   const captionsDone = item => hasImages(item) && info(item).captioned_images === info(item).images;
+  const PHOTO_MIN = 10;
+  // A LoRA asks for more photos only before its first run: one that has trained keeps its run and checkpoint steps.
+  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !runActive(item) && !hasCheckpoint(item) && !(item.run_count > 0) && !(item.checkpoint_count > 0);
   const runActive = item => item.status === "training" || ACTIVE_RUN.includes(item.latest_run?.status);
   const hasCheckpoint = item => !!item.checkpoint && item.status !== "empty" && item.status !== "failed";
   const chosen = item => !!item.checkpoint?.chosen;
@@ -49,6 +52,7 @@
     else if (datasetError(item)) out.dataset = {state: "warn", text: datasetError(item)};
     else if (!i || i.missing) out.dataset = {state: "warn", text: "Dataset not found"};
     else if (!i.images) out.dataset = {state: "warn", text: "No images in it"};
+    else if (fewPhotos(item)) out.dataset = {state: "warn", text: `${plural(i.images, "image", "images")}, add ${PHOTO_MIN - i.images}+`};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
     if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
@@ -94,6 +98,7 @@
     if (builderOwns(item)) return buildNext(item);
     if (item.builder?.error && !item.dataset) return {label: "Check the build", stage: "dataset"};
     if (datasetError(item)) return {label: "Check the dataset", stage: "dataset"};
+    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more photos` : "Add photos", stage: "dataset"};
     if (!item.dataset || !hasImages(item)) return {label: "Add a dataset", stage: "dataset"};
     if (!captionsDone(item)) { const n = uncaptioned(item); return {label: `Caption ${plural(n, "image", "images")}`, stage: "captions"}; }
     if (runActive(item)) return {label: "Watch the run", stage: "train"};
