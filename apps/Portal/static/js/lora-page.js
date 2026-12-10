@@ -8,6 +8,8 @@
   // replaceChildren writes the text "null" for a null child; this drops it.
   const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
+  // lora-build-stage.js holds the generate form and the build view. It reads the page through this getter, never a copy.
+  const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage({get P() { return P; }, send, fill, dsLabel, setItem, refresh, F});
   const ago = iso => {
     const t = Date.parse(iso || "");
     if (!t) return "";
@@ -53,8 +55,8 @@
   async function show(route, ctx) {
     hide();
     const screen = ctx.screen.latest("lora-page");
-    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: "", writes: 0, note: window.pendingLorasNote || ""};
-    window.pendingLorasNote = null;
+    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: "", writes: 0, note: window.pendingLorasNote || "", noteLink: window.pendingLorasNoteLink || null};
+    window.pendingLorasNote = null; window.pendingLorasNoteLink = null;
     const {h} = P.sh;
     fill(P.root, h("p", {class: "lp-note", text: "Loading…"}));
     if (route.view === "new") return renderNew();
@@ -97,7 +99,7 @@
     P.host = h("div", {class: "lw-stage", id: "lw-stage", "data-stage": stage});
     fill(P.root, P.top, P.host);
     renderTop();
-    if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: P.note}))); P.note = ""; }
+    if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {}, P.note, P.noteLink ? [" ", h("a", {href: P.noteLink.href, text: P.noteLink.text})] : null))); P.note = ""; }
     const st = F().stageStates(item)[stage];
     if (st.state === "locked") {
       const to = F().defaultStage(item);
@@ -109,7 +111,7 @@
     P.host.append(P.view.el);
     P.view.start?.();
     P.screen.poll(async () => {
-      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item) || F().buildRunning(P.item))) return;
+      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item) || F().builderPolling(P.item))) return;
       await refresh();
     }, 3000);
   }
@@ -206,7 +208,9 @@
     const mode = datasetMode(P.item);
     const view = mode === "plain" ? plainDatasetStage() : buildStage(P.item.builder.id);
     const update = view.update;
-    return {...view, update: it => { if (datasetMode(it) !== mode) remountStage(); else update?.(it); }};
+    // A build view stays while its job is linked and not saved, also when one summary read failed: the job read heals it.
+    const same = it => mode === "plain" ? datasetMode(it) === "plain" : it.builder?.id === P.item.builder.id && it.builder.status !== "saved" && (datasetMode(it) === mode || !!it.builder.error);
+    return {...view, update: it => { if (!same(it)) remountStage(); else update?.(it); }};
   }
   function plainDatasetStage() {
     const page = P;  // An answer for an older page must not write into the page shown now.
@@ -253,10 +257,12 @@
       const id = P.item.id;
       S.busy = true; S.error = ""; S.status = "Starting your build…"; draw();
       try {
-        await startBuild(page, P.item, S.gen);
+        const made = await startBuild(page, P.item, S.gen);
         if (P !== page || !page.screen.active || P.item.id !== id) return;
         S.busy = false; S.status = "";
-        await refresh();  // The LoRA now has a builder job: the stage shows it.
+        // The job answer is the truth now: the stage shows it at once, and a failed LoRA read after it shows no error.
+        if (F().jobAnswerFor({jobId: made?.id, loraId: id}, made)) setItem({...P.item, builder: F().builderSummary(F().cleanJob(made))});
+        await refresh().catch(() => {});
         if (P === page && page.screen.active && datasetMode(P.item) === "plain") draw();
       } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = P.sh.errorText(error); draw(); }
     }
@@ -303,265 +309,6 @@
     }
     draw();
     return {el, start: () => { if (S.picking) loadList(); }, update: () => { if (!S.busy && !S.picking) draw(); }};
-  }
-
-  // ---- Dataset stage while images are made from a description ----
-  const BUILD_ICON = {check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', redo: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M7 4l13 8-13 8z"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', alert: '<path d="M12 8v5M12 16.5v.01"/><circle cx="12" cy="12" r="9.5"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>'};
-  const jobImage = (id, file) => `/api/dataset-builder/jobs/${id}/images/${encodeURIComponent(file)}`;
-
-  // The generate form: a description, a count and a style. g is the form state; the caller owns where it shows.
-  // It works out what the first build needs from /preflight. A warning there never stops Start: the server downloads missing models itself.
-  function genState(extra = {}) { return {prompt: "", count: "30", style: "photo", pf: null, pfError: "", pfSeq: 0, ...extra}; }
-  async function loadPreflight(g, page, redraw) {
-    const seq = ++g.pfSeq, style = g.style;
-    g.pf = null; g.pfError = ""; redraw();
-    try {
-      const pf = await page.screen.json(`/api/dataset-builder/preflight?source=prompt&style=${encodeURIComponent(style)}`);
-      if (P !== page || !page.screen.active || seq !== g.pfSeq) return;
-      g.pf = pf;
-    } catch (error) { if (P !== page || !page.screen.active || seq !== g.pfSeq) return; g.pfError = P.sh.errorText(error); }
-    redraw();
-  }
-  function genFields(g, ids, onChange) {
-    const {h} = P.sh;
-    const prompt = h("textarea", {class: "lw-input lw-prompt", id: `${ids}-prompt`, rows: "3", maxlength: "2000", placeholder: "A woman in her early 30s, dark wavy hair, natural light", "aria-label": "Describe your subject", on: {input: () => { g.prompt = prompt.value; onChange(); }}});
-    prompt.value = g.prompt;
-    const note = h("small", {class: "lw-faint", id: `${ids}-count-note`});
-    const count = h("input", {type: "number", class: "lw-input lw-count-in", id: `${ids}-count`, min: "4", max: "100", step: "1", inputmode: "numeric", "aria-describedby": `${ids}-count-note`, on: {input: () => { g.count = count.value; paint(); onChange(); }}});
-    count.value = g.count;
-    const style = h("select", {class: "lw-select lw-style-in", id: `${ids}-style`, "aria-label": "Style of the first look", on: {change: () => { g.style = style.value; onChange(); }}}, h("option", {value: "photo", text: "Photo"}), h("option", {value: "illustration", text: "Illustration"}));
-    style.value = g.style;
-    function paint() {
-      const bad = F().countProblem(g.count), eta = !bad ? F().buildEta(Number(g.count), null) : null;
-      note.className = bad ? "lp-err" : "lw-faint";
-      note.textContent = bad || [F().countNote(g.count), `About ${eta.text}, based on ${eta.basis}.`].filter(Boolean).join(" ");
-    }
-    paint();
-    let pf = null;
-    if (g.pfError) pf = h("p", {class: "lp-note", role: "status", text: `Could not check what is needed. ${g.pfError} You can still start.`});
-    else if (!g.pf) pf = h("p", {class: "lp-note", role: "status", text: "Checking what is needed…"});
-    else if (g.pf.missing?.length) pf = h("p", {class: "lp-note", role: "status", text: `${P.sh.plural(g.pf.missing.length, "model is", "models are")} missing: ${g.pf.missing.join(", ")}. They download first when you start. That adds time, once.`});
-    else if (g.pf.problems?.length) pf = h("p", {class: "lp-note", role: "status", text: `${g.pf.problems.join(" ")} Start may fail until this is fixed.`});
-    else pf = h("p", {class: "lp-note", role: "status", text: "The models for this are installed."});
-    return h("div", {class: "lw-gen"},
-      h("div", {class: "lw-field lw-field-first"}, h("label", {class: "lw-label", for: `${ids}-prompt`, text: "Describe your subject"}), prompt,
-        h("small", {class: "lw-faint", text: "We make 4 takes of this look. You pick one, check 3 trial images, then we make the rest."})),
-      h("div", {class: "lw-row2"},
-        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-count`, text: "How many images?"}), count, note),
-        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
-      pf);
-  }
-  const genReady = g => !!g.prompt.trim() && !F().countProblem(g.count);
-
-  // Make the job for a LoRA. The dataset name is the LoRA's output name; a name in use gets _2, _3 … Both a list and a 409 can say "taken".
-  async function startBuild(page, item, g) {
-    let taken = [];
-    try { const list = await page.screen.json("/api/datasets"); if (Array.isArray(list)) taken = list.map(d => dsLabel(d.name)); } catch (error) { /* the server still refuses a name in use when it saves */ }
-    let name = F().buildName(item, taken);
-    for (let attempt = 0; ; attempt++) {
-      const body = new FormData();
-      body.append("spec", JSON.stringify(F().buildBody(item, g, name)));
-      try { return await page.screen.json("/api/dataset-builder/jobs", {method: "POST", body}); }
-      catch (error) {
-        const text = P?.sh.errorText(error) || String(error?.message || error);
-        if (attempt < 3 && /name.*(taken|exists|in use)|already exists/i.test(text) && !/already running/i.test(text)) { taken.push(name); name = F().buildName(item, taken); continue; }
-        throw new Error(F().buildErrorText(text));
-      }
-    }
-  }
-
-  function buildStage(jobId) {
-    const page = P, loraId = P.item.id, sent = {jobId, loraId};
-    const {h, svg} = P.sh;
-    const S = {job: null, busy: "", error: "", loadError: "", okAt: 0, fails: 0, writes: 0, take: "", pace: F().newPace(), sig: "", dead: false, savedSeen: false};
-    const el = h("section", {class: "lw-card lw-build", "aria-label": "Dataset"});
-    const api = `/api/dataset-builder/jobs/${jobId}`;
-    const live = () => !S.dead && P === page && page.screen.active;
-    const keys = new Map();
-    const track = (name, node) => { keys.set(name, node); node.setAttribute("data-focus", name); return node; };
-    const icon = name => svg(BUILD_ICON[name]);
-    const stale = () => S.fails >= 1 && S.okAt > 0 && Date.now() - S.okAt >= 6000;
-    const locked = () => !!S.busy;
-    // A button that stays focusable while it waits: a disabled one would drop the focus.
-    const btn = (focus, cls, label, onClick, o = {}) => track(focus, h("button", {type: "button", class: `btn ${cls}`, "aria-disabled": o.off || locked() ? "true" : null, title: o.title || null, "aria-label": o.aria || null,
-      on: {click: () => { if (o.off || locked()) return; onClick(); }}}, o.icon ? icon(o.icon) : null, h("span", {text: label}), ...(o.after || [])));
-
-    // ---- Reads and writes. A read counts only for this job and LoRA, and only when no write came after it started. ----
-    function accept(job) {
-      if (!F().jobAnswerFor(sent, job)) return false;
-      S.job = job; S.okAt = Date.now(); S.fails = 0; S.loadError = "";
-      S.pace = F().paceStep(S.pace, {status: job.status, made: F().buildCounts(job).made, at: Date.now()});
-      if (job.status === "saved") { if (!S.savedSeen) { S.savedSeen = true; refresh().catch(() => { S.savedSeen = false; }); } }
-      else if (live() && P.item.id === loraId) setItem({...P.item, builder: F().builderSummary(job)});
-      return true;
-    }
-    async function load() {
-      const seq = S.writes;
-      try {
-        const job = await page.screen.json(api);
-        if (!live() || seq !== S.writes) return;
-        accept(job);
-      } catch (error) {
-        if (!live() || seq !== S.writes) return;
-        S.fails++; S.loadError = P.sh.errorText(error);
-      }
-      draw();
-    }
-    async function act(name, fn) {
-      if (S.busy) return;
-      S.busy = name; S.error = ""; S.writes++; draw();
-      let answered = false;
-      try { const out = await fn(); if (live() && out && out.id) answered = accept(out); }
-      catch (error) { if (!live()) return; S.error = F().buildErrorText(P.sh.errorText(error)); }
-      if (!live()) return;
-      S.writes++; S.busy = ""; draw();
-      if (!answered) await load();
-    }
-    const post = (suffix, body) => send(page.screen, `${api}/${suffix}`, "POST", body || {});
-    const patchImage = (x, accepted) => send(page.screen, `${api}/images/${x.slot}`, "PATCH", {accepted, file: x.file});
-    const choose = (x, accepted) => act(`keep:${x.slot}`, () => patchImage(x, accepted));
-    const redo = x => act(`redo:${x.slot}`, () => post(`images/${x.slot}/regenerate`, {file: x.file}));
-    const pause = () => act("pause", async () => { await post("pause"); });
-    const resume = () => act("resume", () => post("resume"));
-    const useTake = file => act("take", () => post("reference", {file}));
-    const makeRest = () => act("make", async () => {
-      // "Looks right" is your decision: a trial image the check flagged is kept first, then the rest start.
-      for (const x of F().trialToKeep(S.job)) await patchImage(x, true);
-      return post("approve-trial");
-    });
-    const redoTrial = () => act("redo-trial", async () => { let out = null; for (const x of F().trialItems(S.job)) if (x.file) out = await post(`images/${x.slot}/regenerate`, {file: x.file}); return out; });
-    const save = () => act("save", () => post("finish", {files: F().keptFiles(S.job)}));
-
-    // ---- Pieces ----
-    const tip = (id, text) => h("span", {class: "tipw"}, h("button", {type: "button", class: "tip", "aria-label": "About this", "aria-describedby": id}), h("span", {class: "tipp", id, role: "tooltip", text}));
-    const kindWord = () => ({person: "person", style: "style"}[P.item.kind] || "character");
-
-    function slotCard(job, view, actions) {
-      const c = F().buildCounts(job), old = stale();
-      const trial = job.trial_approved === false, done = c.made;
-      const busySlot = job.busy_slot;
-      const seg = i => { const x = job.items?.[i]; return h("i", {class: x?.file ? (x.accepted ? "on" : "chk") : i === busySlot ? "cur" : ""}); };
-      const run = (a, b) => Array.from({length: Math.max(0, b - a)}, (_, k) => seg(a + k));
-      const pausing = view === "pausing", paused = view === "paused";
-      const running = F().BUILD_RUNNING.includes(job.status);
-      const left = view === "trial-run" ? 3 - done : c.total - done;
-      const eta = !old && left > 0 && ["trial-run", "making", "paused", "pausing"].includes(view) && view !== "pausing" ? F().buildEta(left, S.pace) : null;
-      const etaId = "lw-eta-tip";
-      const pill = pausing ? h("span", {class: "lp-status run"}, icon("clock"), h("span", {text: `Pausing · finishing image ${(busySlot ?? c.made) + 1}`})) : paused ? h("span", {class: "lp-status"}, icon("pause"), h("span", {text: "Paused"})) : null;
-      return h("div", {class: `lw-slot${old ? " is-stale" : ""}`, "data-k": "slots"},
-        h("div", {class: "lw-slot-top"},
-          h("span", {class: "lw-count"}, h("b", {text: `${c.made} made`}), h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.making} making`, h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.left} to make`),
-          pill, h("span", {class: "lw-sp"}),
-          eta?.text ? h("span", {class: "lw-eta"}, icon("clock"), h("span", {text: paused ? `${eta.text} if resumed` : `${eta.text} left`}), tip(etaId, `An estimate from ${eta.basis}.`)) : null,
-          (running || paused) && !old ? h("span", {class: "lw-safe", text: "● Safe to leave"}) : null,
-          actions),
-        h("div", {class: "lw-segs", role: "img", "aria-label": `${c.made} of ${c.total} images made`},
-          h("div", {class: "lw-sg3"}, h("small", {}, "Trial", tip("lw-trial-tip", "The first 3 images are a trial. Check they look right before we spend hours making the rest.")), h("div", {class: "lw-sr lw-sr3"}, run(0, 3))),
-          h("div", {class: "lw-sgr", style: `flex:${Math.max(1, c.total - 3)}`}, h("small", {}, "\u00a0"), h("div", {class: "lw-sr", style: `grid-template-columns:repeat(${Math.max(1, c.total - 3)},1fr)`}, run(3, c.total)))),
-        job.message && (running || view === "failed") ? h("p", {class: "lw-build-msg", role: "status", text: job.message}) : null);
-    }
-    function pauseButton(job, view) {
-      if (view === "paused" || view === "failed") return btn("pause-resume", "primary", view === "failed" ? "Try again" : "Resume", resume, {icon: "play"});
-      if (view === "pausing") return btn("pause-resume", "", "Resume", resume, {icon: "play", off: true, title: "It stops after this image. Then you can resume."});
-      return btn("pause-resume", "", job.phase === "setup" ? "Pause setup" : "Pause", pause, {icon: "pause"});
-    }
-
-    function tile(job, i, view, nextIdx) {
-      const x = job.items[i], busySlot = job.busy_slot;
-      const trialLock = job.trial_approved === false && i >= 3;
-      if (x?.file && busySlot !== i && !job.regenerate_slots?.includes(i)) {
-        const flagged = !x.accepted && !x.user_reviewed && (x.warnings || []).length;
-        const reason = x.attempts >= 3 ? "Three attempts used for this image." : "";
-        const url = jobImage(job.id, x.file);
-        const mark = x.accepted ? h("span", {class: "tk", "aria-hidden": "true"}, icon("check")) : flagged ? h("span", {class: "tk warn", title: x.warnings.map(F().friendlyWarning).join(" "), "aria-hidden": "true"}, icon("alert")) : x.user_reviewed ? h("span", {class: "tk out", "aria-hidden": "true"}, icon("x")) : null;
-        return h("div", {class: `lw-tile${x.accepted ? "" : " is-out"}`, "data-slot": String(i), tabindex: "-1"},
-          h("a", {class: "lw-im", href: url, target: "_blank", rel: "noopener", "aria-label": `Open image ${i + 1} full size`}, h("img", {src: url, alt: `Image ${i + 1}${x.shot ? `, ${x.shot}` : ""}${flagged ? `. ${x.warnings.map(F().friendlyWarning).join(" ")}` : ""}`, loading: "lazy"}), mark),
-          h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: i < 3 ? `${i + 1} · ${F().shotLabel(x.shot)}` : String(i + 1)})),
-          h("div", {class: "lw-hov"},
-            btn(`keep:${i}`, "lw-ib", "", () => choose(x, !x.accepted), {icon: x.accepted ? "x" : "check", aria: x.accepted ? `Exclude image ${i + 1}` : `Keep image ${i + 1}`, title: x.accepted ? "Exclude this image" : "Keep this image", off: !!job.finish_requested}),
-            btn(`redo:${i}`, "lw-ib", "", () => redo(x), {icon: "redo", aria: `Redo image ${i + 1}`, title: reason || "Make this image again. It uses one of three tries.", off: !!reason || !!job.finish_requested})),
-          flagged ? h("p", {class: "lw-warn", title: x.warnings.map(F().friendlyWarning).join(" "), text: "Check this one"}) : null);
-      }
-      if (x?.file && job.regenerate_slots?.includes(i) && busySlot !== i) return h("div", {class: "lw-tile q", "data-slot": String(i)}, h("div", {class: "lw-im"}, icon("redo")), h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: `${i + 1} · Redo queued`})));
-      if (busySlot === i) {
-        const big = view === "making" || view === "pausing";
-        return h("div", {class: `lw-tile live${big ? " big" : ""}`, "data-slot": String(i), "aria-busy": "true", tabindex: "-1"}, h("div", {class: "lw-im"}, h("span", {class: "badge2"}, icon("redo"), h("span", {text: String(i + 1)}))),
-          h("div", {class: "lw-bd"}, h("b", {text: `Making image ${i + 1}`}), h("div", {class: "lp-bar lw-ind", "aria-hidden": "true"}, h("span"))));
-      }
-      const next = view === "paused" && i === nextIdx;
-      return h("div", {class: `lw-tile q${trialLock ? " lockd" : ""}`, "data-slot": String(i)}, h("div", {class: "lw-im"}, icon(next ? "pause" : "clock")), h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: i < 3 ? F().shotLabel(x?.shot) || String(i + 1) : next ? "Next" : String(i + 1)})));
-    }
-    function grid(job, view) {
-      const nextIdx = job.items.findIndex(x => !x.file), out = [];
-      for (let i = 0; i < job.items.length; i++) {
-        out.push(tile(job, i, view, nextIdx));
-        if (view === "trial" && i === 2) {
-          const rest = job.items.length - 3, again = F().buildEta(3, S.pace), more = F().buildEta(rest, S.pace);
-          out.push(h("div", {class: "lw-approve", "data-k": "approve"}, h("b", {class: "lw-ask", text: `Same ${kindWord()}?`}), tip("lw-approve-tip", `Times are estimates from ${more.basis}.`), h("span", {class: "lw-sp"}),
-            btn("redo-trial", "", `Redo 3 · ${again.text}`, redoTrial, {icon: "redo"}), btn("make-rest", "primary", `Looks right · make ${rest} · ${more.text}`, makeRest, {icon: "check", off: rest < 1 || !!F().trialExcluded(job).length, title: F().trialExcluded(job).length ? "You excluded a trial image. Keep it or redo it first." : ""})));
-        }
-      }
-      return h("div", {class: "lw-bgrid"}, out);
-    }
-    function takes(job, running) {
-      const refs = job.references || [], choice = refs.includes(S.take) ? S.take : refs[0];
-      const n = 4, tiles = [];
-      for (let i = 0; i < Math.max(n, refs.length); i++) {
-        const file = refs[i];
-        if (file) { const on = file === choice; tiles.push(track(`take:${i}`, h("button", {type: "button", role: "radio", class: `lw-take${on ? " sel" : ""}`, "aria-checked": String(on), "aria-label": `Take ${i + 1}`, on: {click: () => { S.take = file; draw(); }}},
-          h("span", {class: "lw-im"}, h("img", {src: jobImage(job.id, file), alt: `Take ${i + 1}`}), h("span", {class: "radio", "aria-hidden": "true"}, on ? icon("check") : null)), h("span", {class: "lw-take-t"}, h("b", {text: `Take ${i + 1}`}))))); }
-        else tiles.push(h("div", {class: "lw-take q", "aria-hidden": "true"}, h("span", {class: "lw-im"}, icon(running && i === refs.length ? "redo" : "clock")), h("span", {class: "lw-take-t"}, h("b", {text: `Take ${i + 1}`}))));
-      }
-      const idx = refs.indexOf(choice);
-      return [h("div", {class: "lw-shead"}, h("h2", {text: running ? "Making your takes" : "Pick a take"}), tip("lw-take-tip", "A take is one possible look for your subject. Pick the one closest to what you imagine. Every other image is made to match it."), h("span", {class: "lw-sp"}),
-          running ? null : btn("use-take", "primary", `Use take ${idx + 1}`, () => useTake(choice), {off: !choice})),
-        h("div", {class: "lw-takes", role: "radiogroup", "aria-label": "Takes"}, tiles),
-        job.spec?.prompt ? h("p", {class: "lw-faint lw-quote", text: `“${job.spec.prompt}”`}) : null];
-    }
-
-    function body(job) {
-      const view = F().buildView(job);
-      switch (view) {
-        case "setup": return [slotCard(job, view, pauseButton(job, view)), h("div", {class: "lw-setup"}, h("h2", {text: "Getting the image models ready"}), h("p", {class: "lp-note", text: "The first build downloads the models it needs. This happens once. You can leave this page."}))];
-        case "takes-run": return [slotCard(job, view, pauseButton(job, view)), ...takes(job, true)];
-        case "takes": return [slotCard(job, view, null), ...takes(job, false)];
-        case "failed": return [h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The images stopped."}), h("p", {text: job.message || "The build stopped with an error."}), h("p", {class: "lw-faint", text: "Your finished images are kept. Try again picks up where it stopped."})),
-          slotCard(job, view, pauseButton(job, view)), job.items?.length ? grid(job, view) : null];
-        case "done": return [h("p", {class: "lp-note", role: "status", text: `${P.sh.plural(job.exported_count ?? F().buildCounts(job).kept, "image", "images")} saved. Opening your dataset…`})];
-        case "review": {
-          const c = F().buildCounts(job), flagged = job.items.filter(x => x.file && !x.accepted && !x.user_reviewed && (x.warnings || []).length).length;
-          return [h("div", {class: "lw-slot lw-review", "data-k": "slots"}, h("div", {class: "lw-slot-top"}, h("span", {class: "lw-count"}, h("b", {text: `${c.kept} kept`}), h("span", {class: "lw-dot", "aria-hidden": "true", text: "·"}), `${c.made} made`),
-              flagged ? h("span", {class: "lp-status warn", text: `${flagged} to look at`}) : null, h("span", {class: "lw-sp"}), btn("save", "primary", c.kept ? `Save ${P.sh.plural(c.kept, "image", "images")}` : "Keep at least one image", save, {icon: "check", off: !F().keptFiles(job).length})),
-            h("p", {class: "lw-build-msg", text: "Keep or redo any image. Automatic checks are suggestions. Your choice decides what is saved."})), grid(job, view)];
-        }
-        default: return [slotCard(job, view, view === "trial" ? null : pauseButton(job, view)), job.items?.length ? grid(job, view) : null, view === "unknown" ? h("p", {class: "lp-note", text: job.message || ""}) : null];
-      }
-    }
-
-    function draw() {
-      if (S.dead) return;
-      const job = S.job, old = stale();
-      const sig = JSON.stringify([job, S.busy, S.error, S.take, S.loadError, old, S.fails > 0]);
-      if (sig === S.sig) return;
-      S.sig = sig;
-      const spot = el.contains(document.activeElement) ? document.activeElement.getAttribute?.("data-focus") : null;
-      keys.clear();
-      const bar = [];
-      if (old) bar.push(h("div", {class: "lp-box lp-box-warn lw-stale-box", role: "alert"}, h("strong", {text: "The numbers below may be old."}), h("p", {text: `ControlPilot did not answer. ${F().staleText(S.okAt, Date.now())} Trying again.`}),
-        btn("retry", "", "Retry now", () => { S.sig = ""; load(); })));
-      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert", text: S.error}));
-      if (!job) fill(el, S.loadError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The build did not load."}), h("p", {text: S.loadError}), btn("retry", "", "Try again", () => { S.sig = ""; load(); })) : h("p", {class: "lp-note", role: "status", text: "Loading your build…"}));
-      else fill(el, bar.slice(0, 1), body(job), bar.slice(1));
-      if (spot && keys.has(spot)) keys.get(spot).focus({preventScroll: true});
-      else if (spot) { const m = /:(\d+)$/.exec(spot); el.querySelector?.(m ? `[data-slot="${m[1]}"]` : `[data-focus="${spot}"]`)?.focus({preventScroll: true}); }
-    }
-    // Keeps the stale warning honest while polls fail: it appears 6 s after the last good answer.
-    return {el, stop: () => { S.dead = true; }, start: () => {
-      draw(); load();
-      const tick = async () => { if (!live()) return; await load(); if (live()) page.screen.timeout(tick, 3000); };
-      page.screen.timeout(tick, 3000);
-    }, update: () => {}};
   }
 
   // ---- Captions stage: TagPilot in the page ----
@@ -973,7 +720,12 @@
           // The LoRA exists now. When the build does not start, its Dataset stage opens with the reason and the form to try again.
           S.status = "Starting your build…"; draw();
           try { await startBuild(page, item, S.gen); }
-          catch (error) { if (P !== page || !screen.active) return; window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`; P.ctx.go(F().routeHash(item.id, "dataset")); return; }
+          catch (error) {
+            if (P !== page || !screen.active) return;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`;
+            window.pendingLorasNoteLink = error.who ? {href: F().routeHash(error.who.id, "dataset"), text: `Open “${error.who.name}”`} : null;
+            P.ctx.go(F().routeHash(item.id, "dataset")); return;
+          }
           if (P !== page || !screen.active) return;
           P.ctx.go(F().routeHash(item.id, "dataset"));
           return;

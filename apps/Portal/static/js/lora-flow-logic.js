@@ -171,7 +171,8 @@
       case "pausing": return "pausing";
       case "preparing": return "setup";
       case "generating_reference": return "takes-run";
-      case "reference_review": return Array.isArray(job.references) && !job.references.length ? "takes-run" : "takes";
+      // A full job with no take yet is still making them. A list summary has no references field and says "pick a take".
+      case "reference_review": return "references" in job && !(Array.isArray(job.references) && job.references.some(f => typeof f === "string" && f)) ? "takes-run" : "takes";
       case "trial_review": return "trial";
       case "review": return "review";
       case "generating": case "checking":
@@ -179,27 +180,33 @@
       default: return "unknown";
     }
   }
+  const finite = v => Number.isFinite(v) ? v : null;
+  // made and total from a summary or a job. null when the answer has no number: no text says "0 of 0".
+  function buildNumbers(b) {
+    const items = Array.isArray(b.items) ? b.items : null;
+    return {made: finite(b.made) ?? (items ? items.filter(x => x && x.file).length : null), total: finite(b.total) ?? (items ? items.length : null)};
+  }
   function buildStatusText(b) {
-    const made = b.made ?? (b.items || []).filter(x => x.file).length, total = b.total ?? (b.items || []).length;
+    const {made, total} = buildNumbers(b), known = made != null && total > 0;
     switch (buildView(b)) {
       case "setup": return "Setting up";
       case "takes-run": return "Making your takes";
       case "takes": return "Pick a take";
       case "trial-run": return "Making trial images";
       case "trial": return "Check 3 trial images";
-      case "making": return `Making ${made} of ${total}`;
+      case "making": return known ? `Making ${made} of ${total}` : "Making images";
       case "pausing": return "Pausing…";
-      case "paused": return total ? `Paused at ${made} of ${total}` : "Paused";
-      case "review": return `Review ${plural(made, "image", "images")}`;
+      case "paused": return known ? `Paused at ${made} of ${total}` : "Paused";
+      case "review": return made != null ? `Review ${plural(made, "image", "images")}` : "Review images";
       case "failed": return "Build failed";
       case "done": return "Images saved";
       default: return "Building";
     }
   }
   function buildNext(item) {
-    const b = item.builder, made = b.made ?? 0, total = b.total ?? 0;
-    const label = {setup: "Watch setup", "takes-run": "Watch your takes", takes: "Pick a take", "trial-run": "Watch the trial", trial: "Review 3 trial images", making: `Making ${made} of ${total}`,
-      pausing: "Pausing…", paused: "Resume making images", review: `Review ${plural(made, "image", "images")}`, failed: "See what went wrong"}[buildView(b)] || "Open the build";
+    const b = item.builder, {made, total} = buildNumbers(b);
+    const label = {setup: "Watch setup", "takes-run": "Watch your takes", takes: "Pick a take", "trial-run": "Watch the trial", trial: "Review 3 trial images", making: made != null && total > 0 ? `Making ${made} of ${total}` : "Making images",
+      pausing: "Pausing…", paused: "Resume making images", review: made != null ? `Review ${plural(made, "image", "images")}` : "Review images", failed: "See what went wrong"}[buildView(b)] || "Open the build";
     // Work in progress is a quiet button; a step that waits for you is the primary one.
     return {label, stage: "dataset", quiet: BUILD_RUNNING.includes(b.status)};
   }
@@ -207,15 +214,16 @@
   function rowBuild(item) {
     const b = item.builder;
     if (!builderOwns(item) || !BUILD_RUNNING.includes(b.status) || b.status === "pausing") return undefined;
-    const view = buildView(b), limit = view === "trial-run" ? 3 : b.total;
-    return {percent: (view === "making" || view === "trial-run") && limit ? Math.min(100, 100 * (b.made || 0) / limit) : null, text: buildStatusText(b)};
+    const view = buildView(b), {made, total} = buildNumbers(b), limit = view === "trial-run" ? 3 : total;
+    return {percent: (view === "making" || view === "trial-run") && made != null && limit > 0 ? Math.min(100, 100 * made / limit) : null, text: buildStatusText(b)};
   }
   // The list and the page poll a build that works or waits for you. A saved or user-less job needs no poll.
   // The short form of a job that a LoRA record shows (builder in GET /api/lora-library/{id}).
   const builderSummary = job => ({id: job.id, status: job.status, phase: job.phase, made: (job.items || []).filter(x => x.file).length, total: (job.items || []).length,
     accepted: job.accepted_count ?? 0, trial_approved: job.trial_approved});
   const buildRunning = item => !!item.builder && !item.builder.error && BUILD_RUNNING.includes(item.builder.status);
-  const builderPolling = item => !!item.builder && !item.builder.error && item.builder.status !== "saved";
+  // A job that is linked and not saved is read again, also after one read failed: the error heals when the job answers.
+  const builderPolling = item => !!item.builder?.id && item.builder.status !== "saved";
 
   function buildCounts(job) {
     const items = job.items || [];
@@ -239,7 +247,18 @@
   const shotLabel = shot => { const t = String(shot || "").split(", ")[0].trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
 
   // A job answer counts only for the job and the LoRA it was asked for.
-  const jobAnswerFor = (sent, job) => !!job && job.id === sent.jobId && (job.lora_id == null || job.lora_id === sent.loraId);
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  // A job answer with every list as a list and every item as an object. A broken field never throws on screen.
+  function cleanJob(job) {
+    if (!isObj(job)) return null;
+    const items = (Array.isArray(job.items) ? job.items : []).map((x, i) => isObj(x)
+      ? {...x, slot: Number.isInteger(x.slot) ? x.slot : i, warnings: Array.isArray(x.warnings) ? x.warnings.filter(w => typeof w === "string") : typeof x.warnings === "string" ? [x.warnings] : []}
+      : {slot: i, warnings: []});
+    return {...job, items, references: (Array.isArray(job.references) ? job.references : []).filter(f => typeof f === "string" && f),
+      regenerate_slots: Array.isArray(job.regenerate_slots) ? job.regenerate_slots.filter(Number.isInteger) : [], busy_slot: Number.isInteger(job.busy_slot) ? job.busy_slot : null,
+      spec: isObj(job.spec) ? job.spec : {}, message: typeof job.message === "string" ? job.message : ""};
+  }
+  const jobAnswerFor = (sent, job) => isObj(job) && job.id === sent.jobId && (job.lora_id == null || job.lora_id === sent.loraId);
 
   // ---- Time left: from your own last images when there are some, else a typical image ----
   const TYPICAL_IMAGE_SECONDS = 240;
@@ -290,7 +309,11 @@
       subject: item.kind === "person" || !item.kind ? "person" : "character", style: form.style === "illustration" ? "illustration" : "photo", lora_id: item.id};
   }
   // The server's text for a second build gets a plain reason first.
-  const buildErrorText = text => /already running/i.test(text) ? `Only one dataset builds at a time. ${text}` : text;
+  // who: {name} of the LoRA that is making images now, when it is known.
+  const buildErrorText = (text, who) => /already running/i.test(text)
+    ? (who?.name ? `Only one LoRA makes images at a time. “${who.name}” is making its images now.` : `Only one LoRA makes images at a time. Another LoRA is making its images now. ${text}`) : text;
+  // The trial images that can be made again: they have a file and one try left.
+  const trialRedoable = job => trialItems(job).filter(x => x.file && !(x.attempts >= 3));
 
   // ---- Request bodies ----
   const FAMILIES = [["sdxl", "SDXL"], ["sd15", "SD 1.5"], ["flux1", "FLUX.1"], ["sd35_medium", "SD 3.5 Medium"], ["sd35_large", "SD 3.5 Large"], ["anima", "Anima"], ["lumina2", "Lumina-Image 2.0"], ["hunyuan_image21", "HunyuanImage 2.1"]];
@@ -444,7 +467,7 @@
     return out;
   }
 
-  window.loraFlowLogic = {builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+  window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
     newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,

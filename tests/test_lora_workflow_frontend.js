@@ -224,7 +224,7 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
   const page = file('js/lora-page.js');
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 29);
+  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 27);
   assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
@@ -310,7 +310,7 @@ test('a note for the LoRA page shows once', () => {
   const list = file('js/loras.js');
   assert.match(list, /if \(forList\) window\.pendingLorasNote = null;/);
   const page = file('js/lora-page.js');
-  assert.match(page, /note: window\.pendingLorasNote \|\| ""\};\n\s*window\.pendingLorasNote = null;/);
+  assert.match(page, /note: window\.pendingLorasNote \|\| ""[^\n]*\n\s*window\.pendingLorasNote = null;/);
   assert.match(page, /if \(P\.note\) \{ P\.host\.append\(.*P\.note = ""; \}/);
 });
 

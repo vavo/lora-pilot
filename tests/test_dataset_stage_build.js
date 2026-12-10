@@ -194,6 +194,8 @@ test('a 409 on Resume shows the server text', async () => {
   await settle();
   const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}/resume`)[0];
   assert.ok(c); c.done = true; c.reject(new Error(JSON.stringify({detail: 'A dataset job is already running. Pause it before making changes.'})));
+  await settle(); await settle();
+  for (const c of B.calls.filter(c => c.url === '/api/dataset-builder/jobs' && c.method === 'GET' && !c.done)) answer(c, []);
   await settle();
-  assert.match(text(B), /already running/);
+  assert.match(text(B), /Only one LoRA makes images/);
 });
