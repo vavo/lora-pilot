@@ -205,11 +205,11 @@
   // Images being made from a description show the build; every other state shows the plain dataset view.
   const datasetMode = it => F().builderOwns(it) ? `build:${it.builder.id}` : "plain";
   function datasetStage() {
-    const mode = datasetMode(P.item);
+    const mode = datasetMode(P.item), jobId = P.item.builder?.id;
     const view = mode === "plain" ? plainDatasetStage() : buildStage(P.item.builder.id);
     const update = view.update;
     // A build view stays while its job is linked and not saved, also when one summary read failed: the job read heals it.
-    const same = it => mode === "plain" ? datasetMode(it) === "plain" : it.builder?.id === P.item.builder.id && it.builder.status !== "saved" && (datasetMode(it) === mode || !!it.builder.error);
+    const same = it => mode === "plain" ? datasetMode(it) === "plain" : !!jobId && it.builder?.id === jobId && it.builder.status !== "saved" && (datasetMode(it) === mode || !!it.builder.error);
     return {...view, update: it => { if (!same(it)) remountStage(); else update?.(it); }};
   }
   function plainDatasetStage() {
@@ -723,7 +723,6 @@
           catch (error) {
             if (P !== page || !screen.active) return;
             window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`;
-            window.pendingLorasNoteLink = error.who ? {href: F().routeHash(error.who.id, "dataset"), text: `Open “${error.who.name}”`} : null;
             P.ctx.go(F().routeHash(item.id, "dataset")); return;
           }
           if (P !== page || !screen.active) return;

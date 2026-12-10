@@ -56,15 +56,19 @@ window.loraBuildStage = function (core) {
   const genReady = g => !!g.prompt.trim() && !F().countProblem(g.count);
 
   // Whose build is running now: the LoRA of the active job in GET /jobs. null when it cannot be told.
+  // It has its own read with a 10 s end, so a hung GET /jobs never holds a button or a page. A timeout gives no owner.
   async function activeBuilder(page) {
+    const read = page.screen.latest("active-builder");
+    const timer = setTimeout(() => read.dispose(), 10000);
     try {
-      const jobs = await page.screen.json("/api/dataset-builder/jobs");
+      const jobs = await read.json("/api/dataset-builder/jobs");
       const live = (Array.isArray(jobs) ? jobs : []).find(j => j && F().BUILD_RUNNING.includes(j.status) && /^[a-f0-9]{32}$/.test(j.lora_id || ""));
       if (!live) return null;
       let name = "";
-      try { name = (await page.screen.json(`/api/lora-library/${live.lora_id}`))?.name || ""; } catch (error) { /* the link still works */ }
+      try { name = (await read.json(`/api/lora-library/${live.lora_id}`))?.name || ""; } catch (error) { /* the link still works */ }
       return {id: live.lora_id, name: name || "another LoRA"};
     } catch (error) { return null; }
+    finally { clearTimeout(timer); }
   }
   // Make the job for a LoRA. The dataset name is the LoRA's output name; a name in use gets _2, _3 … Both a list and a 409 can say "taken".
   async function startBuild(page, item, g) {
@@ -78,10 +82,7 @@ window.loraBuildStage = function (core) {
       catch (error) {
         const text = cur()?.sh.errorText(error) || String(error?.message || error);
         if (attempt < 3 && /name.*(taken|exists|in use)|already exists/i.test(text) && !/already running/i.test(text)) { taken.push(name); name = F().buildName(item, taken); continue; }
-        const who = /already running/i.test(text) ? await activeBuilder(page) : null;
-        const err = new Error(F().buildErrorText(text, who));
-        err.who = who;
-        throw err;
+        throw new Error(F().buildErrorText(text, null));
       }
     }
   }
@@ -118,7 +119,7 @@ window.loraBuildStage = function (core) {
       const seq = S.writes;
       S.reading++;
       const read = page.screen.latest("build-read");
-      const timer = page.screen.timeout(() => read.dispose(), 10000);
+      const timer = setTimeout(() => read.dispose(), 10000);  // Not page.screen.timeout: its cleanup would pile up until hide().
       try {
         const answer = await read.json(api);
         if (!live() || seq !== S.writes) return;
@@ -131,18 +132,20 @@ window.loraBuildStage = function (core) {
     }
     async function act(name, fn) {
       if (S.busy) return;
-      S.busy = name; S.error = ""; S.writes++; draw();
-      let answered = false;
+      S.busy = name; S.error = ""; S.who = null; S.writes++; draw();
+      let answered = false, owner = false;
       core.P.writes++;  // An older page read must not write the LoRA over this action.
       try { const out = await fn(); if (live() && out && out.id) answered = accept(out); }
       catch (error) {
         if (!live()) return;
-        S.error = F().buildErrorText(P.sh.errorText(error), /already running/i.test(String(error?.message)) ? (S.who = await activeBuilder(page)) : null);
-        S.whoLink = S.who;
+        S.error = F().buildErrorText(P.sh.errorText(error), null);
+        owner = /already running/i.test(String(error?.message));
       }
       finally { if (cur() === page) core.P.writes++; }
       if (!live()) return;
       S.writes++; S.busy = ""; draw();
+      // The buttons are free now. The owner of the running build is looked up after, and its link joins the text.
+      if (owner) activeBuilder(page).then(who => { if (live() && who && S.error) { S.who = who; draw(); } });
       if (!answered) await load();
     }
     const post = (suffix, body) => send(page.screen, `${api}/${suffix}`, "POST", body || {});
@@ -289,11 +292,11 @@ window.loraBuildStage = function (core) {
     // Keeps the stale warning honest while polls fail: it appears 6 s after the last good answer.
     // The page ticks every second so "Last update N s ago" keeps counting while no answer comes.
     return {el, stop: () => { S.dead = true; }, start: () => {
-      draw(); load();
+      draw();
       const clock = () => { if (!live()) return; draw(); page.screen.timeout(clock, 1000); };
       page.screen.timeout(clock, 1000);
       const tick = async () => { if (!live()) return; try { await load(); } finally { if (live()) page.screen.timeout(tick, 3000); } };
-      page.screen.timeout(tick, 3000);
+      void tick();
     }, update: () => {}};
   }
 

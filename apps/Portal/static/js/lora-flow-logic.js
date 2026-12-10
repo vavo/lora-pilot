@@ -258,7 +258,7 @@
       regenerate_slots: Array.isArray(job.regenerate_slots) ? job.regenerate_slots.filter(Number.isInteger) : [], busy_slot: Number.isInteger(job.busy_slot) ? job.busy_slot : null,
       spec: isObj(job.spec) ? job.spec : {}, message: typeof job.message === "string" ? job.message : ""};
   }
-  const jobAnswerFor = (sent, job) => isObj(job) && job.id === sent.jobId && (job.lora_id == null || job.lora_id === sent.loraId);
+  const jobAnswerFor = (sent, job) => isObj(job) && typeof sent.jobId === "string" && sent.jobId !== "" && job.id === sent.jobId && (job.lora_id == null || job.lora_id === sent.loraId);
 
   // ---- Time left: from your own last images when there are some, else a typical image ----
   const TYPICAL_IMAGE_SECONDS = 240;

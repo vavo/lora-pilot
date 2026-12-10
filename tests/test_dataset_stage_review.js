@@ -396,3 +396,84 @@ test('finish to saved to Captions: Save sends the kept files, and a saved job gi
   assert.equal(F.builderOwns(it), false);
   assert.match(text(B), /Caption 6 images|6 images/);
 });
+
+// ---- Second review round ----
+test('R1: a mounted build view gets builder null (plain, no throw) or another job id (remount)', async () => {
+  for (const next of [null, {id: JOB2, status: 'generating', phase: 'variations', made: 1, total: 6, trial_approved: true}]) {
+    const B = boot(); await open(B, job('generating', {made: 2, approved: true, busy: 2}));
+    assert.match(text(B), /2 made/);
+    await wait(3100); await settle();
+    answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: next}));
+    await settle();
+    if (!next) assert.doesNotMatch(text(B), /2 made/, 'plain view');
+    else { assert.doesNotMatch(text(B), /2 made/, 'old build view gone'); assert.ok(pending(B.calls, `/api/dataset-builder/jobs/${JOB2}`).length, 'the new job is read'); }
+  }
+});
+
+test('R2: a job answer with no id is not accepted, and an empty jobId accepts nothing', () => {
+  const B = boot(), F = B.ctx.loraFlowLogic;
+  assert.equal(F.jobAnswerFor({jobId: undefined, loraId: A}, {status: 'x'}), false);
+  assert.equal(F.jobAnswerFor({jobId: '', loraId: A}, {id: ''}), false);
+  assert.equal(F.jobAnswerFor({jobId: JOB, loraId: A}, {id: JOB, lora_id: A}), true);
+});
+
+test('R3: a new action clears the old "Open <LoRA>" link', async () => {
+  const B = boot(); await open(B, job('paused', {made: 2, approved: true}));
+  byFocus(B, 'pause-resume').click(); await settle();
+  const c = pending(B.calls, `${jobsUrl}/resume`)[0];
+  c.done = true; c.reject(new Error(JSON.stringify({detail: 'A dataset job is already running. Pause it.'}))); await settle(); await settle();
+  answer(B.calls.find(x => x.url === '/api/dataset-builder/jobs' && !x.done), [{id: JOB2, lora_id: 'b'.repeat(32), status: 'generating'}]); await settle();
+  answer(pending(B.calls, `/api/lora-library/${'b'.repeat(32)}`)[0], item('b'.repeat(32), {name: 'Maya Two'})); await settle(); await settle();
+  assert.match(text(B), /Maya Two/);
+  byFocus(B, 'pause-resume').click(); await settle();
+  const c2 = pending(B.calls, `${jobsUrl}/resume`)[0];
+  c2.done = true; c2.reject(new Error(JSON.stringify({detail: 'Something else broke.'}))); await settle(); await settle();
+  assert.match(text(B), /Something else broke/); assert.doesNotMatch(text(B), /Maya Two/);
+  assert.doesNotMatch(fs.readFileSync('apps/Portal/static/js/lora-build-stage.js', 'utf8'), /whoLink/);
+});
+
+test('R4: the first read starts at once and nothing waits 3 s; a slow read is not cut by a tick', async () => {
+  const B = boot();
+  const shown = B.page.show({view: 'item', id: A, stage: 'dataset'}, {screen: B.screen, shared: B.shared, go() {}});
+  await settle();
+  answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: summary(job('generating', {made: 2, approved: true, busy: 2}))}));
+  await settle(); answer(pending(B.calls, '/api/training/base-models')[0], {models: H.bases}); await shown; await settle();
+  assert.equal(pending(B.calls, jobsUrl).length, 1, 'one read at the start');
+  await wait(3300); await settle();
+  assert.equal(pending(B.calls, jobsUrl).length, 1, 'no second read while the first is slow');
+  assert.doesNotMatch(fs.readFileSync('apps/Portal/static/js/lora-build-stage.js', 'utf8'), /screen\.timeout\(\(\) => read\.dispose/);
+});
+
+// ---- Third round: a hung GET /jobs ----
+test('R5: GET /jobs never answers after a 409 on Resume: the stage buttons are free at once', async () => {
+  const B = boot(); await open(B, job('paused', {made: 2, approved: true}));
+  byFocus(B, 'pause-resume').click(); await settle();
+  const c = pending(B.calls, `${jobsUrl}/resume`)[0];
+  c.done = true; c.reject(new Error(JSON.stringify({detail: 'A dataset job is already running. Pause it.'}))); await settle(); await settle();
+  assert.ok(B.calls.find(x => x.url === '/api/dataset-builder/jobs' && !x.done), 'the owner look-up is held');
+  assert.match(text(B), /Only one LoRA makes images/);
+  assert.notEqual(byFocus(B, 'pause-resume').getAttribute('aria-disabled'), 'true', 'Resume is not locked');
+  byFocus(B, 'pause-resume').click(); await settle();
+  assert.equal(pending(B.calls, `${jobsUrl}/resume`).length, 1, 'a second click goes through');
+});
+
+test('R5: GET /jobs never answers (slow): New LoRA still reaches the LoRA page with the note', async () => {
+  const B = boot(); B.went = null;
+  B.ctx.FormData = class { constructor() { this.m = {}; } append(k, v) { this.m[k] = v; } };
+  B.ctx.fetchJson = (url, opts = {}) => new Promise((resolve, reject) => { B.calls.push({url, method: opts.method || 'GET', body: opts.body, resolve, reject, signal: opts.signal}); });
+  B.page.show({view: 'new'}, {screen: B.screen, shared: B.shared, go: h => { B.went = h; }}); await settle();
+  for (const c of pending(B.calls, '/api/training/base-models')) answer(c, {models: H.bases});
+  await settle();
+  const nameIn = B.root.findAll(n => n.tagName === 'INPUT').find(n => (n.id || '').includes('name')); nameIn.value = 'Maya'; nameIn.dispatch('input');
+  B.root.find(n => n.getAttribute && n.getAttribute('data-source') === 'generate').click(); await settle();
+  for (const c of pending(B.calls, '/api/dataset-builder/preflight')) answer(c, {missing: [], problems: []});
+  const p = B.root.find(n => n.id === 'lw-ngen-prompt'); p.value = 'a robot'; p.dispatch('input'); await settle();
+  B.root.find(n => n.id === 'lw-create').click(); await settle();
+  answer(pending(B.calls, '/api/lora-library', 'POST')[0], item(A, {dataset: null, dataset_info: null, name: 'Maya', output_names: ['maya']})); await settle();
+  answer(pending(B.calls, '/api/datasets')[0], []); await settle();
+  const post = pending(B.calls, '/api/dataset-builder/jobs', 'POST')[0];
+  post.done = true; post.reject(new Error(JSON.stringify({detail: 'A dataset job is already running. Pause it.'}))); await settle(); await settle();
+  assert.ok(B.went && /dataset/.test(B.went), 'reached the LoRA page without GET /jobs');
+  assert.match(B.ctx.pendingLorasNote, /Maya/);
+  assert.equal(B.calls.filter(x => x.url === '/api/dataset-builder/jobs' && x.method === 'GET').length, 0, 'New LoRA does not wait for the look-up');
+});
