@@ -32,7 +32,7 @@ from typing import List, Optional
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 import httpx
 
@@ -64,7 +64,7 @@ try:
     from .services.generate import Generator, create_router as create_generate_router
     from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
-    from .services import gallery_access
+    from .services import gallery_access, review
     from .services import service_registry, code_server
 except (ImportError, ValueError):
     try:
@@ -87,7 +87,7 @@ except (ImportError, ValueError):
         from services.generate import Generator, create_router as create_generate_router
         from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
-        from services import gallery_access
+        from services import gallery_access, review
         from services import service_registry, code_server
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -109,7 +109,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
         from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
-        from apps.Portal.services import gallery_access
+        from apps.Portal.services import gallery_access, review
         from apps.Portal.services import service_registry, code_server
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -3958,6 +3958,40 @@ if not tagpilot_dir.exists():
         if fallback_tagpilot.exists():
             tagpilot_dir = fallback_tagpilot
             break
+
+# Dev review pins (LP_REVIEW=1): the pin-feedback overlay on every ControlPilot and TagPilot page.
+# Off, none of these routes exist and the pages are served as they are.
+if review.enabled():
+    app.include_router(review.create_router(WORKSPACE_ROOT / "review" / "comments.json"))
+
+    def _review_page(index: Path, right: int = 12, hooks: str = ""):
+        # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
+        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261209a" data-endpoint="/api/review" '
+                       f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
+        html = index.read_text(encoding="utf-8")
+        head, sep, tail = html.rpartition("</body>")
+        return HTMLResponse(head + tag + sep + tail if sep else html + tag, headers={"Cache-Control": "no-store"})
+
+    @app.get("/review/pin-feedback.js")
+    def review_overlay():
+        return FileResponse(Path(__file__).parent / "review" / "pin-feedback.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/review/controlpilot-hooks.js")
+    def review_hooks():
+        return FileResponse(Path(__file__).parent / "review" / "controlpilot-hooks.js", media_type="text/javascript",
+                            headers={"Cache-Control": "no-store"})
+
+    @app.get("/", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    def review_portal_page():
+        return _review_page(static_dir / "index.html",
+                            hooks='<script src="/review/controlpilot-hooks.js?v=20261211a" defer></script>')
+
+    @app.get("/tagpilot/", include_in_schema=False)
+    @app.get("/tagpilot/index.html", include_in_schema=False)
+    def review_tagpilot_page():
+        return _review_page(tagpilot_dir / "index.html", right=150)
 
 # Mount TagPilot assets under /tagpilot (served by the same app/port)
 app.mount("/tagpilot", NoCacheStaticFiles(directory=tagpilot_dir, html=True), name="tagpilot")
