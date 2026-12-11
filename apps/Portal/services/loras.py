@@ -495,12 +495,14 @@ class LoraRecords:
                 continue
             changed = {}
             current, newest = record.get('builder_job'), links.get(rid)
-            # builder_seen: the newest job when the user last set builder_job; only a job after it relinks.
-            if newest and newest != current and newest != record.get('builder_seen'):
+            if newest and newest != current:
                 job = read(newest, rid)
                 old = read(current, rid) if current else None
                 # A crash after a second job was saved leaves the first one linked: the newer job wins.
-                if job and (not old or old.get('created_at', '') < job.get('created_at', '')):
+                # Only a job created after the last builder_job choice relinks, so an older job that a read error
+                # hid and showed again never undoes that choice.
+                if (job and (not old or old.get('created_at', '') < job.get('created_at', ''))
+                        and (not record.get('builder_chosen_at') or job.get('created_at', '') > record['builder_chosen_at'])):
                     changed['builder_job'] = newest
             job_id = changed.get('builder_job') or current
             job = read(job_id, rid) if job_id and record.get('builder_applied') != job_id else None
@@ -677,6 +679,8 @@ class LoraRecords:
             stamp = now()
             record = self._blank(record_id('trained', slug), fields['name'], 'trained', stamp)
             record.update(fields, output_names=[slug], builder_job=fields.get('builder_job'))
+            if 'builder_job' in fields:
+                record['builder_chosen_at'] = stamp
             self._save(record)
             return self._item(record)
 
@@ -696,13 +700,8 @@ class LoraRecords:
                 record = self._record(rid)
                 if fields['dataset'] != record.get('dataset'):
                     fields['caption_set'] = None  # The caption set belongs to the old dataset.
-            if 'builder_job' in fields and self.builder is not None:
-                try:
-                    newest = self.builder_links().get(rid)
-                    # A choice other than the newest job stays on the next reads; the builder's own link is the newest.
-                    fields['builder_seen'] = newest if newest != fields['builder_job'] else None
-                except Exception:
-                    log.exception('Dataset builder jobs unavailable for LoRA records')
+            if 'builder_job' in fields:
+                fields['builder_chosen_at'] = now()  # Only a job created after this time relinks in _repair.
             updated = dict(record, **fields)
             if updated != record:
                 updated['updated_at'] = now()
