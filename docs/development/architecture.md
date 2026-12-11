@@ -30,7 +30,6 @@ LoRA Pilot is built as a comprehensive, containerized AI workspace that integrat
 │  Management Tools                                           │
 │  ├── TrainPilot (Python/CLI)                                │
 │  ├── TagPilot (React/FastAPI)                               │
-│  ├── MediaPilot (React/FastAPI)                             │
 │  └── Copilot Sidecar (FastAPI)                              │
 ├─────────────────────────────────────────────────────────────┤
 │  Development Environment                                     │
@@ -79,7 +78,6 @@ lora-pilot (Main Container)
 ├── Code Server (optional install, Port 8443)
 ├── TrainPilot (CLI Tool)
 ├── TagPilot (Integrated)
-├── MediaPilot (Integrated)
 └── Copilot Sidecar (Port 7879)
 ```
 
@@ -432,7 +430,7 @@ ports:
 
 ControlPilot uses optional password protection and the `controlpilot_session` cookie. Log in with `POST /api/settings/auth/login` and a JSON password, then send the cookie on protected API requests. It does not use `SUPERVISOR_ADMIN_PASSWORD` or a general bearer token for API authentication.
 
-The ComfyUI gateway has separate optional protection and a Comfy-only bearer token. Embedded MediaPilot can also require its own password cookie. See [API authentication and settings](api-reference.md#authentication-and-settings) for route coverage, public exceptions and same-origin requirements.
+The ComfyUI gateway has separate optional protection and a Comfy-only bearer token. See [API authentication and settings](api-reference.md#authentication-and-settings) for route coverage, public exceptions and same-origin requirements.
 
 ### Data Security
 

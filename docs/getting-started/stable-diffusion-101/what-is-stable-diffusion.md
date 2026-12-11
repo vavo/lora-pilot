@@ -10,7 +10,7 @@ The noise is the raw material. The prompt gives direction. The model supplies vi
 
 ## The Canvas You Never See
 
-Stable Diffusion does most of its work in a compressed image space called a **latent**. Think of it as a rough working sketch that carries the important structure without storing every final pixel. The **VAE** decodes that latent into the image you can save, inspect, or send to MediaPilot.
+Stable Diffusion does most of its work in a compressed image space called a **latent**. Think of it as a rough working sketch that carries the important structure without storing every final pixel. The **VAE** decodes that latent into the image you can save, inspect, or send to the Gallery.
 
 This compressed canvas is the practical trick behind Stable Diffusion. Working on full-size pixels would cost far more memory and time. Working in latent space lets a single GPU handle the job.
 
@@ -42,7 +42,7 @@ LoRAs do not replace the base model. They steer it. That is why model compatibil
 
 ## What This Means in LoRA Pilot
 
-Every image you generate in LoRA Pilot, whether through ControlPilot, InvokeAI, or a raw ComfyUI workflow, follows the same broad loop: encode the prompt, denoise a latent, decode the image, save the result. ControlPilot gives you the product surface, ComfyUI exposes the graph, InvokeAI gives you a focused generation UI, and MediaPilot helps you inspect and curate outputs.
+Every image you generate in LoRA Pilot, whether through ControlPilot, InvokeAI, or a raw ComfyUI workflow, follows the same broad loop: encode the prompt, denoise a latent, decode the image, save the result. ControlPilot gives you the product surface, ComfyUI exposes the graph, InvokeAI gives you a focused generation UI, and The Gallery helps you inspect and curate outputs.
 
 Once you understand that loop, the settings stop looking like a wall of random knobs. Seed controls the starting noise. Steps control how long denoising runs. Guidance controls how hard the prompt pulls. The model family decides what kind of visual knowledge you start from.
 

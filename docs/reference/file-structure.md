@@ -18,7 +18,7 @@ Generated work belongs under `/workspace/outputs`. ComfyUI uses the `comfy` subd
 
 Application state lives under `/workspace/apps` and `/workspace/config`. InvokeAI's root is `/workspace/apps/invoke`. ComfyUI's workspace-backed user assets and custom nodes live under `/workspace/apps/comfy`. Other applications have their own workspace roots or links into shared data; the [component guides](../components/README.md) describe their layouts.
 
-MediaPilot keeps its database at `/workspace/config/mediapilot/data.db` in the bundled setup, and AI Toolkit uses `/workspace/config/ai-toolkit/aitk_db.db` by default. Applications create their database files as needed. Keep that state with the project if you want to preserve more than the underlying media files.
+The Gallery keeps its index at `/workspace/config/gallery/gallery.db` (an old MediaPilot database at `/workspace/config/mediapilot/data.db` is read once for the import), and AI Toolkit uses `/workspace/config/ai-toolkit/aitk_db.db` by default. Applications create their database files as needed. Keep that state with the project if you want to preserve more than the underlying media files.
 
 Runtime configuration includes `/workspace/config/models.manifest`, `/workspace/config/service-autostart.toml`, and `/workspace/config/service-updates.toml`. Service updates also use `/workspace/config/service-updates-rollback.jsonl` for their audit history. Some of these files appear after you use the corresponding feature, so a missing file in a fresh workspace does not by itself indicate a failed installation.
 
@@ -30,7 +30,7 @@ Logs live under `/workspace/logs`. Each supervised service writes an output log 
 
 Run `tail -n 120 /workspace/logs/comfy.err.log` inside the container to inspect a recent ComfyUI failure, or open its log from ControlPilot. Substitute the affected service's filename. The [debugging guide](../development/debugging.md) explains how to relate a browser symptom to the process doing the work.
 
-Caches live under `/workspace/cache`, including MediaPilot thumbnails at `/workspace/cache/mediapilot/thumbs`. Temporary runtime locations serve a different purpose. Supervisor uses `/tmp/supervisor.sock` for local process control, and the Jupyter launcher uses `/tmp/jupyter-runtime`. These temporary files are not substitutes for saved project data.
+Caches live under `/workspace/cache`, including Gallery thumbnails. Temporary runtime locations serve a different purpose. Supervisor uses `/tmp/supervisor.sock` for local process control, and the Jupyter launcher uses `/tmp/jupyter-runtime`. These temporary files are not substitutes for saved project data.
 
 ## Understand what comes from the image
 
@@ -42,6 +42,6 @@ The image bundles video workflow assets under `/opt/pilot/bundled/comfy-workflow
 
 ## Locate the source for a change
 
-In the repository checkout, `apps` contains first-party applications, including Portal, TagPilot, MediaPilot, TrainPilot, and CopilotSidecar. Service launchers and bootstrap code live in `scripts`, defaults live in `config`, and Supervisor definitions live in `supervisor`. The documentation source lives in `docs`, alongside the top-level Compose files and supporting `docker-compose` directory.
+In the repository checkout, `apps` contains first-party applications, including Portal, TagPilot, TrainPilot, and CopilotSidecar. Service launchers and bootstrap code live in `scripts`, defaults live in `config`, and Supervisor definitions live in `supervisor`. The documentation source lives in `docs`, alongside the top-level Compose files and supporting `docker-compose` directory.
 
 Use the [development guide](../development/README.md) to trace a behavior back to those sources. For an existing project, confirm the actual workspace mount before you move files or replace a container, and keep a separate backup of the data and settings you need to recover.

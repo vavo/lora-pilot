@@ -1,5 +1,6 @@
 """ControlPilot history, queue and LoRA comparison endpoints."""
 import json
+import logging
 import filecmp
 import os
 import shutil
@@ -10,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import gpu_guard
 from .comfy_queue import queue_jobs
@@ -21,11 +22,19 @@ from .lora_conversion import comparison_loras
 from .training_runs import TrainingRuns, under, write_json, now
 from .experiment_export import ExportRequest, export_plan, build_archive, preview_token
 from .training_performance import gpu_snapshot, recommendation
+from . import training_estimate
 from .first_lora import create_router as create_first_lora_router
+
+log = logging.getLogger(__name__)
 
 
 class QueueRequest(BaseModel):
     paused: bool
+
+
+class EstimateRequest(TrainingRequest):
+    # loras.py can take the trigger from modelspec.trigger_phrase, which is longer than a typed trigger.
+    trigger: str = Field(default='', max_length=200)
 
 
 class LibraryRequest(BaseModel):
@@ -176,6 +185,46 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
         ready()
         return recommendation(req.family, req.profile, queue.list(), gpu_snapshot())
 
+    @router.post('/estimate')
+    def estimate(req: EstimateRequest):
+        """Per-preset time and cost, free disk and the trigger word in captions. Each part fails alone."""
+        ready()
+        try:
+            dataset = recipe.resolve_dataset(req.dataset_name).resolve()
+            files = recipe.dataset_files(dataset)
+            dataset_bytes, dataset_error = sum(path.stat().st_size for path in files), ''
+            fingerprint = recipe.fingerprint(dataset, files)
+        except HTTPException as error:
+            dataset, files, dataset_bytes, fingerprint = None, [], None, None
+            dataset_error = error.detail
+        except OSError:
+            # The OS message names server paths: it goes to the log, the page gets a plain reason.
+            log.exception('Estimate: the dataset did not read')
+            dataset, files, dataset_bytes, fingerprint = None, [], None, None
+            dataset_error = 'a file is unreadable. The server log has the details.'
+        gpu = gpu_snapshot()
+        rate, rate_reason = training_estimate.hourly_rate()
+        hardware = req.hardware.model_dump()
+        try:
+            runs, runs_error = queue.list(), ''
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPException):
+            # A run.json that is not a run record must not take the disk and trigger parts down too.
+            log.exception('Estimate: past runs did not read')
+            runs, runs_error = [], 'a run record is unreadable or broken. The server log has the details.'
+        presets = training_estimate.presets(req.family, hardware, runs, gpu, rate, rate_reason, workspace, fingerprint)
+        if runs_error:
+            for entry in presets.values():
+                entry.update(seconds=None, cost_usd=None, checkpoint_bytes=None, basis='',
+                             reason=f'Past runs did not read: {runs_error}')
+        disk = training_estimate.disk(queue.root, dataset_bytes, presets[req.profile]['checkpoint_bytes'], dataset_error)
+        if req.trigger.strip() and dataset is None:
+            trigger = dict(trigger=req.trigger.strip(), captions=None, with_trigger=None, starts=None,
+                           error=f'The dataset did not read: {dataset_error}')
+        else:
+            trigger = training_estimate.trigger(dataset, files, req.trigger.strip(), fingerprint)
+        return dict(profile=req.profile, family=req.family, gpu=gpu['name'] if gpu else None, hourly_usd=rate,
+                    presets=presets, disk=disk, trigger=trigger)
+
     @router.post('/runs')
     def submit(req: TrainingRequest):
         ready()
@@ -268,6 +317,13 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
         run['library_files'] = sorted(set(run.get('library_files', []) + [name]))
         queue.save(run)
         return name
+
+    def publish_checkpoint(run_id, name):
+        ready()
+        with queue.lock:
+            return publish_lora(queue.get(run_id), name)
+
+    queue.publish = publish_checkpoint  # The LoRA record publishes the checkpoint the user picks.
 
     @router.post('/runs/{run_id}/library')
     def publish_run(run_id: str, req: LibraryRequest = LibraryRequest()):

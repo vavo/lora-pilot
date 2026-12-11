@@ -38,7 +38,7 @@ Once those four make sense, the sampler, scheduler, denoise, upscaling, and mode
 
 > **Why does this work?** A fixed seed keeps the starting noise pattern stable. When you change CFG, steps, sampler, or prompt wording with the same seed, the output changes for a reason you can inspect instead of because you rolled a new starting point.
 
-> **Try this variation:** Generate one image, save it to MediaPilot, then keep the seed and prompt fixed while changing only CFG or guidance. Compare the results side by side. If the image gets harsher without getting more accurate, lower guidance and fix the prompt or model choice instead.
+> **Try this variation:** Generate one image, save it to the Gallery, then keep the seed and prompt fixed while changing only CFG or guidance. Compare the results side by side. If the image gets harsher without getting more accurate, lower guidance and fix the prompt or model choice instead.
 
 ---
 

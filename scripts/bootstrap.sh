@@ -169,7 +169,6 @@ if [ -d /opt/pilot/apps ]; then
     dest="$WORKSPACE_ROOT/apps/$name"
     if [ -e "$dest" ]; then
       case "$name" in
-        MediaPilot) [ "${MEDIAPILOT_SYNC_ON_BOOT:-1}" = "1" ] || continue ;;
         TagPilot) [ "${TAGPILOT_SYNC_ON_BOOT:-1}" = "1" ] || continue ;;
       esac
     fi
@@ -185,38 +184,6 @@ fi
 if [ -d /opt/pilot/docs ]; then
   mkdir -p "$WORKSPACE_ROOT/docs"
   sync_bundled_tree /opt/pilot/docs "$WORKSPACE_ROOT/docs"
-fi
-
-# MediaPilot defaults (single-port embed under ControlPilot)
-MEDIAPILOT_APP_DIR="$WORKSPACE_ROOT/apps/MediaPilot"
-if [ -d "$MEDIAPILOT_APP_DIR" ]; then
-  MEDIAPILOT_FORCE_ENV_DEFAULTS="${MEDIAPILOT_FORCE_ENV_DEFAULTS:-0}"
-  MEDIAPILOT_ENV_CREATED="0"
-  mkdir -p \
-    "$WORKSPACE_ROOT/config/mediapilot" \
-    "$WORKSPACE_ROOT/cache/mediapilot/thumbs"
-  MEDIAPILOT_ENV_FILE="$MEDIAPILOT_APP_DIR/.env"
-  if [ ! -f "$MEDIAPILOT_ENV_FILE" ] && [ -f "$MEDIAPILOT_APP_DIR/.env.example" ]; then
-    cp "$MEDIAPILOT_APP_DIR/.env.example" "$MEDIAPILOT_ENV_FILE"
-    MEDIAPILOT_ENV_CREATED="1"
-  fi
-  if [ -f "$MEDIAPILOT_ENV_FILE" ]; then
-    if [ "$MEDIAPILOT_ENV_CREATED" = "1" ] || [ "$MEDIAPILOT_FORCE_ENV_DEFAULTS" = "1" ]; then
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_OUTPUT_DIR" "$WORKSPACE_ROOT/outputs/comfy"
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_INVOKEAI_DIR" "$WORKSPACE_ROOT/outputs/invoke"
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_THUMBS_DIR" "$WORKSPACE_ROOT/cache/mediapilot/thumbs"
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_DB_FILE" "$WORKSPACE_ROOT/config/mediapilot/data.db"
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_COMFY_API_URL" "http://127.0.0.1:${COMFY_PORT:-5555}"
-      upsert_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_ALLOW_ORIGINS" "*"
-    else
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_OUTPUT_DIR" "$WORKSPACE_ROOT/outputs/comfy"
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_INVOKEAI_DIR" "$WORKSPACE_ROOT/outputs/invoke"
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_THUMBS_DIR" "$WORKSPACE_ROOT/cache/mediapilot/thumbs"
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_DB_FILE" "$WORKSPACE_ROOT/config/mediapilot/data.db"
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_COMFY_API_URL" "http://127.0.0.1:${COMFY_PORT:-5555}"
-      ensure_env_var "$MEDIAPILOT_ENV_FILE" "MEDIAPILOT_ALLOW_ORIGINS" "*"
-    fi
-  fi
 fi
 
 # Standard model subdirectories (no chown to avoid RunPod volume issues)
