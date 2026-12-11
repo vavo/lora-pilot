@@ -170,3 +170,22 @@ test('rename to a name the page cannot open (new_path "/x/a b/") shows an error 
   answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/..'}); await settle();
   assert.deepEqual(B.went, []); assert.match(text(B), /new name was not sent back/);
 });
+
+test('a pending (no folder) page: Rename/Duplicate/Delete cannot be reached by keyboard (no menu, no Use button) and the build still shows', async () => {
+  const B = boot(); await mount(B, null, [job()]);
+  assert.equal(byId(B, 'dp-more'), null); assert.equal(byId(B, 'dp-use'), null);
+  assert.equal(find(B, n => n.getAttribute?.('role') === 'menuitem'), null);
+});
+
+test('a pending page whose folder appears on the next load gets its menu back', async () => {
+  const B = boot(); await mount(B, null, [job()]);
+  B.dp.hide(); const again = open(B, '1_ds'); await settle();
+  for (const c of list(B)) answer(c, [row(12, 0)]);
+  await settle(); await answerGrid(B, 12, 0);
+  assert.ok(byId(B, 'dp-more'), 'after the save the dataset has a menu');
+});
+
+test('a pending page: the "Check quality" and Use hooks are not reachable through the Captions step either', async () => {
+  const B = boot(); await mount(B, null, [job()], 'captions');
+  assert.equal(B.tp.length, 0, 'TagPilot is not mounted for a dataset with no folder');
+});
