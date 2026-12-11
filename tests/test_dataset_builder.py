@@ -713,7 +713,7 @@ class LoraLinkTests(unittest.TestCase):
         lid = self.lora['id']
         job = self.build(lid).json()
         for bad in ('{"spec": null}', '{"spec":{"lora_id":["x"]}}', '{"spec":{"lora_id":{"a":1}}}', '{"spec":{"lora_id":"..%s"}}' % ('a' * 30)):
-            self.records._save(dict(self.records._load()[lid], builder_job=None))
+            self.records._save(dict(self.records._load()[lid], builder_job=None, builder_chosen_at=None))  # A lost link.
             directory = self.builder.directory('d' * 32)
             directory.mkdir(exist_ok=True)
             (directory / 'state.json').write_text(bad)
@@ -827,6 +827,48 @@ class LoraLinkTests(unittest.TestCase):
             self.assertEqual((self.records.list()[0]['builder'] or {}).get('id'), choice)
         third = self.build(lid).json()  # A newer job still links.
         self.assertEqual(self.records.get(lid)['builder']['id'], third['id'])
+
+    def two_jobs(self, lid):
+        first = self.build(lid).json()
+        self.builder.idle = lambda: None
+        second = self.build(lid).json()
+        self.assertEqual(self.records.get(lid)['builder']['id'], second['id'])
+        return first, second
+
+    def assert_builder(self, lid, choice):
+        self.assertEqual((self.records.get(lid)['builder'] or {}).get('id'), choice)
+        self.assertEqual(([i for i in self.records.list() if i['id'] == lid][0]['builder'] or {}).get('id'), choice)
+
+    def test_a_choice_stays_when_the_job_listing_fails_during_the_update(self):
+        lid = self.lora['id']
+        first, second = self.two_jobs(lid)
+        for choice in (None, first['id']):
+            with patch.object(self.records, 'builder_links', side_effect=OSError('busy')):
+                self.assertEqual((self.records.update(lid, {'builder_job': choice})['builder'] or {}).get('id'), choice)
+            self.assert_builder(lid, choice)  # The next healthy reads keep it.
+            self.assert_builder(lid, choice)
+
+    def test_a_choice_stays_when_the_newest_job_is_unreadable_for_a_while(self):
+        lid = self.lora['id']
+        first, second = self.two_jobs(lid)
+        state = self.builder.directory(second['id']) / 'state.json'
+        good = state.read_text()
+        for choice in (None, first['id']):
+            self.records.update(lid, {'builder_job': choice})
+            state.write_text('{broken')  # The listing now shows the first job as the newest.
+            self.assert_builder(lid, choice)
+            state.write_text(good)
+            self.assert_builder(lid, choice)
+
+    def test_a_job_created_after_the_choice_still_links_after_a_crash(self):
+        lid = self.lora['id']
+        first, second = self.two_jobs(lid)
+        self.records.update(lid, {'builder_job': None})
+        with patch.object(self.records, 'update', side_effect=RuntimeError('crash')):
+            third = self.build(lid).json()
+        self.assertIsNone(self.records._load()[lid]['builder_job'])
+        self.assert_builder(lid, third['id'])
+        self.assertEqual(self.records._load()[lid]['builder_job'], third['id'])
 
     def test_get_repairs_and_reads_only_its_own_record(self):
         other = self.records.create({'name': 'Other'})
