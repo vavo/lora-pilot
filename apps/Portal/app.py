@@ -1495,8 +1495,16 @@ def dataset_preview(name: str, file: str):
     })
 
 
-_DATASET_CAPTION_EXTS = (".txt", ".caption")
 _DATASET_BUSY_DETAIL = "A training run is using this dataset. Wait for it or stop it first."
+
+
+def _dataset_captions_by_stem(filenames):
+    captions = {}
+    for filename in filenames:
+        stem, ext = os.path.splitext(filename)
+        if ext == ".txt" or ext.lower() == ".caption":
+            captions.setdefault(stem, []).append(filename)
+    return captions
 
 
 def _dataset_image_entries(root: Path) -> list:
@@ -1508,7 +1516,7 @@ def _dataset_image_entries(root: Path) -> list:
 
     for current, dirnames, filenames in os.walk(root, followlinks=False, onerror=fail):
         dirnames[:] = [d for d in dirnames if not os.path.islink(os.path.join(current, d))]
-        names = set(filenames)
+        captions = _dataset_captions_by_stem(filenames)
         for filename in filenames:
             path = os.path.join(current, filename)
             stem, suffix = os.path.splitext(filename)
@@ -1519,9 +1527,9 @@ def _dataset_image_entries(root: Path) -> list:
             except OSError:
                 continue
             captioned = False
-            for ext in _DATASET_CAPTION_EXTS:
-                caption = os.path.join(current, stem + ext)
-                if stem + ext in names and not os.path.islink(caption):
+            for caption_name in captions.get(stem, ()):
+                caption = os.path.join(current, caption_name)
+                if not os.path.islink(caption):
                     try:
                         captioned = captioned or os.stat(caption).st_size > 0
                     except OSError:
@@ -1658,13 +1666,14 @@ def remove_dataset_image(name: str, file: str = ""):
             raise HTTPException(status_code=500, detail="Could not remove the image")
         try:
             folder, stem = os.path.dirname(resolved), os.path.splitext(os.path.basename(resolved))[0]
+            siblings = os.listdir(folder)
             shares_caption = any(
                 entry != os.path.basename(resolved) and os.path.splitext(entry)[1].lower() in _DATASET_IMAGE_EXTS and os.path.splitext(entry)[0] == stem
-                for entry in os.listdir(folder)
+                for entry in siblings
             )
-            for ext in () if shares_caption else _DATASET_CAPTION_EXTS:
+            for caption_name in () if shares_caption else _dataset_captions_by_stem(siblings).get(stem, ()):
                 # The link itself goes, never a file it points to.
-                caption = os.path.normpath(os.path.join(folder, stem + ext))
+                caption = os.path.normpath(os.path.join(folder, caption_name))
                 if caption.startswith(root_prefix) and (os.path.islink(caption) or os.path.isfile(caption)):
                     os.unlink(caption)
         except OSError:

@@ -119,6 +119,18 @@ class DatasetImagesApiTests(unittest.TestCase):
         self.assertFalse((self.ds / 'x/a.txt').exists())
         self.assertTrue((self.ds / 'y/a.png').exists())
 
+    def test_mixed_case_caption_is_listed_and_removed_with_the_last_image(self):
+        caption = self.ds / 'y/a.CaPtIoN'
+        caption.write_text('robot')
+        (self.ds / 'y/a.jpg').touch()
+        photos = {item['file']: item for item in self.client.get(self.url).json()['images']}
+        self.assertTrue(photos['y/a.png']['captioned'])
+        self.assertEqual(self.remove('y/a.png').status_code, 200)
+        self.assertTrue(caption.exists())
+        self.assertEqual(self.remove('y/a.jpg').status_code, 200)
+        self.assertFalse(caption.exists())
+        self.assertTrue((self.ds / 'x/a.txt').exists())
+
     def test_delete_refuses_bad_paths(self):
         (self.ds / 'evil').symlink_to(self.outside, target_is_directory=True)
         (self.ds / 'x/c.txt').write_text('t')
