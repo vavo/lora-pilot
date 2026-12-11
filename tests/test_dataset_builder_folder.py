@@ -39,6 +39,11 @@ class ExactFolder(Base):
         self.assertEqual(self.post(dataset='10_robot').status_code, 200)
         self.assertEqual(self.post(dataset='10_robot').status_code, 409)
 
+    def test_an_unsaved_10_robot_build_does_not_block_a_build_into_1_robot(self):
+        (self.root / 'datasets/1_robot').mkdir(parents=True); (self.root / 'datasets/10_robot').mkdir()
+        self.assertEqual(self.post(dataset='10_robot').status_code, 200)
+        self.assertEqual(self.post(dataset='1_robot').status_code, 200)
+
     def test_an_explicit_folder_must_exist_and_end_with_the_name(self):
         self.assertEqual(self.post(dataset='10_robot').status_code, 409, 'a folder that is gone is not made again')
         self.assertFalse((self.root / 'datasets/10_robot').exists())
@@ -82,6 +87,8 @@ class ExactFolder(Base):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()['dataset'], '1_character')
 
+
+del Base  # Its tests run once, from test_dataset_builder.py.
 
 if __name__ == '__main__':
     unittest.main()
