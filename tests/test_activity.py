@@ -51,6 +51,18 @@ class DatasetActivityTests(unittest.TestCase):
                                               section='datasets')])
         self.assertNotIn('SECRET', json.dumps(data))
 
+    def test_linked_job_opens_its_lora_and_an_unlinked_job_keeps_datasets(self):
+        write_job(self.tmp.name, 'a' * 32, 'review', mtime=2, references=['r.png'])
+        path = Path(self.tmp.name, 'config', 'dataset-builder', 'a' * 32, 'state.json')
+        job = json.loads(path.read_text())
+        job['spec']['lora_id'] = 'c' * 32
+        path.write_text(json.dumps(job))
+        write_job(self.tmp.name, 'b' * 32, 'review', mtime=1, references=['r.png'])
+        items = {item['job_id']: item for item in self.builder.activity()}
+        self.assertEqual((items['a' * 32]['section'], items['a' * 32]['lora_id']), ('loras', 'c' * 32))
+        self.assertEqual(items['b' * 32]['section'], 'datasets')
+        self.assertNotIn('lora_id', items['b' * 32])
+
     def test_trial_counts_only_the_three_trial_images(self):
         items = [dict(slot=i, file='x.png' if i == 0 else None) for i in range(10)]
         write_job(self.tmp.name, 'b' * 32, 'generating', items=items)

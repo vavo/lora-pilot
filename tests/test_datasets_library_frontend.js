@@ -95,3 +95,22 @@ test('a late Delete answer for dataset A does not close the dialog opened since 
   assert.equal(find(doc.getElementById('ds-list'), n => n.attrs['data-name'] === a.name), null);
   assert.match(doc.getElementById('ds-note').textContent, /Deleted Alpha/);
 });
+
+test('New dataset opens New LoRA, and an empty dataset offers "Use in a new LoRA" with the dataset chosen (v6)', async () => {
+  // Maros on the click-through: an empty dataset gave no way to make images. In v6 New dataset opens New LoRA.
+  const doc = fakeDom();
+  const empty = {name: '1_empty', display: 'Empty', images: 0, size_bytes: 0, used_by: []}, full = {name: '1_full', display: 'Full', images: 4, size_bytes: 1, used_by: []};
+  const screen = {active: true, onCleanup() {}, latest() { return screen; }, json: async url => { if (url === '/api/datasets') return [empty, full]; throw new Error(url); }};
+  const opened = [];
+  const window = {formatBytes: n => `${n} B`, firstLora: {init() {}}, lorasOpen: hash => opened.push([hash, window.pendingNewLoraDataset])};
+  const newBtn = doc.createElement('button'); newBtn.id = 'ds-new'; doc.body.append(newBtn);
+  vm.runInNewContext(file('js/datasets.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
+  await window.initDatasets(screen);
+  newBtn.click();
+  assert.deepEqual(opened.pop(), ['#loras/new', null]);
+  const use = name => find(doc.getElementById('ds-list'), n => n.dataset.key === `use:${name}`);
+  assert.equal(use('1_full'), null, 'a dataset with images has no extra button in its row');
+  assert.equal(use('1_empty').textContent, 'Use in a new LoRA');
+  use('1_empty').click();
+  assert.deepEqual(opened.pop(), ['#loras/new', '1_empty']);
+});

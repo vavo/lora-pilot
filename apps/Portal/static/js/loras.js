@@ -89,7 +89,7 @@
     screen.onCleanup(() => { document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); window.removeEventListener("hashchange", onHash); });
     // A list that holds a training LoRA refreshes itself. It waits while a menu, a rename or a dialog is open.
     screen.poll(async () => {
-      if (L.route?.view !== "list" || !L.loaded || L.menu || L.renaming || L.del || !L.loras.some(l => l.status === "training")) return;
+      if (L.route?.view !== "list" || !L.loaded || L.menu || L.renaming || L.del || !L.loras.some(l => l.status === "training" || flow().buildRunning(l))) return;
       await load(true);
     }, 5000);
     history.replaceState(null, "", start);
@@ -108,16 +108,6 @@
     window.pendingLorasRoute = hash;
     window.loadSection("loras");
   };
-  // The dataset builder saved a dataset for a LoRA that waits for one: set it, then open its Captions stage.
-  // When that fails, the Dataset stage opens with the reason, because Captions stays locked.
-  window.lorasReturn = async function (back, dataset) {
-    let stage = "captions";
-    try {
-      await window.fetchJson(`/api/lora-library/${encodeURIComponent(back.id)}`, {method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify({dataset})});
-    } catch (error) { stage = "dataset"; window.pendingLorasNote = `The dataset “${String(dataset).replace(/^\d+_/, "")}” was saved, but it could not be added to the LoRA. ${errorText(error)} Choose it in the dataset list.`; }
-    window.lorasOpen(window.loraFlowLogic.routeHash(back.id, stage));
-  };
-
   // Training from elsewhere (Datasets "Train", TagPilot "Save & open guided training", a run in the jobs tray)
   // opens the Runs stage of the LoRA that owns the run, or of the newest LoRA on the dataset (the list is newest first).
   // With none, New LoRA opens with the dataset chosen. A locked Runs stage says which stage comes first.
@@ -215,7 +205,7 @@
     flow().STAGES.forEach((id, n) => {
       const st = states[id], locked = st.state === "locked";
       const current = opts.current === id;
-      const mark = h("span", {class: "lw-mark", "aria-hidden": "true"}, st.state === "done" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : locked ? svg('<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>') : st.state === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : h("span", {text: String(n + 1)}));
+      const mark = h("span", {class: "lw-mark", "aria-hidden": "true"}, st.state === "done" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : locked ? svg('<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>') : st.state === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : st.state === "working" ? svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>') : h("span", {text: String(n + 1)}));
       const body = h("span", {class: "lw-step-t"}, h("strong", {text: flow().STAGE_TITLES[id]}), h("small", {text: st.text}));
       const cls = `lw-step is-${st.state}${current ? " is-here" : ""}`;
       const tip = locked ? st.reason : st.text;
@@ -253,15 +243,17 @@
     } else title = trained && !busy ? h("a", {class: "lp-name lp-namelink", href: `#loras/${lora.id}`, text: lora.name}) : h("div", {class: "lp-name", text: lora.name});
     const next = trained && !busy ? flow().nextStep(lora) : null;
     const percent = trained ? flow().rowProgress(lora) : undefined;
+    const building = trained && !busy ? flow().rowBuild(lora) : undefined;
     const main = h("div", {class: "lp-main"}, title, meta);
     if (trained && !busy) main.append(strip(lora, {compact: true}));
     if (percent !== undefined) main.append(h("div", {class: "lp-run"}, h("div", {class: "lp-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": percent == null ? null : String(Math.round(percent)), "aria-label": `Training ${lora.name}`}, h("span", {style: `width:${percent == null ? 4 : Math.max(2, Math.min(100, percent))}%`})), h("span", {class: "lp-run-t", text: percent == null ? "Starting training" : `Training ${Math.round(percent)}%`})));
+    if (building) main.append(h("div", {class: "lp-run"}, h("div", {class: "lp-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": building.percent == null ? null : String(Math.round(building.percent)), "aria-label": `Making images for ${lora.name}`}, h("span", {style: `width:${building.percent == null ? 4 : Math.max(2, building.percent)}%`})), h("span", {class: "lp-run-t", text: building.text})));
     return h("div", {class: `lp-row${trained && !busy ? " is-flow" : ""}`, role: "listitem", "data-id": lora.id},
       thumb(lora),
       main,
       trained && !busy ? null : h("span", {class: `lp-status ${tone}`, text: label}),
       h("div", {class: "lp-actions"},
-        next ? h("a", {class: `btn lp-next${next.stage === "test" || next.label === "Watch the run" ? "" : " primary"}`, href: flow().routeHash(lora.id, next.stage), "data-key": `next:${lora.id}`, text: next.label}) : null,
+        next ? h("a", {class: `btn lp-next${next.stage === "test" || next.quiet || next.label === "Watch the run" ? "" : " primary"}`, href: flow().routeHash(lora.id, next.stage), "data-key": `next:${lora.id}`, text: next.label}) : null,
         canGenerate(lora) ? h("button", {type: "button", class: "btn lp-gen", "data-key": `gen:${lora.id}`, "aria-label": `Generate with ${lora.name}`, on: {click: () => generateWith(lora)}}, svg(ICON.spark), h("span", {class: "lp-gen-t", text: "Generate"})) : null,
         busy ? null : menu(lora)));
   }

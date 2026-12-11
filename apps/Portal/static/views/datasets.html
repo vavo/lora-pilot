@@ -12,10 +12,6 @@
 <div class="dl-card" id="ds-list" role="list"></div>
 <section id="ds-add" class="dl-sec" aria-label="Add a dataset">
 <div class="ds-entry-options">
-<section class="journey-surface db-intro">
-  <h3>Create a dataset</h3><p>Start with a character description or a photo. Generate different views, check consistency, then caption and tag in TagPilot.</p>
-  <button id="db-open" class="btn primary" type="button" aria-expanded="false" aria-controls="dataset-builder">Create a dataset</button>
-</section>
 <section class="ds-upload-intro">
   <div class="journey-icon" data-nav-icon="datasets" aria-hidden="true"></div>
   <div><h3>Start with your images</h3><p>Upload a ZIP containing your images and optional matching .txt captions.</p>
@@ -24,6 +20,13 @@
   </div>
 </section>
 </div>
+</section>
+<details id="db-fold" class="db-fold">
+<summary>Advanced: build images the classic way</summary>
+<p class="journey-note">This builder makes a dataset on its own, with no LoRA. To make a LoRA from a description, use <a href="#loras/new">New LoRA</a> and “Generate from a description”.</p>
+<section class="journey-surface db-intro">
+  <h3>Create a dataset</h3><p>Start with a character description or a photo. Generate different views, check consistency, then caption and tag in TagPilot.</p>
+  <button id="db-open" class="btn primary" type="button" aria-expanded="false" aria-controls="dataset-builder">Create a dataset</button>
 </section>
 <section id="dataset-builder" class="journey-surface db-builder" hidden aria-labelledby="db-title">
   <h3 id="db-title">Build your training images</h3>
@@ -74,6 +77,7 @@
     <p id="db-compare-error" class="status" role="alert"></p>
   </dialog>
 </section>
+</details>
 <div id="first-lora-guide" data-title="Your first dataset - use this default dataset to train your first LoRA"></div>
 <dialog id="dl-delete" class="dl-dialog" aria-labelledby="dl-delete-title">
   <h3 id="dl-delete-title"></h3>
