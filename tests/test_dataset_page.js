@@ -108,6 +108,19 @@ test('all captioned: the grid says "Use in a new LoRA" and the click opens New L
   assert.deepEqual(B.opened.at(-1), ['#loras/new', '1_ds']);
 });
 
+test('a character dataset (a robot, a mascot) sends subject character, so the builder keeps its design and does not make a person (pod check)', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  button(B, 'Describe your subject').click(); await settle();
+  const kind = byId(B, 'dp-gen-kind'); assert.equal(kind.value, 'person', 'a person is the default, as on New LoRA');
+  kind.value = 'character'; kind.dispatch('change'); await settle();
+  const prompt = byId(B, 'dp-gen-prompt'); prompt.value = 'A friendly brass robot'; prompt.dispatch('input'); await settle();
+  assert.equal(byId(B, 'dp-gen-kind').value, 'character', 'a redraw keeps the choice');
+  for (const c of pending(B.calls, '/api/dataset-builder/preflight')) answer(c, {missing: [], problems: []});
+  await settle(); byId(B, 'dp-start').click(); await settle();
+  const post = pending(B.calls, '/api/dataset-builder/jobs', 'POST')[0];
+  assert.equal(JSON.parse(post.body.m.find(([k]) => k === 'spec')[1]).subject, 'character');
+});
+
 test('Start sends a spec named for the dataset leaf with no lora_id, then shows the build', async () => {
   const B = boot(); await mount(B, row(0, 0));
   button(B, 'Describe your subject').click(); await settle();

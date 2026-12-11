@@ -38,7 +38,7 @@
 
   // What the build stage needs from its host: the spec of a job that fills this dataset, and the page after it saves.
   const core = {get P() { return P; }, send, fill, dsLabel, previewUrl, F, refresh: () => P ? load() : Promise.resolve(), setItem: item => { if (P) { P.item = item; renderStrip(); } },
-    buildSpec: g => ({name: dsLabel(P.folder), trigger: F().buildTrigger({name: dsLabel(P.folder), trigger: ""}), source: "prompt", prompt: String(g.prompt || "").trim(), count: Number(g.count), subject: "person", style: g.style === "illustration" ? "illustration" : "photo"})};
+    buildSpec: g => ({name: dsLabel(P.folder), trigger: F().buildTrigger({name: dsLabel(P.folder), trigger: ""}), source: "prompt", prompt: String(g.prompt || "").trim(), count: Number(g.count), subject: g.kind === "character" ? "character" : "person", style: g.style === "illustration" ? "illustration" : "photo"})};
   const {genState, loadPreflight, genFields, genReady, startBuild, buildStage, activeBuilder} = window.loraBuildStage(core);
   const {photosView} = window.loraPhotosStage(core);
 
@@ -298,7 +298,7 @@
             // The builder saves into 1_<name>, and its name takes letters, digits, _ and - only: another name cannot be filled.
             !BUILD_NAME.test(dsLabel(page.folder)) ? h("p", {class: "lp-note", id: "dp-gen-name", text: "To generate images into it, rename this dataset to letters, digits, _ and - only."})
               : S.gen ? null : h("button", {type: "button", class: "btn", id: "dp-describe", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
-        S.gen ? h("div", {class: "lw-way lw-way-gen"}, genFields(S.gen, "dp-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", id: "dp-start", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
+        S.gen ? h("div", {class: "lw-way lw-way-gen"}, kindField(S.gen), genFields(S.gen, "dp-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", id: "dp-start", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
           h("button", {type: "button", class: "btn lp-quiet", disabled: S.busy, text: "Cancel", on: {click: () => { S.gen = null; draw(); }}}))) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: S.who.href || F().routeHash(S.who.id, "dataset"), text: S.who.id === null ? "Open it" : `Open ${S.who.name}`})] : null) : null);
@@ -311,7 +311,14 @@
       await mount(view);
       if (live(page) && S.photos === view) view.pick();
     }
-    function openGen() { S.gen = genState(); draw(); loadPreflight(S.gen, page, draw); document.getElementById("dp-gen-prompt")?.focus(); }
+    // A dataset has no LoRA kind: the builder needs to know if it keeps a person's face or a character's design.
+    function kindField(g) {
+      const sel = h("select", {class: "lw-select", id: "dp-gen-kind", on: {change: () => { g.kind = sel.value; P.item.kind = g.kind; }}},
+        h("option", {value: "person", text: "A person"}), h("option", {value: "character", text: "A character: a creature, robot, mascot"}));
+      sel.value = g.kind;
+      return h("div", {class: "lw-field lw-field-first"}, h("label", {class: "lw-label", for: "dp-gen-kind", text: "What is it?"}), sel);
+    }
+    function openGen() { S.gen = Object.assign(genState(), {kind: "person"}); P.item.kind = "person"; draw(); loadPreflight(S.gen, page, draw); document.getElementById("dp-gen-prompt")?.focus(); }
     async function startGen() {
       if (S.busy || !genReady(S.gen)) return;
       S.busy = true; S.error = ""; S.status = "Starting your build…"; draw();
