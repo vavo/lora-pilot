@@ -48,6 +48,8 @@ class BuildSpec(BaseModel):
     subject: Literal['person', 'character'] = 'person'
     style: Literal['photo', 'illustration'] = 'photo'
     lora_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')  # The LoRA this build belongs to.
+    # The exact folder to fill, <repeats>_<name>: an empty dataset made on its own page. Without it the build makes 1_<name>.
+    dataset: str | None = Field(default=None, pattern=r'^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
 
 
 class ReferenceChoice(BaseModel):
@@ -65,6 +67,11 @@ class ImageRevision(BaseModel):
 
 class FinishChoice(BaseModel):
     files: list[str] | None = Field(default=None, max_length=100)
+
+
+def destination(spec):
+    """The dataset folder a job saves into: its exact folder, or 1_<name> for a job that has none."""
+    return spec.get('dataset') or '1_' + spec['name']
 
 
 def safe_path(root, *parts):
@@ -182,7 +189,7 @@ class DatasetBuilder:
                         and job['phase'] == 'variations' and not job.get('regenerate_slots') else None)
             item = dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
                         state=state, created_at=job['created_at'], progress=progress, section='datasets',
-                        dataset='1_' + job['spec']['name'])  # The tray opens the page of the dataset it fills.
+                        dataset=destination(job['spec']))  # The tray opens the page of the dataset it fills.
             if job['spec'].get('lora_id'):
                 item.update(lora_id=job['spec']['lora_id'], section='loras')  # The tray opens the LoRA page.
             items.append(item)
@@ -213,15 +220,15 @@ class DatasetBuilder:
                 found[lora_id] = (created, path.parent.name)
         return {lora_id: name for lora_id, (_, name) in found.items()}
 
-    def check_unsaved_build(self, name):
-        """409 when a build for this dataset name is not saved yet. A job file that does not read blocks too: it may be that build."""
+    def check_unsaved_build(self, folder):
+        """409 when a build into this dataset folder is not saved yet. A job file that does not read blocks too: it may be that build."""
         for path in self.root.glob('*/state.json') if self.root.exists() else []:
             try:
                 job = json.loads(path.read_text())
                 spec, status = job.get('spec'), job.get('status')
             except (OSError, ValueError, AttributeError):
                 raise HTTPException(409, 'A saved build could not be read, so this dataset may already have one. Check Datasets and try again.') from None
-            if isinstance(spec, dict) and spec.get('name') == name and status != 'saved':
+            if isinstance(spec, dict) and isinstance(spec.get('name'), str) and destination(spec) == folder and status != 'saved':
                 raise HTTPException(409, 'That dataset name is in use by a build that is not saved yet. Open that build to finish it.')
 
     def check_lora(self, lora_id):
@@ -315,13 +322,19 @@ class DatasetBuilder:
     def create(self, spec, photo):
         with self.lock:
             self.idle()
+            if spec.dataset and spec.lora_id:
+                raise HTTPException(400, 'A LoRA build names its own dataset. Send no dataset folder with a LoRA.')
             records = self.check_lora(spec.lora_id) if spec.lora_id else None
-            target = safe_path(self.workspace, 'datasets', '1_' + spec.name)
+            target = safe_path(self.workspace, 'datasets', destination(spec.model_dump()))
+            if spec.dataset and spec.dataset.split('_', 1)[1] != spec.name:
+                raise HTTPException(400, 'The dataset folder must end with the dataset name.')
+            if spec.dataset and not target.exists():
+                raise HTTPException(409, 'That dataset is not here any more. Open Datasets and try again.')
             if target.exists() and not self.empty_dataset(target):
                 raise HTTPException(409, 'That dataset name already exists and has images. Choose another name.')
             # An empty dataset gets one build: a second could never save, because the first fills the folder.
             if target.exists():
-                self.check_unsaved_build(spec.name)
+                self.check_unsaved_build(target.name)
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -619,7 +632,7 @@ class DatasetBuilder:
         directory = self.directory(job['id'])
         datasets = safe_path(self.workspace, 'datasets')
         datasets.mkdir(parents=True, exist_ok=True)
-        name = '1_' + job['spec']['name']
+        name = destination(job['spec'])
         target = safe_path(datasets, name)
         if target.exists():
             # Recover a crash after publication but before the job state was saved.
@@ -736,6 +749,8 @@ def create_router(workspace, models, invalidate=lambda: None, *, downloads, lora
         try:
             options = BuildSpec.model_validate_json(spec)
         except ValidationError as exc:
+            if any(e['loc'] == ('dataset',) for e in exc.errors()):
+                raise HTTPException(422, 'The dataset folder must be a number, _ and a name of letters, digits, _ and -.') from exc
             if any(e['loc'] == ('lora_id',) for e in exc.errors()):
                 raise HTTPException(422, 'The LoRA id must be 32 lowercase letters or digits.') from exc
             raise HTTPException(422, 'Use a short dataset name and trigger word with letters, numbers or underscores, and 4–100 images.') from exc

@@ -12,7 +12,9 @@
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   const previewUrl = (dataset, file) => `/api/datasets/${enc(dataset)}/preview?file=${enc(file)}`;
   const MIN = 10;
-  const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // BuildSpec.name on the server.
+  const BUILD_FOLDER = /^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // BuildSpec.dataset on the server: <repeats>_<name>.
+  // The folder a job saves into: its exact folder, or 1_<name> for a job that has none (destination() on the server).
+  const jobFolder = spec => typeof spec?.dataset === "string" ? spec.dataset : typeof spec?.name === "string" ? `1_${spec.name}` : null;
   const ICON = {
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', lock: '<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>', warn: '<path d="M12 8v5M12 16.5v.01"/>', busy: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
     edit: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -29,16 +31,17 @@
   }
   const hashOf = (folder, step) => `#datasets/${enc(folder)}${step === "captions" ? "/captions" : ""}`;
 
-  // A dataset's job from GET /jobs: the newest one for this folder that is not a LoRA's and not saved yet.
+  // A dataset's job from GET /jobs: the newest one that saves into exactly this folder, is not a LoRA's and is not saved yet.
+  // 10_robot never takes the job of 1_robot: both have the name robot.
   function ownJob(jobs, folder) {
-    const leaf = dsLabel(folder);
-    return jobs.filter(j => j && typeof j === "object" && typeof j.id === "string" && j.spec?.name === leaf && j.spec.lora_id == null && j.lora_id == null && j.status !== "saved")
+    return jobs.filter(j => j && typeof j === "object" && typeof j.id === "string" && jobFolder(j.spec) === folder && j.spec.lora_id == null && j.lora_id == null && j.status !== "saved")
       .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0] || null;
   }
 
   // What the build stage needs from its host: the spec of a job that fills this dataset, and the page after it saves.
   const core = {get P() { return P; }, send, fill, dsLabel, previewUrl, F, refresh: () => P ? load() : Promise.resolve(), setItem: item => { if (P) { P.item = item; renderStrip(); } },
-    buildSpec: g => ({name: dsLabel(P.folder), trigger: F().buildTrigger({name: dsLabel(P.folder), trigger: ""}), source: "prompt", prompt: String(g.prompt || "").trim(), count: Number(g.count), subject: g.kind === "character" ? "character" : "person", style: g.style === "illustration" ? "illustration" : "photo"})};
+    // The build carries the exact folder, so it fills this dataset and no other of the same name.
+    buildSpec: g => ({name: dsLabel(P.folder), dataset: P.folder, trigger: F().buildTrigger({name: dsLabel(P.folder), trigger: ""}), source: "prompt", prompt: String(g.prompt || "").trim(), count: Number(g.count), subject: g.kind === "character" ? "character" : "person", style: g.style === "illustration" ? "illustration" : "photo"})};
   const {genState, loadPreflight, genFields, genReady, startBuild, buildStage, activeBuilder} = window.loraBuildStage(core);
   const {photosView} = window.loraPhotosStage(core);
 
@@ -295,8 +298,8 @@
         h("div", {class: "lw-ways"},
           h("div", {class: "lw-way"}, h("strong", {text: "My photos"}), h("p", {text: "Upload what you have. You add and check the photos here."}), file),
           h("div", {class: "lw-way"}, h("strong", {text: "Generate from a description"}), h("p", {text: "We make the images, here. You pick a look and watch them come in."}),
-            // The builder saves into 1_<name>, and its name takes letters, digits, _ and - only: another name cannot be filled.
-            !BUILD_NAME.test(dsLabel(page.folder)) ? h("p", {class: "lp-note", id: "dp-gen-name", text: "To generate images into it, rename this dataset to letters, digits, _ and - only."})
+            // The builder saves into <repeats>_<name>, and its name takes letters, digits, _ and - only: another folder cannot be filled.
+            !BUILD_FOLDER.test(page.folder) ? h("p", {class: "lp-note", id: "dp-gen-name", text: "To generate images into it, rename this dataset to letters, digits, _ and - only."})
               : S.gen ? null : h("button", {type: "button", class: "btn", id: "dp-describe", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
         S.gen ? h("div", {class: "lw-way lw-way-gen"}, kindField(S.gen), genFields(S.gen, "dp-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", id: "dp-start", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
           h("button", {type: "button", class: "btn lp-quiet", disabled: S.busy, text: "Cancel", on: {click: () => { S.gen = null; draw(); }}}))) : null,
@@ -343,5 +346,5 @@
     return {el, start: () => S.photos?.start(), stop: () => S.photos?.stop(), update: () => S.photos?.update()};
   }
 
-  window.datasetPage = {show, hide, parseRoute, hashOf, ownJob};
+  window.datasetPage = {show, hide, parseRoute, hashOf, ownJob, jobFolder};
 })();

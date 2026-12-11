@@ -63,11 +63,12 @@ window.loraBuildStage = function (core) {
     try {
       const jobs = await read.json("/api/dataset-builder/jobs");
       const running = (Array.isArray(jobs) ? jobs : []).filter(j => j && F().BUILD_RUNNING.includes(j.status));
-      // A job with no LoRA fills a dataset made on its own page: it is named by that dataset.
-      // Its name is checked like the server's BuildSpec.name before it goes into a link.
-      const own = running.find(j => !j.lora_id && !j.spec?.lora_id && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(j.spec?.name || ""));
+      // A job with no LoRA fills a dataset made on its own page: it links to the exact folder it saves into.
+      // Its name and folder are checked like the server's BuildSpec before they go into a link.
+      const folder = j => typeof j.spec?.dataset === "string" ? j.spec.dataset : `1_${j.spec?.name}`;
+      const own = running.find(j => !j.lora_id && !j.spec?.lora_id && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(j.spec?.name || "") && /^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(folder(j)));
       const live = running.find(j => /^[a-f0-9]{32}$/.test(j.lora_id || ""));
-      if (!live) return own ? {id: null, name: `The dataset “${own.spec.name}”`, href: `#datasets/${encodeURIComponent(`1_${own.spec.name}`)}`} : null;
+      if (!live) return own ? {id: null, name: `The dataset “${own.spec.name}”`, href: `#datasets/${encodeURIComponent(folder(own))}`} : null;
       let name = "";
       try { name = (await read.json(`/api/lora-library/${live.lora_id}`))?.name || ""; } catch (error) { /* the link still works */ }
       return {id: live.lora_id, name: name || "another LoRA"};
