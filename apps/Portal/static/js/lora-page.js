@@ -8,6 +8,11 @@
   // replaceChildren writes the text "null" for a null child; this drops it.
   const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
+  // lora-build-stage.js holds the generate form and the build view. It reads the page through this getter, never a copy.
+  const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage({get P() { return P; }, send, fill, dsLabel, setItem, refresh, F});
+  const previewUrl = (dataset, file) => `/api/datasets/${encodeURIComponent(dataset)}/preview?file=${encodeURIComponent(file)}`;
+  // lora-photos-stage.js holds the photo grid of the Dataset stage and the "My photos" dataset.
+  const {photosView, makeOwnDataset} = window.loraPhotosStage({get P() { return P; }, send, fill, dsLabel, previewUrl, refresh, F});
   const ago = iso => {
     const t = Date.parse(iso || "");
     if (!t) return "";
@@ -15,7 +20,6 @@
     for (const [size, name] of [[31536000, "year"], [2592000, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]]) if (s >= size) { const n = Math.floor(s / size); return `${n} ${name}${n === 1 ? "" : "s"} ago`; }
     return "just now";
   };
-  const previewUrl = (dataset, file) => `/api/datasets/${encodeURIComponent(dataset)}/preview?file=${encodeURIComponent(file)}`;
   // The last line of a run's log: the real reason when the run has no error text.
   const lastLine = detail => [...(detail?.lines || [])].reverse().find(l => String(l).trim() && String(l).length < 300) || "";
   const KIND_LABELS = {person: "Person", character: "Character", style: "Style"};
@@ -53,8 +57,8 @@
   async function show(route, ctx) {
     hide();
     const screen = ctx.screen.latest("lora-page");
-    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: "", writes: 0, note: window.pendingLorasNote || ""};
-    window.pendingLorasNote = null;
+    P = {ctx, sh: ctx.shared, screen, route, root: document.getElementById("lw-root"), item: null, bases: null, stage: null, view: null, menu: false, renaming: false, renameError: "", last: "", writes: 0, note: window.pendingLorasNote || "", noteLink: window.pendingLorasNoteLink || null};
+    window.pendingLorasNote = null; window.pendingLorasNoteLink = null;
     const {h} = P.sh;
     fill(P.root, h("p", {class: "lp-note", text: "Loading…"}));
     if (route.view === "new") return renderNew();
@@ -97,7 +101,7 @@
     P.host = h("div", {class: "lw-stage", id: "lw-stage", "data-stage": stage});
     fill(P.root, P.top, P.host);
     renderTop();
-    if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: P.note}))); P.note = ""; }
+    if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {}, P.note, P.noteLink ? [" ", h("a", {href: P.noteLink.href, text: P.noteLink.text})] : null))); P.note = ""; }
     const st = F().stageStates(item)[stage];
     if (st.state === "locked") {
       const to = F().defaultStage(item);
@@ -109,9 +113,18 @@
     P.host.append(P.view.el);
     P.view.start?.();
     P.screen.poll(async () => {
-      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item))) return;
+      if (!P || P.busy || !(F().runActive(P.item) || stage === "captions" || F().testActive(P.item) || F().builderPolling(P.item))) return;
       await refresh();
     }, 3000);
+  }
+
+  // The stage switched between "images are being made" and the plain dataset view: build it again.
+  function remountStage() {
+    if (!P?.host || !P.view) return;
+    P.view.stop?.();
+    P.view = stageView(P.stage);
+    P.host.replaceChildren(P.view.el);
+    P.view.start?.();
   }
 
   // A GET that started before a write and answers after it holds old data: it is dropped. The next poll reads again.
@@ -191,14 +204,46 @@
   }
 
   // ---- Dataset stage ----
+  // Images being made from a description show the build; every other state shows the plain dataset view.
+  const datasetMode = it => F().builderOwns(it) ? `build:${it.builder.id}` : "plain";
   function datasetStage() {
+    const mode = datasetMode(P.item), jobId = P.item.builder?.id;
+    const view = mode === "plain" ? plainDatasetStage() : buildStage(P.item.builder.id);
+    const update = view.update;
+    // A build view stays while its job is linked and not saved, also when one summary read failed: the job read heals it.
+    const same = it => mode === "plain" ? datasetMode(it) === "plain" : !!jobId && it.builder?.id === jobId && it.builder.status !== "saved" && (datasetMode(it) === mode || !!it.builder.error);
+    return {...view, update: it => { if (!same(it)) remountStage(); else update?.(it); }};
+  }
+  function plainDatasetStage() {
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh, item = P.item;
     // A dataset list that did not load opens no picker: the dataset can still be there.
-    const needsPick = it => !it.dataset || (!it.dataset_info?.error && (!!it.dataset_info?.missing || !it.dataset_info?.images));
-    const S = {list: null, error: "", status: "", busy: false, picking: needsPick(item)};
+    const needsPick = it => !it.dataset || (!it.dataset_info?.error && !!it.dataset_info?.missing);
+    const S = {list: null, error: "", status: "", busy: false, picking: needsPick(item), gen: null, photos: null, edit: false};
     const el = h("section", {class: "lw-card", "aria-label": "Dataset"});
-    const thumbs = info => h("div", {class: "lw-thumbs"}, (info.preview_files || []).map(f => h("img", {src: previewUrl(info.name, f), alt: "", loading: "lazy"})));
+    const hasPhotos = () => !!P.item.dataset && !!P.item.dataset_info && !P.item.dataset_info.missing && !P.item.dataset_info.error;
+    // One photo view per dataset name; it keeps its grid while the item refreshes.
+    function photos() {
+      if (S.photos && S.photos.name !== P.item.dataset) { S.photos.stop(); S.photos = null; }
+      if (!S.photos) {
+        const edit = S.edit; S.edit = false;
+        S.photos = photosView({dataset: P.item.dataset, edit, onChange: () => { S.picking = true; draw(); if (!S.list) loadList(); },
+          switchTo: async name => { S.edit = true; try { await patch({dataset: name}); } catch (error) { S.edit = false; throw error; } }});
+        Promise.resolve().then(() => S.photos?.start());
+      }
+      return S.photos.el;
+    }
+    async function myPhotos() {
+      if (S.busy) return;
+      const id = P.item.id;
+      S.busy = true; S.error = ""; S.status = "Making your photo dataset…"; draw();
+      try {
+        const made = await write(() => makeOwnDataset(page, P.item));
+        if (P !== page || !page.screen.active || P.item.id !== id) return;
+        S.busy = false; S.status = ""; S.picking = false; S.edit = true;
+        setItem(made.item); draw();
+      } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = `The photo dataset was not made. ${P.sh.errorText(error)}`; draw(); }
+    }
 
     async function choose(name) {
       if (S.busy) return;
@@ -230,9 +275,20 @@
         await choose(name);
       } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = `Upload failed. ${P.sh.errorText(error)}`; draw(); }
     }
-    function build() {
-      window.pendingLoraReturn = {id: P.item.id, name: P.item.name};
-      window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
+    function openGen() { S.gen = genState(); draw(); loadPreflight(S.gen, page, draw); document.getElementById("lw-gen-prompt")?.focus(); }
+    async function startGen() {
+      if (S.busy || !genReady(S.gen)) return;
+      const id = P.item.id;
+      S.busy = true; S.error = ""; S.status = "Starting your build…"; draw();
+      try {
+        const made = await startBuild(page, P.item, S.gen);
+        if (P !== page || !page.screen.active || P.item.id !== id) return;
+        S.busy = false; S.status = "";
+        // The job answer is the truth now: the stage shows it at once, and a failed LoRA read after it shows no error.
+        if (F().jobAnswerFor({jobId: made?.id, loraId: id}, made)) setItem({...P.item, builder: F().builderSummary(F().cleanJob(made))});
+        await refresh().catch(() => {});
+        if (P === page && page.screen.active && datasetMode(P.item) === "plain") draw();
+      } catch (error) { if (P !== page || !page.screen.active) return; S.busy = false; S.status = ""; S.error = P.sh.errorText(error); draw(); }
     }
     async function loadList() {
       S.listError = ""; try { const list = await P.screen.json("/api/datasets"); if (!Array.isArray(list)) throw new Error("The answer is not a list."); S.list = list; } catch (error) { if (P !== page || !page.screen.active) return; S.listError = `Your datasets did not load. ${P.sh.errorText(error)}`; S.list = null; }
@@ -240,15 +296,14 @@
     }
     function current() {
       const info = P.item.dataset_info;
-      if (!P.item.dataset) return h("div", {class: "lw-empty"}, h("h2", {text: "Add the images this LoRA learns from"}), h("p", {text: "Pick a dataset you already have, upload a ZIP, or build one from a description or a photo."}));
+      if (P.item.builder?.error && !P.item.dataset) return h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "Your image build did not load."}), h("p", {text: P.item.builder.error}), h("p", {class: "lw-faint", text: "The images may still be there. Try again, or choose another dataset."}),
+        h("button", {type: "button", class: "btn", text: "Try again", on: {click: async () => { const page = P; S.error = ""; try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); } if (P === page) draw(); }}}));
+      if (!P.item.dataset) return h("div", {class: "lw-empty"}, h("h2", {text: "Add the images this LoRA learns from"}), h("p", {text: "Add your own photos, pick a dataset you already have, or generate images from a description."}));
       if (info?.error) return h("div", {class: "lp-box lp-box-warn", role: "alert"}, h("strong", {text: info.error}), h("p", {text: `The dataset “${dsLabel(P.item.dataset)}” can still be there. Try again.`}),
         h("button", {type: "button", class: "btn", text: "Try again", on: {click: async () => { const page = P; S.error = ""; try { await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
           if (P !== page) return; S.picking = needsPick(P.item); draw(); if (S.picking && !S.list) loadList(); }}}));
       if (!info || info.missing) return h("div", {class: "lp-box lp-box-warn", role: "alert"}, h("strong", {text: `The dataset “${dsLabel(P.item.dataset)}” was not found.`}), h("p", {text: "It may have been renamed or deleted. Choose another dataset."}));
-      return h("div", {class: "lw-current"}, thumbs(info), h("div", {class: "lw-current-t"}, h("h2", {text: dsLabel(info.name)}),
-        h("p", {text: info.images ? `${P.sh.plural(info.images, "image", "images")} · ${info.captioned_images} captioned` : "This dataset has no images."}),
-        info.images ? h("div", {class: "lw-actions"}, h("a", {class: "btn primary", href: F().routeHash(P.item.id, F().captionsDone(P.item) ? "train" : "captions"), text: F().captionsDone(P.item) ? "Go to Runs" : `Caption ${P.sh.plural(F().uncaptioned(P.item), "image", "images")}`}),
-          S.picking ? null : h("button", {type: "button", class: "btn", text: "Change dataset", on: {click: () => { S.picking = true; draw(); if (!S.list) loadList(); }}})) : null));
+      return photos();
     }
     function picker() {
       const rows = (S.list || []).map(d => h("div", {class: "lw-ds", "data-dataset": d.name},
@@ -259,17 +314,23 @@
       return h("div", {class: "lw-pick"},
         h("div", {class: "lw-pick-head"}, h("h2", {text: item.dataset ? "Change the dataset" : "Choose images"}), P.item.dataset && P.item.dataset_info && !P.item.dataset_info.missing ? h("button", {type: "button", class: "btn lp-quiet", text: "Cancel", on: {click: () => { S.picking = false; draw(); }}}) : null),
         h("div", {class: "lw-ways"},
+          h("div", {class: "lw-way"}, h("strong", {text: "My photos"}), h("p", {text: "Upload what you have. You add and check the photos here."}), h("button", {type: "button", class: "btn", id: "lw-myphotos", "aria-disabled": S.busy ? "true" : null, text: "Add my photos", on: {click: myPhotos}})),
           h("div", {class: "lw-way"}, h("strong", {text: "Upload a ZIP"}), h("p", {text: "Images, and optional .txt captions with the same names."}), file, h("button", {type: "button", class: "btn", disabled: S.busy, text: "Choose a ZIP", on: {click: () => file.click()}})),
-          h("div", {class: "lw-way"}, h("strong", {text: "Build one"}), h("p", {text: "Make images from a description or a photo. You come back here to caption them."}), h("button", {type: "button", class: "btn", disabled: S.busy, text: "Build a dataset", on: {click: build}}))),
+          h("div", {class: "lw-way"}, h("strong", {text: "Generate from a description"}), h("p", {text: "We make the images, here. You pick a look and watch them come in."}), S.gen ? null : h("button", {type: "button", class: "btn", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
+        S.gen ? h("div", {class: "lw-way lw-way-gen"}, genFields(S.gen, "lw-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
+          h("button", {type: "button", class: "btn lp-quiet", disabled: S.busy, text: "Cancel", on: {click: () => { S.gen = null; draw(); }}}))) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         h("h3", {class: "lw-sub", text: "Or use a dataset you have"}),
-        S.listError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.listError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.listError = ""; draw(); loadList(); }}})) : S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}));
+        S.listError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.listError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.listError = ""; draw(); loadList(); }}})) : S.list == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : S.list.length ? h("div", {class: "lw-dslist"}, rows) : h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or generate one."}));
     }
     function draw() {
+      const spot = el.contains(document.activeElement) ? document.activeElement.id : "", at = document.activeElement?.selectionStart;
       fill(el, current(), S.picking ? picker() : null, S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null);
+      const again = spot && document.getElementById(spot);
+      if (again) { again.focus({preventScroll: true}); try { if (at != null) again.setSelectionRange(at, at); } catch (e) { /* not a text field */ } }
     }
     draw();
-    return {el, start: () => { if (S.picking) loadList(); }, update: () => { if (!S.busy && !S.picking) draw(); }};
+    return {el, start: () => { if (S.picking) loadList(); }, update: () => { if (S.photos && S.photos.name !== P.item.dataset) draw(); else if (!S.busy && !S.picking && !S.photos) draw(); else S.photos?.update(); }, stop: () => S.photos?.stop()};
   }
 
   // ---- Captions stage: TagPilot in the page ----
@@ -634,13 +695,13 @@
   // ---- New LoRA ----
   async function renderNew() {
     const {h, svg} = P.sh, screen = P.screen;
-    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, base: "", source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: ""};
-    const root = P.root;
+    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, base: "", source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: "", gen: genState()};
+    const page = P, root = P.root;
     const slugTrigger = name => { const t = name.replace(/[^A-Za-z0-9]/g, "").toLowerCase().replace(/^[0-9]+/, "").slice(0, 36); return t ? `${t}xp` : ""; };
     const nameBad = () => !S.name.trim() ? "Type a name." : S.name.trim().length > 80 ? "Use up to 80 characters." : "";
     const triggerBad = () => S.trigger && !TRIGGER.test(S.trigger) ? "Start with a letter. Use letters, digits and _ only. Up to 40 characters." : "";
     const baseOf = () => (S.bases || []).find(b => b.id === S.base);
-    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || S.dataset) && (S.source !== "upload" || S.file);
+    const canCreate = () => !S.busy && !nameBad() && !triggerBad() && (S.source !== "existing" || (S.dataset && Array.isArray(S.datasets))) && (S.source !== "upload" || S.file) && (S.source !== "generate" || genReady(S.gen));
     const mount = h("div", {class: "lw-new"});
     fill(root, crumb("New LoRA"), h("header", {class: "lw-newhead"}, h("h1", {text: "New LoRA"}), h("p", {class: "lp-sub", text: "Three questions. Then you land on its page, one stage at a time."})), mount);
 
@@ -657,7 +718,7 @@
       if (!screen.active) return;
       // A chosen dataset that was deleted or renamed meanwhile is not kept: Create would only fail.
       if (S.dataset && Array.isArray(S.datasets) && !S.datasets.some(d => d.name === S.dataset)) {
-        S.error = `The dataset “${S.dataset.replace(/^\d+_/, "")}” is no longer in your library. Choose another one.`;
+        if (S.source === "existing") S.error = `The dataset “${S.dataset.replace(/^\d+_/, "")}” is no longer in your library. Choose another one.`;
         S.dataset = "";
       }
       draw();
@@ -677,10 +738,29 @@
         }
         S.status = "Creating your LoRA…"; draw();
         const item = await send(screen, "/api/lora-library", "POST", F().createBody({name: S.name, kind: S.kind, trigger: S.trigger, family: S.family, base_model: S.base, dataset}));
-        if (S.source === "build") {
-          window.pendingLoraReturn = {id: item.id, name: item.name};
-          history.replaceState(null, "", F().routeHash(item.id, "dataset"));
-          window.loadSection("datasets").then(mounted => { if (mounted) document.getElementById("db-open")?.click(); });
+        if (S.source === "generate") {
+          // The LoRA exists now. When the build does not start, its Dataset stage opens with the reason and the form to try again.
+          S.status = "Starting your build…"; draw();
+          try { await startBuild(page, item, S.gen); }
+          catch (error) {
+            if (P !== page || !screen.active) return;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`;
+            P.ctx.go(F().routeHash(item.id, "dataset")); return;
+          }
+          if (P !== page || !screen.active) return;
+          P.ctx.go(F().routeHash(item.id, "dataset"));
+          return;
+        }
+        if (S.source === "photos") {
+          // The LoRA exists now. Without its dataset, the Dataset stage opens with the reason and "My photos" to try again.
+          S.status = "Making your photo dataset…"; draw();
+          try { await makeOwnDataset(page, item); }
+          catch (error) {
+            if (P !== page || !screen.active) return;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its photo dataset was not. ${P.sh.errorText(error)} Choose “Add my photos” to try again.`;
+          }
+          if (P !== page || !screen.active) return;
+          P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
         P.ctx.go(F().routeHash(item.id, F().landingStage(item)));
@@ -691,15 +771,20 @@
       return h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "What are you making?"}, KINDS.map(([id, label, text]) => h("button", {type: "button", role: "radio", class: `lw-opt${S.kind === id ? " is-on" : ""}`, "aria-checked": String(S.kind === id), "data-kind": id, on: {click: () => { S.kind = id; draw(); }}}, h("strong", {text: label}), h("small", {text}))));
     }
     function sourceCards() {
-      const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); draw(); }}}, h("strong", {text: label}), h("small", {text}));
-      const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or build one."}) : (() => {
+      const opt = (id, label, text) => h("button", {type: "button", role: "radio", class: `lw-opt${S.source === id ? " is-on" : ""}`, "aria-checked": String(S.source === id), "data-source": id, on: {click: () => { S.source = S.source === id ? "" : id; if (S.source === "existing" && !S.datasets) loadDatasets(); if (S.source === "generate" && !S.gen.pf && !S.gen.pfError) loadPreflight(S.gen, page, draw); draw(); }}}, h("strong", {text: label}), h("small", {text}));
+      const detail = S.source === "existing" ? (S.datasetsError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {text: S.datasetsError}), h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => { S.datasetsError = ""; draw(); loadDatasets(); }}})) : S.datasets == null ? h("p", {class: "lp-note", text: "Loading your datasets…"}) : !S.datasets.length ? h("p", {class: "lp-note", text: "You have no datasets yet. Upload a ZIP or generate one."}) : (() => {
         const sel = h("select", {class: "lw-select", id: "lw-dataset", "aria-label": "Dataset", on: {change: () => { S.dataset = sel.value; S.error = ""; draw(); }}}, h("option", {value: "", text: "Choose a dataset…"}), S.datasets.map(d => h("option", {value: d.name, text: `${dsLabel(d.name)} · ${P.sh.plural(d.images || 0, "image", "images")}`})));
-        sel.value = S.dataset; return sel;
-      })()) : S.source === "upload" ? (() => {
+        sel.value = S.dataset;
+        // An empty dataset has nothing to train on yet: add photos to it on the next screen, or have images made instead.
+        const empty = S.dataset && S.datasets.find(d => d.name === S.dataset)?.images === 0;
+        return empty ? h("div", {}, sel, h("div", {class: "lw-dropzone", id: "lw-empty-ds"}, h("p", {class: "lp-note", text: `“${dsLabel(S.dataset)}” has no images yet. You add your photos to it on the next screen.`}),
+          h("button", {type: "button", class: "btn", id: "lw-empty-gen", text: "Generate from a description instead", on: {click: () => { S.source = "generate"; S.dataset = ""; if (!S.gen.pf && !S.gen.pfError) loadPreflight(S.gen, page, draw); draw(); document.getElementById("lw-ngen-prompt")?.focus(); }}}))) : sel;
+      })()) : S.source === "photos" ? h("div", {class: "lw-dropzone"}, h("p", {class: "lp-note", text: "You add and check your photos on the next screen. 20–40 photos of one subject work best (10 at least)."}),
+        h("button", {type: "button", class: "btn lp-quiet", id: "lw-zip-link", text: "I have a ZIP instead", on: {click: () => { S.source = "upload"; draw(); }}})) : S.source === "upload" ? (() => {
         const file = h("input", {type: "file", accept: ".zip,application/zip", hidden: true, on: {change: event => { S.file = event.target.files[0] || null; draw(); }}});
-        return h("div", {class: "lw-fileline"}, file, h("button", {type: "button", class: "btn", text: S.file ? "Choose another ZIP" : "Choose a ZIP", on: {click: () => file.click()}}), h("span", {class: "lp-note", text: S.file ? S.file.name : "Images, and optional .txt captions with the same names."}));
-      })() : S.source === "build" ? h("p", {class: "lp-note", text: "We create the LoRA, then open the dataset builder. When you save the images, you come back to its Captions."}) : null;
-      return h("div", {}, h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "Where do the images come from?"}, opt("existing", "An existing dataset", "Reuse one from your library."), opt("upload", "Upload a ZIP", "Images you already have."), opt("build", "Build one", "From a description or a photo.")), detail ? h("div", {class: "lw-source-detail"}, detail) : null,
+        return h("div", {class: "lw-fileline"}, file, h("button", {type: "button", class: "btn", text: S.file ? "Choose another ZIP" : "Choose a ZIP", on: {click: () => file.click()}}), h("span", {class: "lp-note", text: S.file ? S.file.name : "Images, and optional .txt captions with the same names."}), h("button", {type: "button", class: "btn lp-quiet", text: "Use my photos instead", on: {click: () => { S.source = "photos"; S.file = null; draw(); }}}));
+      })() : S.source === "generate" ? genFields(S.gen, "lw-ngen", draw) : null;
+      return h("div", {}, h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "Where do the images come from?"}, opt("generate", "Generate from a description", "We make them. About 4 min each."), opt("photos", "My photos", "Upload what you have."), opt("existing", "An existing dataset", "Reuse one from your library.")), detail ? h("div", {class: "lw-source-detail"}, detail) : null,
         !S.source ? h("p", {class: "lw-faint", text: "Not sure yet? Skip this. You choose the images on the next screen."}) : null);
     }
     function baseBlock() {
@@ -712,7 +797,7 @@
     function preflight() {
       const base = baseOf();
       const line = (tone, title, text) => h("li", {class: `lw-pf is-${tone}`}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: title}), h("p", {text})));
-      const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "build" ? "Built in the next step" : "";
+      const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "photos" ? "Your photos, added on the next screen" : S.source === "generate" ? `${S.gen.count || "?"} images, made for you` : "";
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
           S.bases == null ? line("wait", "Checking base models…", "") : !base ? line("warn", "No base model", "Install one in Models before you train.")
@@ -722,7 +807,7 @@
         base && !base.installed ? h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Open Models"}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
-        h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : "Create LoRA", on: {click: create}}));
+        h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : S.source === "generate" ? "Create LoRA and make images" : "Create LoRA", on: {click: create}}));
     }
     function draw() {
       const active = document.activeElement, id = active?.id, pos = active?.selectionStart;

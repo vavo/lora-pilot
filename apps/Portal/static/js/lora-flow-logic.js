@@ -33,6 +33,9 @@
   const uncaptioned = item => hasImages(item) ? Math.max(0, info(item).images - info(item).captioned_images) : 0;
   // Train unlocks when every image has a caption.
   const captionsDone = item => hasImages(item) && info(item).captioned_images === info(item).images;
+  const PHOTO_MIN = 10;
+  // A LoRA asks for more photos only before its first run: one that has trained keeps its run and checkpoint steps.
+  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !runActive(item) && !hasCheckpoint(item) && !(item.run_count > 0) && !(item.checkpoint_count > 0);
   const runActive = item => item.status === "training" || ACTIVE_RUN.includes(item.latest_run?.status);
   const hasCheckpoint = item => !!item.checkpoint && item.status !== "empty" && item.status !== "failed";
   const chosen = item => !!item.checkpoint?.chosen;
@@ -43,10 +46,13 @@
   function stageStates(item) {
     const i = info(item);
     const out = {};
-    if (!item.dataset) out.dataset = {state: "current", text: "No dataset yet"};
+    if (builderOwns(item)) out.dataset = {state: BUILD_RUNNING.includes(item.builder.status) ? "working" : "current", text: buildStatusText(item.builder)};
+    else if (item.builder?.error && !item.dataset) out.dataset = {state: "warn", text: item.builder.error};
+    else if (!item.dataset) out.dataset = {state: "current", text: "No dataset yet"};
     else if (datasetError(item)) out.dataset = {state: "warn", text: datasetError(item)};
     else if (!i || i.missing) out.dataset = {state: "warn", text: "Dataset not found"};
     else if (!i.images) out.dataset = {state: "warn", text: "No images in it"};
+    else if (fewPhotos(item)) out.dataset = {state: "warn", text: `${plural(i.images, "image", "images")}, add ${PHOTO_MIN - i.images}+`};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
     if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
@@ -71,12 +77,17 @@
     else if (item.test?.status === "failed" || item.test?.status === "unavailable") out.test = {state: "warn", text: "Last test failed"};
     else if (item.test?.status === "unreadable") out.test = {state: "warn", text: item.test.error || "The saved test did not load."};
     else out.test = {state: chosen(item) ? "current" : "todo", text: "Not tested yet"};
+    // Images that are still being made hold back Captions and Runs, until the dataset is saved.
+    if (builderOwns(item)) {
+      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
+      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
+    }
     return out;
   }
   // The stage the user should work on now: the first current or warning stage, else the last.
   function currentStage(item) {
     const states = stageStates(item);
-    return STAGES.find(s => states[s].state === "current" || states[s].state === "warn") || "test";
+    return STAGES.find(s => ["current", "warn", "working"].includes(states[s].state)) || "test";
   }
   // The stage a LoRA page opens on when the route has none.
   const defaultStage = currentStage;
@@ -84,7 +95,10 @@
   // The one button of a list row. null when nothing is left to do or the LoRA is downloaded.
   function nextStep(item) {
     if (item.source !== "trained" || item.status === "deleting") return null;
+    if (builderOwns(item)) return buildNext(item);
+    if (item.builder?.error && !item.dataset) return {label: "Check the build", stage: "dataset"};
     if (datasetError(item)) return {label: "Check the dataset", stage: "dataset"};
+    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more photos` : "Add photos", stage: "dataset"};
     if (!item.dataset || !hasImages(item)) return {label: "Add a dataset", stage: "dataset"};
     if (!captionsDone(item)) { const n = uncaptioned(item); return {label: `Caption ${plural(n, "image", "images")}`, stage: "captions"}; }
     if (runActive(item)) return {label: "Watch the run", stage: "train"};
@@ -140,6 +154,171 @@
     else if (t?.elapsed_seconds != null) parts.push(`${formatDuration(t.elapsed_seconds)} so far`);
     return parts.join(" · ");
   }
+
+
+  // ---- Dataset build: images made from a description (the dataset builder job of a LoRA) ----
+  // item.builder is null, {id, error}, or {id, status, phase, made, total, accepted, trial_approved}. A job has the same fields and more.
+  const BUILD_RUNNING = ["preparing", "generating_reference", "generating", "checking", "pausing"];
+  const BUILD_WAITING = ["reference_review", "trial_review", "review"];
+  // The build owns the Dataset stage while it works or waits for you. A paused or failed one owns it only while the LoRA has no dataset.
+  function builderOwns(item) {
+    const b = item.builder;
+    if (!b || b.error || b.status === "saved") return false;
+    return BUILD_RUNNING.includes(b.status) || BUILD_WAITING.includes(b.status) || !item.dataset;
+  }
+  // Which page the Dataset stage shows for a job. Every status has one; an unknown one shows its message.
+  function buildView(job) {
+    const {status, phase} = job || {};
+    switch (status) {
+      case "failed": return "failed";
+      case "saved": return "done";
+      case "paused": return "paused";
+      case "pausing": return "pausing";
+      case "preparing": return "setup";
+      case "generating_reference": return "takes-run";
+      // A full job with no take yet is still making them. A list summary has no references field and says "pick a take".
+      case "reference_review": return "references" in job && !(Array.isArray(job.references) && job.references.some(f => typeof f === "string" && f)) ? "takes-run" : "takes";
+      case "trial_review": return "trial";
+      case "review": return "review";
+      case "generating": case "checking":
+        return phase === "setup" ? "setup" : phase === "reference" ? "takes-run" : job.trial_approved === false ? "trial-run" : "making";
+      default: return "unknown";
+    }
+  }
+  const finite = v => Number.isFinite(v) ? v : null;
+  // made and total from a summary or a job. null when the answer has no number: no text says "0 of 0".
+  function buildNumbers(b) {
+    const items = Array.isArray(b.items) ? b.items : null;
+    return {made: finite(b.made) ?? (items ? items.filter(x => x && x.file).length : null), total: finite(b.total) ?? (items ? items.length : null)};
+  }
+  function buildStatusText(b) {
+    const {made, total} = buildNumbers(b), known = made != null && total > 0;
+    switch (buildView(b)) {
+      case "setup": return "Setting up";
+      case "takes-run": return "Making your takes";
+      case "takes": return "Pick a take";
+      case "trial-run": return "Making trial images";
+      case "trial": return "Check 3 trial images";
+      case "making": return known ? `Making ${made} of ${total}` : "Making images";
+      case "pausing": return "Pausing…";
+      case "paused": return known ? `Paused at ${made} of ${total}` : "Paused";
+      case "review": return made != null ? `Review ${plural(made, "image", "images")}` : "Review images";
+      case "failed": return "Build failed";
+      case "done": return "Images saved";
+      default: return "Building";
+    }
+  }
+  function buildNext(item) {
+    const b = item.builder, {made, total} = buildNumbers(b);
+    const label = {setup: "Watch setup", "takes-run": "Watch your takes", takes: "Pick a take", "trial-run": "Watch the trial", trial: "Review 3 trial images", making: made != null && total > 0 ? `Making ${made} of ${total}` : "Making images",
+      pausing: "Pausing…", paused: "Resume making images", review: made != null ? `Review ${plural(made, "image", "images")}` : "Review images", failed: "See what went wrong"}[buildView(b)] || "Open the build";
+    // Work in progress is a quiet button; a step that waits for you is the primary one.
+    return {label, stage: "dataset", quiet: BUILD_RUNNING.includes(b.status)};
+  }
+  // A row's bar while images are made. percent is null before the first image.
+  function rowBuild(item) {
+    const b = item.builder;
+    if (!builderOwns(item) || !BUILD_RUNNING.includes(b.status) || b.status === "pausing") return undefined;
+    const view = buildView(b), {made, total} = buildNumbers(b), limit = view === "trial-run" ? 3 : total;
+    return {percent: (view === "making" || view === "trial-run") && made != null && limit > 0 ? Math.min(100, 100 * made / limit) : null, text: buildStatusText(b)};
+  }
+  // The list and the page poll a build that works or waits for you. A saved or user-less job needs no poll.
+  // The short form of a job that a LoRA record shows (builder in GET /api/lora-library/{id}).
+  const builderSummary = job => ({id: job.id, status: job.status, phase: job.phase, made: (job.items || []).filter(x => x.file).length, total: (job.items || []).length,
+    accepted: job.accepted_count ?? 0, trial_approved: job.trial_approved});
+  const buildRunning = item => !!item.builder && !item.builder.error && BUILD_RUNNING.includes(item.builder.status);
+  // A job that is linked and not saved is read again, also after one read failed: the error heals when the job answers.
+  const builderPolling = item => !!item.builder?.id && item.builder.status !== "saved";
+
+  function buildCounts(job) {
+    const items = job.items || [];
+    const made = items.filter(x => x.file).length, total = items.length || job.spec?.count || 0;
+    const making = job.busy_slot != null ? 1 : 0;
+    return {total, made, making, left: Math.max(0, total - made - making), kept: items.filter(x => x.file && x.accepted).length};
+  }
+  // What Save sends: the server keeps an image when it is accepted and a check or you looked at it.
+  const keptFiles = job => (job.items || []).filter(x => x.file && x.accepted && (x.review || x.user_reviewed)).map(x => x.file);
+  // The three trial images to keep before the rest are made, and the ones to redo.
+  const trialItems = job => (job.items || []).slice(0, 3);
+  // "Looks right" keeps the trial images the check flagged, because that is your decision. It never overrides an image you excluded yourself.
+  const trialToKeep = job => trialItems(job).filter(x => x.file && !x.accepted && !x.user_reviewed);
+  const trialExcluded = job => trialItems(job).filter(x => x.file && !x.accepted && x.user_reviewed);
+  function friendlyWarning(text) {
+    const w = String(text || "");
+    if (w.startsWith("Identity uncertain:")) return "The subject could not be matched with confidence. Compare it with your take before you keep it.";
+    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The subject may look different from your take. Check its defining features.";
+    return w;
+  }
+  const shotLabel = shot => { const t = String(shot || "").split(", ")[0].trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
+
+  // A job answer counts only for the job and the LoRA it was asked for.
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  // A job answer with every list as a list and every item as an object. A broken field never throws on screen.
+  function cleanJob(job) {
+    if (!isObj(job)) return null;
+    const items = (Array.isArray(job.items) ? job.items : []).map((x, i) => isObj(x)
+      ? {...x, slot: Number.isInteger(x.slot) ? x.slot : i, warnings: Array.isArray(x.warnings) ? x.warnings.filter(w => typeof w === "string") : typeof x.warnings === "string" ? [x.warnings] : []}
+      : {slot: i, warnings: []});
+    return {...job, items, references: (Array.isArray(job.references) ? job.references : []).filter(f => typeof f === "string" && f),
+      regenerate_slots: Array.isArray(job.regenerate_slots) ? job.regenerate_slots.filter(Number.isInteger) : [], busy_slot: Number.isInteger(job.busy_slot) ? job.busy_slot : null,
+      spec: isObj(job.spec) ? job.spec : {}, message: typeof job.message === "string" ? job.message : ""};
+  }
+  const jobAnswerFor = (sent, job) => isObj(job) && typeof sent.jobId === "string" && sent.jobId !== "" && job.id === sent.jobId && (job.lora_id == null || job.lora_id === sent.loraId);
+
+  // ---- Time left: from your own last images when there are some, else a typical image ----
+  const TYPICAL_IMAGE_SECONDS = 240;
+  const newPace = () => ({made: null, changedAt: null, samples: []});
+  // One reading of a job (status, made, at in ms). A sample is the time between two readings that each saw a new image while it generated.
+  function paceStep(pace, o) {
+    let {changedAt, samples} = pace;
+    if (o.status !== "generating") changedAt = null;
+    else {
+      if (changedAt != null && pace.made != null && o.made > pace.made) {
+        const sec = (o.at - changedAt) / 1000 / (o.made - pace.made);
+        if (sec >= 1 && sec < 3600) samples = [...samples, sec].slice(-5);
+      }
+      if (pace.made == null || o.made > pace.made || changedAt == null) changedAt = o.at;
+    }
+    return {made: o.made, changedAt, samples};
+  }
+  function imagePace(pace) {
+    const s = [...(pace?.samples || [])].sort((a, b) => a - b);
+    if (s.length >= 2) return {seconds: s[Math.floor(s.length / 2)], basis: `your last ${s.length + 1} images`};
+    return {seconds: TYPICAL_IMAGE_SECONDS, basis: "a typical 4 min per image on an RTX 3090"};
+  }
+  // "~1 h 9 min" for this many images to go, with what the number is based on. text is "" with nothing to make.
+  function buildEta(images, pace) {
+    const p = imagePace(pace);
+    return {text: images > 0 ? `~${formatDuration(images * p.seconds)}` : "", basis: p.basis, seconds: images * p.seconds};
+  }
+  const staleText = (okAt, now) => okAt ? `Last update ${formatDuration((now - okAt) / 1000)} ago.` : "No update yet.";
+
+  // ---- The job request ----
+  const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+  const countProblem = n => Number.isInteger(Number(n)) && Number(n) >= 4 && Number(n) <= 100 && String(n).trim() !== "" ? "" : "Use a whole number from 4 to 100.";
+  const countNote = n => !countProblem(n) && Number(n) < 10 ? "Fewer than 10 images rarely teach a LoRA well. You can still make them." : "";
+  const slugName = text => String(text || "").normalize("NFKD").replace(/[^\x00-\x7F]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 60).toLowerCase();
+  // The dataset name: the LoRA's output slug, then _2, _3 … while a dataset of that name exists. taken holds names without the "1_" prefix.
+  function buildName(item, taken) {
+    const base = BUILD_NAME.test(item.output_names?.[0] || "") ? item.output_names[0] : slugName(item.name) || "lora";
+    const used = new Set(taken || []);
+    let name = base, n = 2;
+    while (used.has(name)) name = `${base.slice(0, 60)}_${n++}`;
+    return name;
+  }
+  const TRIGGER_OK = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+  const buildTrigger = item => TRIGGER_OK.test(item.trigger || "") ? item.trigger : (() => { const t = String(item.name || "").replace(/[^A-Za-z0-9]/g, "").toLowerCase().replace(/^[0-9]+/, "").slice(0, 36); return t ? `${t}xp` : "subjectxp"; })();
+  // A style LoRA has no "style" subject in the builder: it keeps the design like a character does.
+  function buildBody(item, form, name) {
+    return {name, trigger: buildTrigger(item), source: "prompt", prompt: String(form.prompt || "").trim(), count: Number(form.count),
+      subject: item.kind === "person" || !item.kind ? "person" : "character", style: form.style === "illustration" ? "illustration" : "photo", lora_id: item.id};
+  }
+  // The server's text for a second build gets a plain reason first.
+  // who: {name} of the LoRA that is making images now, when it is known.
+  const buildErrorText = (text, who) => /already running/i.test(text)
+    ? (who?.name ? `Only one LoRA makes images at a time. “${who.name}” is making its images now.` : `Only one LoRA makes images at a time. Another LoRA is making its images now. ${text}`) : text;
+  // The trial images that can be made again: they have a file and one try left.
+  const trialRedoable = job => trialItems(job).filter(x => x.file && !(x.attempts >= 3));
 
   // ---- Request bodies ----
   const FAMILIES = [["sdxl", "SDXL"], ["sd15", "SD 1.5"], ["flux1", "FLUX.1"], ["sd35_medium", "SD 3.5 Medium"], ["sd35_large", "SD 3.5 Large"], ["anima", "Anima"], ["lumina2", "Lumina-Image 2.0"], ["hunyuan_image21", "HunyuanImage 2.1"]];
@@ -293,7 +472,8 @@
     return out;
   }
 
-  window.loraFlowLogic = {STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
+  window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+    newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,

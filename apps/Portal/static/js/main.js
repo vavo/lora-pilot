@@ -236,7 +236,7 @@ contentEl?.addEventListener("click", async event => {
   if (!control) return;
   event.preventDefault();
   const mounted = await loadSection(control.dataset.openSection);
-  if (mounted && control.dataset.openBuilder !== undefined) document.getElementById('db-open')?.click();
+  if (mounted && control.dataset.openBuilder !== undefined) { document.getElementById('db-fold')?.setAttribute('open', ''); document.getElementById('db-open')?.click(); }
 });
 
 // Back and Forward between a LoRA page and another section: #loras/… opens the LoRAs section with that route.

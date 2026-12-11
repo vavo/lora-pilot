@@ -8,6 +8,8 @@ window.initDatasets = async function (screen = window.createScreenLifecycle()) {
   dsList = []; dsQuery = ""; dsMenu = null; dsRenaming = null; dsRenameError = ""; dsNote = ""; dsDel = null;
   wireLibrary(screen);
   wireUpload();
+  // A job from the jobs tray opens the classic builder, so its fold opens first.
+  if (window.pendingDatasetJob) document.getElementById("db-fold")?.setAttribute("open", "");
   window.initDatasetBuilder?.(screen);
   window.firstLora.init(screen);
   await loadDatasets();
@@ -134,7 +136,9 @@ function datasetRow(d) {
   }
   const names = (d.used_by || []).map(x => x.name);
   const used = dsEl("div", { class: `dl-used${names.length ? " is-used" : ""}`, title: names.join(", ") || null, text: datasetUsedLine(d) });
-  return dsEl("div", { class: "dl-row", role: "listitem", "data-name": d.name }, info, used, dsEl("div", { class: "dl-actions" }, datasetMenu(d, label)));
+  // An empty dataset gets its next step in the row (v6): a new LoRA on it, where you add photos or generate images.
+  const start = !d.images ? dsEl("button", { type: "button", class: "btn", "data-key": `use:${d.name}`, text: "Use in a new LoRA", "aria-label": `Use ${label} in a new LoRA`, on: { click: () => openNewLora(d.name) } }) : null;
+  return dsEl("div", { class: "dl-row", role: "listitem", "data-name": d.name }, info, used, dsEl("div", { class: "dl-actions" }, start, datasetMenu(d, label)));
 }
 
 function datasetMenu(d, label) {
@@ -336,9 +340,6 @@ function tagpilotUrl(datasetName) {
 }
 
 function openTagpilotDataset(name, image = '', fromBuilder = false) {
-  // A LoRA waits for the builder: the builder's saved dataset goes on it, and its Captions stage opens instead.
-  const back = fromBuilder && window.pendingLoraReturn;
-  if (back && window.lorasReturn) { window.pendingLoraReturn = null; window.lorasReturn(back, name); return; }
   window.pendingTagDataset = name;
   window.pendingTagImage = image;
   window.pendingTagTrigger = window.firstLora?.current?.dataset === name ? window.firstLora.current.trigger_word : '';
@@ -375,6 +376,12 @@ function wireUpload() {
   }
 }
 
+// New LoRA, with this dataset chosen when there is one. Making images happens there (v6), never on this page.
+function openNewLora(name = "") {
+  window.pendingNewLoraDataset = name || null;
+  window.lorasOpen("#loras/new");
+}
+
 function openTrainingDataset(name) {
   window.lorasTrain({dataset: name});
 }
@@ -382,15 +389,9 @@ function openTrainingDataset(name) {
 function wireLibrary(screen) {
   const search = document.getElementById("ds-search");
   search?.addEventListener("input", () => { dsQuery = search.value; renderDatasets(); });
-  document.getElementById("ds-new")?.addEventListener("click", () => {
-    const target = document.getElementById("ds-add");
-    target?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-    document.getElementById("db-open")?.focus({ preventScroll: true });
-  });
+  document.getElementById("ds-new")?.addEventListener("click", () => openNewLora());
   document.getElementById("dl-delete")?.addEventListener("close", () => { const opener = dsDel?.opener; dsDel = null; opener?.isConnected && opener.focus(); });
   const onDoc = event => { if (dsMenu && !event.target.closest?.(".lp-menuwrap")) { dsMenu = null; renderDatasets(); } };
   document.addEventListener("click", onDoc);
-  // A builder hand-off from a LoRA ends when the user leaves Datasets without saving.
-  screen.onCleanup(() => { window.pendingLoraReturn = null; });
   screen.onCleanup(() => { document.removeEventListener("click", onDoc); const dialog = document.getElementById("dl-delete"); if (dialog?.open) dialog.close(); });
 }

@@ -68,7 +68,8 @@ def run_of_path(rel):
 
 class LoraRecords:
     def __init__(self, workspace, models, queue, generate_jobs=lambda: [], comfy_queue=read_comfy_queue,
-                 owned_paths=lambda: set(), datasets=lambda: {}, publish=None):
+                 owned_paths=lambda: set(), datasets=lambda: {}, publish=None,
+                 builder=None, builder_links=lambda: {}):
         self.workspace, self.models = Path(workspace), Path(models)
         self.root = self.workspace / 'config/loras'
         self.folder = self.models / 'loras'
@@ -76,6 +77,8 @@ class LoraRecords:
         self.comfy_queue, self.owned_paths = comfy_queue, owned_paths
         # datasets() -> {dir name: {images, captioned_images, preview_files}}; publish(run_id, name) -> library path.
         self.datasets, self.publish = datasets, publish
+        # builder(job id) -> job summary or raises; builder_links() -> {lora id: job id}. Both read files and take no lock.
+        self.builder, self.builder_links = builder, builder_links
         self.lock = threading.RLock()
 
     # Store
@@ -449,7 +452,75 @@ class LoraRecords:
         return dict(record, status=status, size_bytes=path.stat().st_size if path else 0,
                     checkpoint_count=len(artifacts), run_count=len(record.get('runs') or []),
                     dataset_info=self._dataset_info(record, datasets), latest_run=self._run_summary(latest),
-                    test=self._test(record))
+                    test=self._test(record), builder=self._builder_view(record))
+
+    def _builder_view(self, record):
+        job_id = record.get('builder_job')
+        if not job_id or self.builder is None:
+            return None
+        try:
+            job = self.builder(job_id)
+            if job.get('lora_id') not in (None, record['id']):
+                raise ValueError('The job belongs to another LoRA')
+            return {k: job[k] for k in ('id', 'status', 'phase', 'made', 'total', 'accepted', 'trial_approved')}
+        except Exception as error:
+            if not (isinstance(error, HTTPException) and error.status_code == 404):
+                log.warning('Dataset builder job %s is unreadable: %s', job_id, error)
+            # An unreadable job must not look like "no job".
+            return {'id': job_id, 'error': 'The dataset builder job did not load.'}
+
+    def _repair(self, only=None):
+        """The job file is the source of truth: relink a lost builder_job, and apply the dataset of a saved job once.
+        Each job is read at most once. `only` limits the repair to one record."""
+        if self.builder is None:
+            return
+        try:
+            links = self.builder_links()
+        except Exception:
+            log.exception('Dataset builder jobs unavailable for LoRA records')
+            links = {}
+        jobs = {}
+
+        def read(job_id, rid):
+            if job_id not in jobs:
+                try:
+                    jobs[job_id] = self.builder(job_id)
+                except Exception:
+                    jobs[job_id] = None  # Shown by _builder_view; nothing to repair.
+            job = jobs[job_id]
+            return job if job and job.get('lora_id') in (None, rid) else None
+
+        for rid, record in list(self._load().items()):
+            if (only is not None and rid != only) or record.get('source') != 'trained' or record.get('deleting'):
+                continue
+            changed = {}
+            current, newest = record.get('builder_job'), links.get(rid)
+            if newest and newest != current:
+                job = read(newest, rid)
+                old = read(current, rid) if current else None
+                # A crash after a second job was saved leaves the first one linked: the newer job wins.
+                if job and (not old or old.get('created_at', '') < job.get('created_at', '')):
+                    changed['builder_job'] = newest
+            job_id = changed.get('builder_job') or current
+            job = read(job_id, rid) if job_id and record.get('builder_applied') != job_id else None
+            if job and job['status'] == 'saved' and job.get('dataset'):
+                try:
+                    dataset = self._dataset_dir(job['dataset'])
+                    if dataset != record.get('dataset'):
+                        changed.update(dataset=dataset, caption_set=None)
+                    changed['builder_applied'] = job_id
+                except Exception:
+                    pass
+            if changed:
+                self._save(dict(record, **changed, updated_at=now()))
+
+    def apply_job_dataset(self, rid, job_id, dataset):
+        """Set the dataset a finished build made, once per job: a later change of the dataset by the user stays."""
+        with self.lock:
+            record = self._record(rid)
+            if record.get('deleting') or record.get('source') != 'trained' or record.get('builder_applied') == job_id:
+                return
+            self._save(dict(record, dataset=self._dataset_dir(dataset), caption_set=None, builder_applied=job_id, updated_at=now()))
 
     def _dataset_info(self, record, datasets):
         if not record.get('dataset'):
@@ -507,6 +578,8 @@ class LoraRecords:
 
     def list(self):
         self.sync()
+        with self.lock:
+            self._repair()
         try:
             datasets = self.datasets()
         except Exception as error:
@@ -525,6 +598,8 @@ class LoraRecords:
     def get(self, rid):
         self.sync()
         with self.lock:
+            self._record(rid)
+            self._repair(rid)
             return self._item(self._record(rid))
 
     def rename(self, rid, name):
@@ -538,7 +613,7 @@ class LoraRecords:
             raise HTTPException(404, 'Dataset not found')
         return name
 
-    def _fields(self, payload, trained):
+    def _fields(self, payload, trained, rid=None):
         """The editable fields of a payload, checked. Unknown fields are refused, so a typo never passes silently."""
         allowed = {'name', 'kind', 'trigger', 'family', 'base_model', 'dataset', 'builder_job', 'checkpoint'}
         if not isinstance(payload, dict) or set(payload) - allowed:
@@ -571,6 +646,13 @@ class LoraRecords:
             job = payload['builder_job']
             if job is not None and not (isinstance(job, str) and ID.fullmatch(job)):
                 raise HTTPException(400, 'Unknown dataset builder job')
+            if job is not None and self.builder is not None:
+                try:
+                    owner = self.builder(job).get('lora_id')
+                except Exception:
+                    owner = None  # A job that does not load cannot be checked; the record then shows its error.
+                if owner not in (None, rid):
+                    raise HTTPException(400, 'That dataset builder job belongs to another LoRA')
             fields['builder_job'] = job
         return fields
 
@@ -602,13 +684,17 @@ class LoraRecords:
             record = self._record(rid)
             if record.get('deleting'):
                 raise HTTPException(409, 'This LoRA is being deleted')
-            fields = self._fields(payload, record.get('source') == 'trained')
+            fields = self._fields(payload, record.get('source') == 'trained', rid)
             if 'checkpoint' in payload:
                 fields['checkpoint'] = self._choose(record, payload['checkpoint'])
                 if fields['checkpoint']['file'] not in (record.get('files') or []):
                     fields['files'] = sorted(set(record.get('files') or []) | {fields['checkpoint']['file']})
-            if 'dataset' in fields and fields['dataset'] != record.get('dataset'):
-                fields['caption_set'] = None  # The caption set belongs to the old dataset.
+            if 'dataset' in fields:
+                # Apply any saved build first so recovery cannot overwrite this later choice.
+                self._repair(rid)
+                record = self._record(rid)
+                if fields['dataset'] != record.get('dataset'):
+                    fields['caption_set'] = None  # The caption set belongs to the old dataset.
             updated = dict(record, **fields)
             if updated != record:
                 updated['updated_at'] = now()
