@@ -182,6 +182,7 @@
 .lw-title { flex:1 1 auto; min-width:0; }
 .lw-meta { display:flex; flex-wrap:wrap; gap:2px 8px; margin-top:4px; font-size:13.5px; color:var(--muted); }
 .lw-meta .mono { color:var(--text); background:var(--soft); border-radius:4px; padding:0 5px; font-size:12.5px; }
+.lw-meta a { color:inherit; }
 .lw-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
 .lw-stage { margin-top:20px; }
 
