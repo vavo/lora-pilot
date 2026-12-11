@@ -813,6 +813,21 @@ class LoraLinkTests(unittest.TestCase):
         self.records.apply_job_dataset(lid, job['id'], '1_character')
         self.assertEqual(self.records.list()[0]['dataset'], '1_manual')
 
+    def test_a_patch_of_builder_job_stays_on_the_next_reads(self):
+        lid = self.lora['id']
+        first = self.records.get(lid)['builder'] or self.build(lid).json()
+        with patch.object(self.records, 'update', side_effect=RuntimeError('disk')):
+            self.client.post(f'/api/dataset-builder/jobs/{first["id"]}/cancel')
+        self.builder.idle = lambda: None
+        second = self.build(lid).json()
+        self.assertEqual(self.records.get(lid)['builder']['id'], second['id'])
+        for choice in (first['id'], None):
+            self.assertEqual((self.records.update(lid, {'builder_job': choice})['builder'] or {}).get('id'), choice)
+            self.assertEqual((self.records.get(lid)['builder'] or {}).get('id'), choice)
+            self.assertEqual((self.records.list()[0]['builder'] or {}).get('id'), choice)
+        third = self.build(lid).json()  # A newer job still links.
+        self.assertEqual(self.records.get(lid)['builder']['id'], third['id'])
+
     def test_get_repairs_and_reads_only_its_own_record(self):
         other = self.records.create({'name': 'Other'})
         self.build(other['id'])
