@@ -634,6 +634,9 @@ class DatasetBuilder:
         datasets.mkdir(parents=True, exist_ok=True)
         name = destination(job['spec'])
         target = safe_path(datasets, name)
+        if job['spec'].get('dataset') and not target.exists():
+            # A build for a dataset page fills that folder only. A renamed or deleted dataset is not made again.
+            raise HTTPException(409, 'The dataset of this build was renamed or deleted. Its images are kept here.')
         if target.exists():
             # Recover a crash after publication but before the job state was saved.
             try:

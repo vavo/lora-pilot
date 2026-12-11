@@ -48,6 +48,18 @@ class ExactFolder(Base):
             self.assertEqual(self.post(dataset=bad).status_code, 422, bad)
         self.assertFalse(self.builder.root.exists() and any(self.builder.root.iterdir()))
 
+    def test_finish_does_not_make_a_deleted_or_renamed_folder_again(self):
+        ten = self.root / 'datasets/10_robot'; ten.mkdir(parents=True)
+        job = self.prepare_review(self.post(dataset='10_robot').json())
+        ten.rename(self.root / 'datasets/10_other')
+        result = self.finish(job)
+        self.assertEqual(result.status_code, 409, result.text)
+        self.assertFalse(ten.exists())
+        self.assertEqual(list((self.root / 'datasets/10_other').iterdir()), [])
+        self.assertNotEqual(self.builder.read(job['id'])['status'], 'saved')
+        ten.mkdir()  # The folder is back: the same job saves.
+        self.assertEqual(self.finish(job).status_code, 200)
+
     def test_a_lora_build_with_a_folder_is_refused(self):
         (self.root / 'datasets/10_robot').mkdir(parents=True)
         self.assertEqual(self.post(dataset='10_robot', lora_id='a' * 32).status_code, 400)
