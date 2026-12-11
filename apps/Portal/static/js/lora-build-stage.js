@@ -156,7 +156,7 @@ window.loraBuildStage = function (core) {
       if (!live()) return;
       S.writes++; S.busy = ""; draw();
       // The buttons are free now. The owner of the running build is looked up after, and its link joins the text.
-      if (owner) activeBuilder(page).then(who => { if (live() && who && S.error) { S.who = who; draw(); } });
+      if (owner) { const shown = S.error; activeBuilder(page).then(who => { if (live() && who && S.error === shown) { S.error = F().buildErrorText("already running", who); S.who = who; draw(); } }); }
       if (!answered) await load();
     }
     const post = (suffix, body) => send(page.screen, `${api}/${suffix}`, "POST", body || {});

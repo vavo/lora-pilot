@@ -223,6 +223,29 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(len(list(target.glob('*.png'))), 4)
 
+    def test_an_upload_in_progress_is_not_empty_and_finish_keeps_it(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        (target / '.upload-abc.part').write_bytes(b'half a photo')
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 409)
+        self.assertEqual((target / '.upload-abc.part').read_bytes(), b'half a photo')
+        self.assertNotEqual(self.builder.read(job['id'])['status'], 'saved')
+
+    def test_finish_removes_only_os_metadata_and_stops_at_a_file_that_came_in(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        (target / '.DS_Store').write_bytes(b'x'); (target / '._a.png').write_bytes(b'x')
+        real = self.builder.empty_dataset
+        def late_photo(folder):  # The check passes, then a photo lands before the removal loop.
+            ok = real(folder); (folder / 'mine.png').write_bytes(b'mine'); return ok
+        with patch.object(self.builder, 'empty_dataset', side_effect=late_photo):
+            self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 409)
+        self.assertEqual((target / 'mine.png').read_bytes(), b'mine')
+        (target / 'mine.png').unlink()
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 200)
+        self.assertFalse((target / '.DS_Store').exists())
+        self.assertEqual(len(list(target.glob('*.png'))), 4)
+
     def test_tray_item_of_a_build_without_a_lora_names_its_dataset(self):
         job = self.prepare_review(self.create())
         item = next(x for x in self.builder.activity() if x['job_id'] == job['id'])

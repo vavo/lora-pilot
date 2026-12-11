@@ -655,7 +655,9 @@ class DatasetBuilder:
             try:
                 if not self.empty_dataset(target):
                     raise OSError
-                for entry in target.iterdir():  # Only hidden files such as .DS_Store: empty_dataset checked it.
+                for entry in target.iterdir():  # Each entry is checked again: a photo that came in meanwhile stops the save.
+                    if not self.os_metadata(entry):
+                        raise OSError
                     entry.unlink()
                 target.rmdir()
             except OSError:
@@ -669,11 +671,15 @@ class DatasetBuilder:
         return self.mark_saved(job, name)
 
     @staticmethod
-    def empty_dataset(target):
-        """A real folder (no link) that holds nothing but hidden files such as .DS_Store. A read error is not empty."""
+    def os_metadata(entry):
+        """A file the OS leaves in a folder (.DS_Store, ._name): not a photo, and not an upload in progress (.upload-*.part)."""
+        return (entry.name == '.DS_Store' or entry.name.startswith('._')) and entry.is_file() and not entry.is_symlink()
+
+    @classmethod
+    def empty_dataset(cls, target):
+        """A real folder (no link) that holds nothing but OS metadata files. A read error is not empty."""
         try:
-            return target.is_dir() and not target.is_symlink() and all(
-                entry.name.startswith('.') and entry.is_file() and not entry.is_symlink() for entry in target.iterdir())
+            return target.is_dir() and not target.is_symlink() and all(cls.os_metadata(entry) for entry in target.iterdir())
         except OSError:
             return False
 
