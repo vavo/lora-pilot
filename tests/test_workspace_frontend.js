@@ -230,6 +230,31 @@ test('a notification links to its job, can be dismissed alone, and Clear all emp
   assert.equal(ui.get('statusbar-unread').hidden,true);
 });
 
+test('a dataset build of a LoRA opens its Dataset stage; one without a LoRA opens Datasets', async()=>{
+  const ui=trayPage();await ui.start();
+  const lora='c'.repeat(32), hashes=[];
+  ui.page.window.lorasOpen=hash=>hashes.push(hash);
+  const items=state=>[{id:'dataset:'+'a'.repeat(32),job_id:'a'.repeat(32),lora_id:lora,section:'loras',label:'lora-build'},
+    {id:'dataset:'+'b'.repeat(32),job_id:'b'.repeat(32),section:'datasets',label:'plain-build'},
+    {id:'dataset:'+'d'.repeat(32),job_id:'d'.repeat(32),lora_id:'../x',section:'loras',label:'bad-build'}]
+    .map(i=>({...i,kind:'dataset',created_at:1,state}));
+  ui.setItems(items('running'));await ui.poll();
+  ui.setItems(items('review'));await ui.poll();
+  const open=label=>{
+    ui.get('statusbar-jobs').onclick();
+    const row=ui.rows('jobs-tray-notes').find(r=>ui.texts('jobs-tray-notes').includes(label)&&r.children.length&&JSON.stringify(r.children.map(function t(c){return [c.textContent,(c.children||[]).map(t)];})).includes(label));
+    ui.button(row,'job-open').onclick();
+  };
+  open('lora-build');
+  assert.deepEqual(hashes,['#loras/'+lora+'/dataset']);
+  assert.deepEqual(ui.opened,[]);
+  open('plain-build');
+  assert.deepEqual(ui.opened,['datasets']);
+  open('bad-build');
+  assert.deepEqual(hashes.length,1);
+  assert.deepEqual(ui.opened,['datasets']);
+});
+
 test('a running image shows its step, a waiting run its reason, and the row opens Generate', async()=>{
   const ui=trayPage();await ui.start();
   ui.setItems([{id:'generate:'+'c'.repeat(32),kind:'generate',job_id:'c'.repeat(32),state:'running',section:'generate',
@@ -244,6 +269,22 @@ test('a running image shows its step, a waiting run its reason, and the row open
   assert.deepEqual(ui.opened,['generate']);
   assert.equal(ui.page.window.pendingGenerateJob,'c'.repeat(32));
   assert.equal(ui.page.window.pendingDatasetJob,undefined);
+});
+
+test('a guided training row opens the page of its LoRA; the old TrainPilot row keeps the classic page', async()=>{
+  const ui=trayPage();await ui.start();
+  const trained=[];ui.page.window.lorasTrain=arg=>trained.push(arg);
+  ui.setItems([{id:'training:'+'d'.repeat(32),kind:'training',run_id:'d'.repeat(32),state:'running',section:'trainpilot',label:'robot',created_at:2,progress:10},
+    {id:'legacy:1',kind:'training',state:'running',section:'trainpilot',label:'Legacy TrainPilot',created_at:1,progress:5}]);
+  await ui.poll();ui.get('statusbar-jobs').onclick();
+  ui.button(ui.rows('jobs-tray-running')[0],'job-open').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(trained)),[{runId:'d'.repeat(32)}]);
+  assert.deepEqual(ui.opened,[]);
+  assert.equal(ui.page.window.pendingTrainingRun,undefined);
+  ui.get('statusbar-jobs').onclick();
+  ui.button(ui.rows('jobs-tray-running')[1],'job-open').onclick();
+  assert.deepEqual(ui.opened,['trainpilot']);
+  assert.equal(trained.length,1);
 });
 
 test('open tray takes new notices without a flash; stop hides the tray and clears timers and listeners', async()=>{

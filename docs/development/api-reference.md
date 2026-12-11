@@ -2,7 +2,7 @@
 
 _Last updated: 2026-11-08_
 
-ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). This reference covers first-party routes in ControlPilot, embedded MediaPilot and the internal Copilot sidecar. Upstream applications such as ComfyUI keep their own API contracts.
+ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). This reference covers first-party routes in ControlPilot and the internal Copilot sidecar. Upstream applications such as ComfyUI keep their own API contracts.
 
 ## Conventions
 
@@ -17,7 +17,7 @@ ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). 
 
 ## Authentication and settings
 
-ControlPilot defaults to password protection off. Once enabled, requests to `/api/*`, `/dpipe/*`, `/proxy/comfy/*` and the MediaPilot mount require the `controlpilot_session` cookie. Exceptions include ControlPilot login/status, MediaPilot login/status/health and MediaPilot static assets. The root frontend and `/openapi.json` remain outside this password gate. `/ws/comfy` checks the ControlPilot cookie separately.
+ControlPilot defaults to password protection off. Once enabled, requests to `/api/*`, `/dpipe/*`, `/proxy/comfy/*` require the `controlpilot_session` cookie. Exceptions include ControlPilot login/status. The root frontend and `/openapi.json` remain outside this password gate. `/ws/comfy` checks the ControlPilot cookie separately.
 
 Log in with `POST /api/settings/auth/login` and JSON `{"password":"..."}`; preserve the response cookie for subsequent requests. `GET /api/settings/auth/status` returns `enabled` and `authenticated`. With protection disabled, it reports authenticated without a cookie. An invalid password or missing session on a protected route returns HTTP 401. Logout removes the caller's cookie. Changing the password invalidates cookies derived from the previous password.
 
@@ -35,7 +35,6 @@ There is no general ControlPilot bearer-token API. The optional Comfy token appl
 | `POST` | `/api/settings/copilot-defaults` | Required `allow_all_urls` boolean |
 | `POST` | `/api/settings/jupyter` | Optional `token` (omit/null preserves; empty clears), `allow_origin_pat` (defaults empty); saves values and restarts Jupyter |
 | `POST` | `/api/settings/copilot/restart` | No body; restarts the sidecar after token/settings changes |
-| `POST` | `/api/settings/mediapilot/password` | `{"password":"..."}`; empty clears the separate MediaPilot password |
 | `POST` | `/api/settings/comfy/protection` | `{"enabled":true}` or false; stops/starts ComfyUI when policy changes |
 | `POST` | `/api/settings/comfy/token` | No body; generates/replaces token, returns plaintext `token` once with access status |
 | `DELETE` | `/api/settings/comfy/token` | No body; revokes token without disabling protection |
@@ -173,6 +172,41 @@ These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes ea
 
 Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed`, `cancelled` and `interrupted`. ControlPilot chooses the ComfyUI `prompt_id` and saves it before the submission. A lost answer is resolved from ComfyUI's `/history` and `/queue`; the prompt is never sent twice. When ComfyUI restarts or stops, its jobs end as `interrupted`. A LoRA of another known family is refused; a LoRA of an unknown family adds a warning. FLUX.1 uses `FluxGuidance` and ignores the negative prompt and CFG. Trigger words are added to the prompt once, only when the prompt does not have them yet. A running training run adds a warning, not a block.
 
+## Gallery API
+
+These routes use ControlPilot's `/api/*` authentication. A MediaPilot password (`MEDIAPILOT_ACCESS_PASSWORD` in the environment or in `apps/MediaPilot/.env`, read like python-dotenv) still guards them after the ControlPilot login: without the Gallery session they answer 403 with `gallery_locked: true`. `GET /api/gallery/auth/status` and `POST /api/gallery/auth/login` (`password`) open that session; a ControlPilot restart ends it. A Generate image saved to the Gallery (`/api/generate/jobs/{id}/image`) needs the same session. ComfyUI protection does not change this. One SQLite index with FTS5, `/workspace/config/gallery/gallery.db` (WAL mode), lists every image and video under `/workspace/outputs/comfy` and `/workspace/outputs/invoke`. A background thread scans both folders at start and every 60 s and reads only new or changed files. Files never move: likes, tags and collections are rows in the index. Save to Gallery and a finished upscale add their file at once. The Gallery page of ControlPilot uses these routes. It replaced MediaPilot.
+
+| Method | Path | Input and result |
+|---|---|---|
+| `GET` | `/api/gallery` | `q` (search), `source` (comma list of `generate`, `lora_test`, `upscaled`, `comfy`, `invoke`), `favourites`, `not_liked` (only files that are not liked; with `favourites` it gives 400), `lora`, `collection` (id), `tag`, `kind` (`image` or `video`), `sort` (`newest`, `oldest`, `name`), `cursor`, `limit` (1–200, default 60). Returns `items`, `next_cursor` (`null` on the last page) and `total` |
+| `GET` | `/api/gallery/counts` | Counts for the filter rail: `total`, `sources`, `favourites`, `not_liked`, `videos`, `collections`, `tags`, `loras` (top 500), and `status` (scan state, skipped file names, folders that could not be read, the MediaPilot import) |
+| `POST` | `/api/gallery/scan` | Starts a scan now |
+| `GET` | `/api/gallery/files/{id}` | One file with its settings, `negative` and `has_graph` |
+| `GET` | `/api/gallery/files/{id}/file` | The original file. 404 when it is gone from disk; 400 when its path now leads outside its media folder |
+| `GET` | `/api/gallery/files/{id}/workflow` | The ComfyUI API graph from the `prompt` chunk of a PNG: `{workflow, allowed, reason}`. `allowed` is true only when every node type is one that `apps/ComfyPilot/web/comparison.js` opens (`allowedNodes`) and there are 1–512 nodes; `reason` says why not. With `download=1` it returns the same graph as the attachment `<file name>.workflow.json`, also when `allowed` is false. 404 when the file has no graph (a video, A1111 or InvokeAI file, a damaged or larger than 2 MB chunk) |
+| `GET` | `/api/gallery/files/{id}/request` | The settings for Generate again: `{request, exact, missing}`. For a Generate file whose `outputs/generate/<id>/job.json` still exists, `request` is the saved request and `exact` is true. Else it is built from the indexed settings (prompt, negative, steps, CFG, seed, sampler, scheduler, size if valid, LoRAs matched by file name to the LoRA library, base model matched by file name to an installed base model), `exact` is false and `missing` lists what could not be matched. `request` is `null` when the file has no prompt |
+| `GET` | `/api/gallery/files/{id}/thumb` | A 600 px WebP thumbnail, made on first use. 422 for an image that cannot be read |
+| `POST` | `/api/gallery/like` | `ids` (1–1000), `liked` |
+| `POST` | `/api/gallery/tags` | `ids`, `add`, `remove` (tag names, 1–100 characters). A tag with no files is removed |
+| `POST` | `/api/gallery/collections` | `name`. 409 when the name exists (case does not count) |
+| `PATCH`, `DELETE` | `/api/gallery/collections/{id}` | Renames (`name`) or deletes a collection. The files stay |
+| `POST` | `/api/gallery/collections/{id}/files` | `ids`, `remove` |
+| `POST` | `/api/gallery/delete` | `ids`. Deletes each file from disk, then from the index. Returns `deleted` and `failed` |
+| `POST` | `/api/gallery/download` | `ids` (at most 500). A ZIP; two files with one name get distinct names |
+| `POST`, `GET` | `/api/gallery/upscale` | `ids` (at most 50 images). Sends each image through the upscale workflow in ComfyUI and returns the jobs; `GET` lists the newest 100. The result goes to `outputs/comfy/LoRA-Pilot/Upscaled/` |
+
+Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`.
+
+Search keeps MediaPilot's syntax: free words, `prompt:`, `lora:`, `model:`, `sampler:`, `scheduler:`, `tag:` and `name:` with a word, and `steps`, `cfg` or `seed` with `=`, `<`, `>`, `<=` or `>=` (for example `lora:robot steps>20`). Words match from their start, and accents do not count.
+
+Sources: `LoRA-Pilot/Generate/` is `generate`, `LoRA-Pilot/<run>/` is `lora_test`, `LoRA-Pilot/Upscaled/` and `mediapilot-upscaled/` are `upscaled`, `outputs/invoke` is `invoke`, and the rest is `comfy`. Generate's work folder `LoRA-Pilot/generate/` is not listed.
+
+The scan skips links, hidden files, files younger than 2 s and file names that are not UTF-8 (counted in `status.skipped_names`). An image that cannot be read gets 2 minutes to finish, then shows with `readable=false`. A file is dropped only after a complete read of its folder, so a folder that cannot be read, or an unmounted media folder, keeps its rows. A renamed file keeps its id, like, tags and collections. A damaged `gallery.db` is moved aside as `gallery.db.damaged-<time>` and built again; its likes, tags and collections stay in that copy. A locked index answers 503. The MediaPilot import runs after the first scan that reads every folder. A liked or collected file that the scan could not index yet stays pending; a later scan applies it once, and a file that is gone from disk is dropped.
+
+On the first complete scan, the index imports MediaPilot's likes from `/workspace/config/mediapilot/data.db` and makes one collection for each folder under `outputs/comfy` (except LoRA Pilot's own). The files stay where they are. The import is one transaction and runs once; a crash rolls it back and the next start runs it again.
+
+The upscale workflow is MediaPilot's default (`ImageScaleBy`, lanczos, ×2). `/workspace/config/gallery/upscale-workflow.json` replaces it; it needs a `LoadImage` node and can use `__INPUT_IMAGE__` and `__OUTPUT_PREFIX__`. Upscales show in the jobs tray. Their statuses are `submitting`, `queued`, `running`, `succeeded`, `failed` and `interrupted`; as in Generate, ControlPilot chooses the `prompt_id`, so a lost answer is resolved from ComfyUI's `/queue` and `/history` and never sent twice.
+
 ## Dataset builder API
 
 These routes use ControlPilot's existing `/api/*` authentication. Generation is asynchronous, with one process-local worker and persistent job state under `/workspace/config/dataset-builder`. Native ComfyUI handles image generation. TagPilot's offline core-venv CPU worker supplies consistency checks in review mode; caption/tag generation and editing belong to TagPilot.
@@ -182,7 +216,7 @@ These routes use ControlPilot's existing `/api/*` authentication. Generation is 
 | `GET` | `/api/dataset-builder/preflight` | Query `source=prompt` (default) or `photo`, and `style=photo` (default) or `illustration`; checks the selected reference workflow and returns `ready`, missing model IDs, problems and recipe version. Does not start downloads |
 | `GET` | `/api/dataset-builder/plan` | Query `count` (4–100, default 30), `subject`, `goal`, `vary_clothes`, `vary_hair`; returns framing/viewpoint counts and effective variation choices from the existing recipe, without creating a job or running inference; planned, not verified coverage |
 | `GET` | `/api/dataset-builder/jobs` | Up to 100 most recently updated jobs |
-| `POST` | `/api/dataset-builder/jobs` | Multipart `spec` JSON string and optional `photo`; returns saved job, not completion |
+| `POST` | `/api/dataset-builder/jobs` | Multipart `spec` JSON string and optional `photo`; returns saved job, not completion. `spec.lora_id` (32 lowercase hex) makes the job belong to that LoRA: 422 for a wrong form, 404 for an unknown LoRA, 409 when it is not trained or is being deleted. The job is saved first, then the record gets `builder_job`; a finished job sets the LoRA dataset. The job and the tray item carry `lora_id`, and the tray item has `section: loras` |
 | `GET` | `/api/dataset-builder/jobs/{id}` | Job state, candidates, reviews, attempt counts and `accepted_count`; older jobs may retain caption drafts |
 | `GET` | `/api/dataset-builder/jobs/{id}/images/{filename}` | PNG for a reference or current candidate belonging to the job |
 | `POST` | `/api/dataset-builder/jobs/{id}/reference` | `{"file":"reference-0.png"}`; explicit reference approval starts three trial variations for new jobs |
@@ -418,7 +452,6 @@ Shutdown `unit` must be one of:
 | `GET` | `/api/docs/sitemap` | Returns `docs/README.md` |
 | `GET` | `/api/docs/file` | Query: `path` (safe relative `.md` only); returns `content` and `source` |
 | `GET` | `/api/docs/assets/{path:path}` | Streams an image beneath `docs/assets`; path excludes the `assets/` prefix |
-| `GET` | `/api/mediapilot/status` | MediaPilot embed/env status summary |
 
 `/api/docs/file` rejects:
 
@@ -428,9 +461,9 @@ Shutdown `unit` must be one of:
 
 Docs content routes return JSON with `content` and `source`. Assets accept PNG, JPEG, GIF, WebP and SVG; invalid paths/types return 400 and missing files return 404.
 
-## MediaPilot API
+## Old MediaPilot links
 
-MediaPilot mounts at `/mediapilot` when available; check `/api/mediapilot/status` first. Its paths do not include `/api`. For example, list images at `/mediapilot/images`. See the [MediaPilot API contract](../components/mediapilot.md#api-request-and-response-contracts) for all routes, query parameters, bulk payloads and responses. Mounted MediaPilot has its own `/mediapilot/openapi.json`, `/mediapilot/docs`, and `/mediapilot/redoc`, subject to its authentication. The Portal schema does not include these mounted routes.
+`GET /mediapilot` and `GET /mediapilot/<path>` answer `308` with `Location: /#gallery`, so an old bookmark opens the Gallery. These redirects need no login.
 
 ## Copilot Sidecar API (Internal Service)
 

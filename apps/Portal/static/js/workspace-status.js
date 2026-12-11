@@ -99,11 +99,22 @@ window.workspaceStatus = (() => {
     const el = text('span', '', `job-ico ${className}`.trim()); el.innerHTML = icons[kind] || icons.info; return el;
   }
   function openTask(item) {
-    if (!['trainpilot', 'dpipe', 'models', 'datasets', 'generate'].includes(item.section)) return;
-    if (item.run_id && /^[a-f0-9]{32}$/.test(item.run_id)) window.pendingTrainingRun = item.run_id;
+    if (!['trainpilot', 'dpipe', 'models', 'datasets', 'generate', 'loras'].includes(item.section)) return;
+    if (item.section === 'loras') {
+      // A dataset build of a LoRA opens the Dataset stage of that LoRA.
+      if (!/^[a-f0-9]{32}$/.test(item.lora_id || '')) return;
+      tracker.markRead(item.id); setOpen(false, false);
+      const hash = `#loras/${item.lora_id}/dataset`;
+      if (window.lorasOpen) window.lorasOpen(hash); else window.location.hash = hash;
+      return;
+    }
+    const runId = item.run_id && /^[a-f0-9]{32}$/.test(item.run_id) ? item.run_id : null;
     if (item.job_id && /^[a-f0-9]{32}$/.test(item.job_id)) window[item.section === 'generate' ? 'pendingGenerateJob' : 'pendingDatasetJob'] = item.job_id;
     if (item.section === 'models') window.pendingModelDownloads = true;
     tracker.markRead(item.id); setOpen(false, false);
+    // A guided training run opens the page of its LoRA. The old TrainPilot run has no run_id and keeps the classic page.
+    if (item.section === 'trainpilot' && runId && window.lorasTrain) { window.lorasTrain({runId}); return; }
+    if (runId) window.pendingTrainingRun = runId;
     window.loadSection(item.section);
   }
   // A refresh rebuilds the rows, so each tray button records its list, job and action to take focus back.

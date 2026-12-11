@@ -35,7 +35,7 @@ SERVICES = {
         role='Training metrics', description='Follow training progress and compare your runs.', icon='dashboard', order=4, category='training',
         tensorboard='diffpipe', tensorboard_label='Diffusion Pipe', version=dict(kind='git', repo_dir='/opt/pilot/repos/diffusion-pipe')),
     'invoke': _service('Invoke AI', 9090, ('INVOKEAI_PORT', 'INVOKE_PORT'), 'invoke.sh',
-        role='Image generation', description='Generate and edit images with Invoke AI.', icon='mediapilot', order=1, category='inference',
+        role='Image generation', description='Generate and edit images with Invoke AI.', icon='gallery', order=1, category='inference',
         version=dict(kind='pip', python_bin='/opt/venvs/invoke/bin/python', package='invokeai')),
     'ai-toolkit': _service('AI Toolkit', 8675, ('AI_TOOLKIT_PORT',), 'ai-toolkit.sh',
         role='LoRA training', description='Train and manage LoRAs with AI Toolkit.', icon='dpipe', order=3, category='training',

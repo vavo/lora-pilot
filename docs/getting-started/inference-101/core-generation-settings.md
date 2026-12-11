@@ -12,7 +12,7 @@ The seed controls the starting noise pattern. With the same model, prompt, and s
 
 Fix the seed while testing prompt wording, LoRA weight, CFG, sampler, steps, denoise, or resolution. Randomize the seed when you want new compositions. Save the winning seed with the image metadata, because "I had a good one earlier" is not a recovery plan.
 
-> **Try this variation:** In ControlPilot, InvokeAI, or a small ComfyUI graph, generate one image with seed locked. Save it to MediaPilot. Change only the LoRA strength or guidance value, then compare the two outputs side by side. The visual difference should map to the one control you moved.
+> **Try this variation:** In ControlPilot, InvokeAI, or a small ComfyUI graph, generate one image with seed locked. Save it to the Gallery. Change only the LoRA strength or guidance value, then compare the two outputs side by side. The visual difference should map to the one control you moved.
 
 ## Steps: Enough Refinement Yet?
 

@@ -4,7 +4,7 @@ _Last updated: 2026-10-30_
 
 A training image tells the model what something looks like. Its caption helps explain what it is looking at. TagPilot brings those two parts together, so you can move from a folder of photos to a dataset you understand and trust.
 
-Open **Caption images** under Prepare in ControlPilot. The workspace follows ControlPilot’s light or dark theme and keeps dataset actions, individual image tools, and export controls in one place. You can also open `/tagpilot/` directly on your ControlPilot address.
+Open **Open TagPilot** on the Datasets page in ControlPilot, or **Captions** in the menu of a dataset. The workspace follows ControlPilot’s light or dark theme and keeps dataset actions, individual image tools, and export controls in one place. You can also open `/tagpilot/` directly on your ControlPilot address.
 
 ## Start with the images you already have
 

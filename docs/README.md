@@ -18,7 +18,7 @@ The [dataset preparation guide](user-guide/dataset-preparation.md) covers image 
 
 [TrainPilot](components/trainpilot.md) takes you through guided SDXL or FLUX.1 dev training, persistent history, checkpoint downloads, and a comparison with the base model. Search previous runs by LoRA or dataset name and inspect the configuration that reached the trainer. For more control, use the [training workflows guide](user-guide/training-workflows.md) with the dedicated guides for [Kohya SS](components/kohya-ss.md), [AI Toolkit](components/ai-toolkit.md), and [Diffusion Pipe](components/diffusion-pipe.md).
 
-The [inference guide](user-guide/inference.md) connects saved models to generation. Learn [ComfyUI](components/comfyui.md) when you want to build or inspect a graph, or explore [InvokeAI](components/invokeai.md) for its generation workspace. The [workflow types guide](getting-started/inference-101/workflow-types.md) explains where image editing, video, and refinement fit. [MediaPilot](components/mediapilot.md) helps you review saved outputs in the Gallery.
+The [inference guide](user-guide/inference.md) connects saved models to generation. Learn [ComfyUI](components/comfyui.md) when you want to build or inspect a graph, or explore [InvokeAI](components/invokeai.md) for its generation workspace. The [workflow types guide](getting-started/inference-101/workflow-types.md) explains where image editing, video, and refinement fit. The Gallery page of ControlPilot helps you review saved outputs in the Gallery.
 
 ## Keep the workspace understandable
 

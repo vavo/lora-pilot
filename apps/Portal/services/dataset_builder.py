@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -27,6 +28,7 @@ from .service_registry import local_url
 from .tagpilot_local import model_ready
 from .training_runs import now, write_json
 
+log = logging.getLogger(__name__)
 MAX_IMAGE = 32 * 1024 ** 2
 ACTIVE = {'preparing', 'generating_reference', 'generating', 'checking', 'pausing'}
 # Jobs-feed states: work runs, waits for the user, or is done.
@@ -45,6 +47,7 @@ class BuildSpec(BaseModel):
     vary_hair: bool = False
     subject: Literal['person', 'character'] = 'person'
     style: Literal['photo', 'illustration'] = 'photo'
+    lora_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')  # The LoRA this build belongs to.
 
 
 class ReferenceChoice(BaseModel):
@@ -108,8 +111,9 @@ def image_checks(path):
 
 
 class DatasetBuilder:
-    def __init__(self, workspace, models, invalidate=lambda: None, *, downloads):
+    def __init__(self, workspace, models, invalidate=lambda: None, *, downloads, loras=lambda: None):
         self.downloads = downloads
+        self.loras = loras  # Late-bound: returns the LoraRecords, or None while it is not built.
         self.workspace, self.models = Path(workspace), Path(models)
         self.root = safe_path(self.workspace, 'config', 'dataset-builder')
         self.invalidate = invalidate
@@ -176,9 +180,56 @@ class DatasetBuilder:
             made = sum(bool(x.get('file')) for x in total)
             progress = (min(100, round(100 * made / len(total))) if state == 'running' and total
                         and job['phase'] == 'variations' and not job.get('regenerate_slots') else None)
-            items.append(dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
-                              state=state, created_at=job['created_at'], progress=progress, section='datasets'))
+            item = dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
+                        state=state, created_at=job['created_at'], progress=progress, section='datasets')
+            if job['spec'].get('lora_id'):
+                item.update(lora_id=job['spec']['lora_id'], section='loras')  # The tray opens the LoRA page.
+            items.append(item)
         return items
+
+    def lora_summary(self, job_id):
+        """What the LoRA records show of a linked job. Takes no lock: LoraRecords calls it under its own lock."""
+        job = self.read(job_id)
+        return dict(id=job_id, status=job['status'], phase=job['phase'], made=sum(bool(x.get('file')) for x in job['items']),
+                    total=len(job['items']), accepted=sum(bool(x.get('accepted')) for x in job['items']),
+                    trial_approved=job.get('trial_approved'), dataset=job.get('dataset'),
+                    lora_id=job['spec'].get('lora_id'), created_at=str(job.get('created_at') or ''))
+
+    def lora_links(self):
+        """{lora id: id of its newest job by created_at} from the job files, for a record that lost its link. Takes no lock."""
+        found = {}
+        for path in self.root.glob('*/state.json'):
+            if path.is_symlink() or path.parent.is_symlink():
+                continue  # No read follows a link out of the builder folder.
+            try:
+                job = json.loads(path.read_text())
+                lora_id, created = job['spec'].get('lora_id'), str(job.get('created_at') or '')
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                continue
+            if not (isinstance(lora_id, str) and re.fullmatch(r'[a-f0-9]{32}', lora_id) and re.fullmatch(r'[a-f0-9]{32}', path.parent.name)):
+                continue
+            if lora_id not in found or (created, path.parent.name) > found[lora_id]:
+                found[lora_id] = (created, path.parent.name)
+        return {lora_id: name for lora_id, (_, name) in found.items()}
+
+    def check_lora(self, lora_id):
+        records = self.loras()
+        if records is None:
+            raise HTTPException(409, 'The LoRA library is not ready. Try again in a moment.')
+        record = records.get(lora_id)  # 404 when the LoRA does not exist.
+        if record.get('source') != 'trained' or record.get('status') == 'deleting':
+            raise HTTPException(409, 'Choose a LoRA that you trained and that is not being deleted.')
+        return records
+
+    def link_lora(self, job):
+        """Link a saved job to its LoRA. A failure only logs: the job file stays the source of truth and the next read repairs the record."""
+        lora_id = job['spec'].get('lora_id')
+        if not lora_id or self.loras() is None:
+            return
+        try:
+            self.loras().apply_job_dataset(lora_id, job['id'], job['dataset'])
+        except Exception:
+            log.exception('Could not set the dataset of LoRA %s after building it', lora_id)
 
     def save(self, job):
         with self.lock:
@@ -188,6 +239,7 @@ class DatasetBuilder:
     def public(self, job):
         result = copy.deepcopy(job)
         result['accepted_count'] = sum(bool(x.get('accepted')) for x in job['items'])
+        result['lora_id'] = job['spec'].get('lora_id')
         if job.get('finish_requested'):
             result.update(status='pausing', message='Finishing the current operation, then saving only your kept images.')
         elif self.stop.is_set() and self.active_id == job['id'] and job['status'] in ACTIVE:
@@ -251,6 +303,7 @@ class DatasetBuilder:
     def create(self, spec, photo):
         with self.lock:
             self.idle()
+            records = self.check_lora(spec.lora_id) if spec.lora_id else None
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -276,6 +329,11 @@ class DatasetBuilder:
             if missing:
                 job['phase'] = 'setup'
             self.save(job)
+            if records:  # The job is saved first. When this write fails, the next LoRA read links it from spec.lora_id.
+                try:
+                    records.update(spec.lora_id, {'builder_job': job_id})
+                except Exception:
+                    log.exception('Could not link dataset job %s to LoRA %s', job_id, spec.lora_id)
             if missing or spec.source == 'prompt':
                 self.start(job)
             return self.public(job)
@@ -593,11 +651,12 @@ class DatasetBuilder:
                    message=f'{len(job["exported_slots"])} kept images saved. Open TagPilot to caption, tag and prepare for training.')
         self.save(job)
         self.invalidate()
+        self.link_lora(job)
         return self.public(job)
 
 
-def create_router(workspace, models, invalidate=lambda: None, *, downloads):
-    builder = DatasetBuilder(workspace, models, invalidate, downloads=downloads)
+def create_router(workspace, models, invalidate=lambda: None, *, downloads, loras=lambda: None):
+    builder = DatasetBuilder(workspace, models, invalidate, downloads=downloads, loras=loras)
     router = APIRouter(prefix='/api/dataset-builder')
     router.add_event_handler('shutdown', builder.close)
 
@@ -626,6 +685,8 @@ def create_router(workspace, models, invalidate=lambda: None, *, downloads):
         try:
             options = BuildSpec.model_validate_json(spec)
         except ValidationError as exc:
+            if any(e['loc'] == ('lora_id',) for e in exc.errors()):
+                raise HTTPException(422, 'The LoRA id must be 32 lowercase letters or digits.') from exc
             raise HTTPException(422, 'Use a short dataset name and trigger word with letters, numbers or underscores, and 4–100 images.') from exc
         data = photo.file.read(MAX_IMAGE + 1) if photo else None
         return builder.create(options, data)

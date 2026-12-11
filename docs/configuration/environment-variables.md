@@ -16,7 +16,7 @@ If you only care about the knobs that usually matter:
 | Auth/secrets | `HF_TOKEN`, `SUPERVISOR_ADMIN_PASSWORD`, `JUPYTER_TOKEN`, `CODE_SERVER_PASSWORD` |
 | Service update controls | `SERVICE_UPDATES_BOOT_RECONCILE`, `SERVICE_UPDATES_CONFIG_PATH`, `SERVICE_UPDATES_ROLLBACK_LOG_PATH` |
 | Diffusion Pipe behavior | `DIFFPIPE_CONFIG`, `DIFFPIPE_NUM_GPUS`, `DIFFPIPE_LOGDIR`, `DIFFPIPE_TENSORBOARD` |
-| Media/Tag sync behavior | `MEDIAPILOT_SYNC_ON_BOOT`, `MEDIAPILOT_FORCE_ENV_DEFAULTS`, `TAGPILOT_SYNC_ON_BOOT` |
+| TagPilot sync behavior | `TAGPILOT_SYNC_ON_BOOT` |
 
 ## MCP connections
 
@@ -38,9 +38,6 @@ docker exec lora-pilot env | sort
 
 # Show bootstrapped secrets
 docker exec lora-pilot sed -n '1,160p' /workspace/config/secrets.env
-
-# Show MediaPilot app env file (if present)
-docker exec lora-pilot sed -n '1,200p' /workspace/apps/MediaPilot/.env
 ```
 
 ## Runtime Config Sources
@@ -81,7 +78,7 @@ These are read by Compose itself and injected into the container where applicabl
 | `PORTAL_PORT` | `7878` | ControlPilot (`portal.sh`) |
 | `JUPYTER_PORT` | `8888` | Jupyter service |
 | `CODE_SERVER_PORT` | `8443` | code-server service |
-| `COMFY_PORT` | `5555` | ComfyUI + MediaPilot comfy URL default |
+| `COMFY_PORT` | `5555` | ComfyUI port default |
 | `KOHYA_PORT` | `6666` | Kohya service |
 | `INVOKE_PORT` | `9090` | Invoke service |
 | `DIFFPIPE_PORT` | `4444` | Diffusion Pipe / TensorBoard |
@@ -201,23 +198,14 @@ Note:
 
 Auto selects termination only when the v2 pod response identifies a network volume backing the workspace; otherwise it selects stop. `RUNPOD_VOLUME_TYPE` and `RUNPOD_NETWORK_VOLUME_ID` no longer control that decision. Saved ControlPilot shutdown settings take precedence over the environment, and an active countdown retains its original action.
 
-### MediaPilot Integration
+### Gallery import of MediaPilot data
 
-Bootstrap + ControlPilot normalize MediaPilot env in `/workspace/apps/MediaPilot/.env`.
+The Gallery page replaced MediaPilot. Its first scan imports MediaPilot's likes and folders once from the MediaPilot database. All other `MEDIAPILOT_*` variables are no longer read; an old `.env` that has them still boots.
 
 | Variable | Default/Behavior |
 |---|---|
-| `MEDIAPILOT_SYNC_ON_BOOT` | `1` (sync workspace app copy when upstream commit differs) |
-| `MEDIAPILOT_FORCE_ENV_DEFAULTS` | `0` (if `1`, overwrite key MediaPilot env defaults) |
-| `MEDIAPILOT_OUTPUT_DIR` | `/workspace/outputs/comfy` |
-| `MEDIAPILOT_INVOKEAI_DIR` | `/workspace/outputs/invoke` |
-| `MEDIAPILOT_THUMBS_DIR` | `/workspace/cache/mediapilot/thumbs` |
-| `MEDIAPILOT_DB_FILE` | `/workspace/config/mediapilot/data.db` |
-| `MEDIAPILOT_COMFY_API_URL` | `http://127.0.0.1:${COMFY_PORT}` |
-| `MEDIAPILOT_ALLOW_ORIGINS` | `*` |
-| `MEDIAPILOT_ACCESS_PASSWORD` | if placeholder (`changeme`, etc.), ControlPilot clears it |
-
-Additional MediaPilot env keys are defined in `apps/MediaPilot/.env.example` (for example bulk limits, auth cookie flags, and upscale workflow placeholders).
+| `MEDIAPILOT_DB_FILE` | `/workspace/config/mediapilot/data.db`; the database the one-time import reads |
+| `GALLERY_DB_FILE` | `/workspace/config/gallery/gallery.db`; the Gallery index |
 
 ### TagPilot Sync/Standalone
 

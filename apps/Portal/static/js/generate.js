@@ -403,9 +403,11 @@
       const fam = G.options.families, flux = fam.find(x => x.id === "flux1");
       const dl = G.download, fluxOnly = flux?.base_models.some(m => m.installed) && flux.missing.length;
       setText(R.emptyTitle, dl ? `Downloading ${dl.label}${Number.isFinite(dl.progress) ? ` · ${Math.round(dl.progress)}%` : ""}` : "Get a base model first");
-      setText(R.emptyText, dl ? "Generate is ready when the download ends. You can leave this page." : fluxOnly
+      // A LoRA from the LoRAs page waits for the base model; say so, so it is not lost silently.
+      const waiting = window.pendingGenerateLora ? " Your LoRA goes into the chain when a base model is installed." : "";
+      setText(R.emptyText, (dl ? "Generate is ready when the download ends. You can leave this page." : fluxOnly
         ? `FLUX.1 also needs ${flux.missing.join(", ")}. Get it on the Models page, or pick a base model of another family.`
-        : "Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.");
+        : "Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.") + waiting);
       setText(R.emptyGo, dl ? "Open Models" : "Get a base model");
     }
     if (usable && !G.form.model) {
@@ -667,7 +669,47 @@
     await Promise.all([loadOptions(screen), loadLoras(screen)]);
     screen.check();
     renderPage();
+    takePendingRequest();
+    takePendingLora();
     await Promise.all([refreshJobs(screen), refreshContext(screen)]);
+  }
+  // "Generate again" in the Gallery leaves {request, missing}. Fill the form, show what is missing, never submit.
+  function takePendingRequest() {
+    const pending = window.pendingGenerateRequest;
+    if (!pending || !G.options || !G.form.model) return;
+    window.pendingGenerateRequest = null;
+    const notes = (pending.missing || []).map(text => /[.!?]$/.test(text) ? text : `${text}.`);
+    if (pending.request && applyRequest(G, pending.request, true)) { syncForm(); R.f.prompt.focus?.(); }
+    else if (pending.request) {
+      // The base model is not installed: keep the prompt, so the words are not lost.
+      const {text, style} = splitStyle(pending.request.prompt || "");
+      Object.assign(G.form, {prompt: text, style});
+      syncForm();
+      if (!notes.length) notes.push("The base model of this image is not installed. Pick another one under Advanced.");
+    }
+    G.error = notes.join(" ");
+    syncStatus();
+  }
+
+  // "Generate with it" on the LoRAs page leaves the LoRA's file name. Add it to the chain at strength 1, never submit.
+  function takePendingLora() {
+    const file = window.pendingGenerateLora;
+    // With no base model the LoRA waits; the empty state names it (see renderPage).
+    if (!file || !G.options || !G.form.model) return;
+    window.pendingGenerateLora = null;
+    const lora = G.loras.find(l => l.name === file);
+    const say = text => { G.error = text; syncStatus(); };
+    if (!lora) return say("This LoRA is not in the Generate list yet. Open Models to check that its file is installed.");
+    if (lora.family && lora.family !== G.form.family) {
+      const family = familyOf(G, lora.family), base = selectable(family) && family.base_models.find(m => m.installed);
+      if (!base) return say(`${lora.label} is made for ${lora.family_label || lora.family}. Install a ${lora.family_label || lora.family} base model in Models to use it.`);
+      selectModel(G, family.id, base.id);
+    }
+    if (G.form.chain.some(c => c.name === lora.name)) return syncForm();
+    if (G.form.chain.length >= 4) return say("The LoRA chain is full. Remove one, then add this LoRA.");
+    G.form.chain.push({name: lora.name, strength: 1});
+    G.error = "";
+    syncForm(); syncStatus();
   }
 
   window.initGenerate = async function (screen = window.createScreenLifecycle()) {

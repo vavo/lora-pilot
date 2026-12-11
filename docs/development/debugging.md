@@ -46,7 +46,7 @@ For a failed download, inspect the job status and its error text before retrying
 
 For TrainPilot, use `/api/trainpilot/logs` to inspect the run, and check the model paths before launch through `/api/trainpilot/model-check`. For Diffusion Pipe, the corresponding path validation and log endpoints are `/dpipe/train/validate` and `/dpipe/train/logs`. Validation requests use `POST`; log requests use `GET`. The [API reference](api-reference.md) describes request details.
 
-For an unavailable MediaPilot embed, check `/api/mediapilot/status` and the ControlPilot log. For Copilot, check `/api/copilot/status` and confirm that the optional sidecar is running. You can inspect its `/status` endpoint on port `7879` from inside the container without exposing that internal service to the public network.
+For an empty Gallery, check `/api/gallery/counts` (`status`) and the ControlPilot log. For Copilot, check `/api/copilot/status` and confirm that the optional sidecar is running. You can inspect its `/status` endpoint on port `7879` from inside the container without exposing that internal service to the public network.
 
 ## Check the device and the filesystem
 
@@ -63,3 +63,12 @@ After correcting a service setting, restart that service when you are ready to i
 For source-level development, `docker-compose.dev.yml` mounts Portal source and selected runtime scripts into the container. The Portal launcher supports `PORTAL_RELOAD=1`; pass it into the container environment if you want API reloads during local work. A value in your host's `.env` file has an effect only if the Compose configuration forwards it.
 
 A useful bug report includes the image tag or revision you tested, the affected service, the action that failed, and a short redacted log excerpt. State whether you reproduced it after your change. Continue with [architecture](architecture.md) to trace the code path or [performance tuning](../deployment/performance-tuning.md) if the workflow completes but takes longer than expected.
+
+## Review pins on a dev build
+
+`LP_REVIEW=1` turns on review pins, for developers who test a build together. A **Feedback** button then shows on every ControlPilot and TagPilot page. Type your name, click an element and write a note. The others see it as a numbered pin and can reply, resolve and reopen it. There are no passwords: anyone who can open ControlPilot can comment. Turn on the ControlPilot password if the address is public.
+
+- Set it in the container environment (a pod's env, or `environment:` in Compose), or as `export LP_REVIEW=1` in `/workspace/config/secrets.env`. Then restart ControlPilot (`supervisorctl restart controlpilot`).
+- Comments are stored in `/workspace/review/comments.json`. They stay when the pod stops.
+- Read them as JSON with `cat /workspace/review/comments.json`, or with the API: `curl -H 'x-feedback-key: <name>' <controlpilot>/api/review`.
+- Without the variable, ControlPilot adds no routes and serves the pages unchanged.

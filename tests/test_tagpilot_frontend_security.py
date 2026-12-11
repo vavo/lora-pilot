@@ -20,8 +20,9 @@ class TagPilotFrontendSecurityTests(unittest.TestCase):
         text = DATASETS_JS.read_text(encoding="utf-8")
 
         self.assertNotIn("tr.innerHTML", text)
-        self.assertIn("anchor.textContent = d.display || d.name", text)
-        self.assertIn("button.dataset[action] = datasetName", text)
+        # Rows are built with textContent; the only innerHTML is the fixed icon markup.
+        self.assertIn('else if (name === "text") el.textContent = value;', text)
+        self.assertEqual(re.findall(r"\.innerHTML = (.+?);", text), ['`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${DS_ICON[name]}</svg>`'])
 
 
 if __name__ == "__main__":
