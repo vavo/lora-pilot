@@ -9,6 +9,8 @@ const initialSection = new URLSearchParams(window.location.search).get("open") =
 if (hashSection === "storage") window.pendingSettingsTab = "storage";
 // "#loras/new" and "#loras/<id>/<stage>" are read by the LoRAs section once it mounts.
 if (hashSection === "loras" && location.hash.length > "#loras".length) window.pendingLorasRoute = location.hash;
+// "#datasets/<folder>[/captions]" is read by the Datasets section the same way.
+if (hashSection === "datasets" && location.hash.length > "#datasets".length) window.pendingDatasetsRoute = location.hash;
 let controlPilotUnlocked = false;
 window.controlPilotSettings = window.controlPilotSettings || null;
 const viewMap = {
@@ -16,7 +18,7 @@ const viewMap = {
   generate: { view: "/views/generate.html?v=20261206a", init: screen => window.initGenerate && window.initGenerate(screen), stop: () => window.stopGenerate?.() },
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261206a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
-  datasets: { view: "/views/datasets.html?v=20261208x", init: screen => window.initDatasets && window.initDatasets(screen) },
+  datasets: { view: "/views/datasets.html?v=20261211a", init: screen => window.initDatasets && window.initDatasets(screen), stop: () => window.stopDatasets?.() },
   loras: { view: "/views/loras.html?v=20261208b", init: screen => window.initLoras && window.initLoras(screen), stop: () => window.stopLoras?.() },
   gallery: { view: "/views/gallery.html?v=20261207a", init: screen => window.initGallery && window.initGallery(screen), stop: () => window.stopGallery?.() },
   comfyui: { view: "/views/comfyui.html", init: screen => window.initComfyUI && window.initComfyUI(screen), stop: () => window.stopComfyUI?.() },
@@ -197,7 +199,7 @@ async function loadSection(section) {
   // run initializer
   currentSection = section;
   // Keep a "#settings/<tab>", "#models/add" or "#gallery?…" deep link until that page reads it.
-  history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") || (section === "gallery" && /^#gallery\?/.test(location.hash)) || (section === "loras" && /^#loras\//.test(location.hash)) ? location.hash : `#${section}`);
+  history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") || (section === "gallery" && /^#gallery\?/.test(location.hash)) || (section === "loras" && /^#loras\//.test(location.hash)) || (section === "datasets" && window.pendingDatasetsRoute) ? location.hash : `#${section}`);
   window.scrollTo(0, 0);
   try {
     await viewMap[section].init(screen);
@@ -242,6 +244,7 @@ contentEl?.addEventListener("click", async event => {
 // Back and Forward between a LoRA page and another section: #loras/… opens the LoRAs section with that route.
 window.addEventListener("hashchange", () => {
   if (currentSection !== "loras" && /^#loras\//.test(location.hash)) { window.pendingLorasRoute = location.hash; loadSection("loras"); }
+  if (/^#datasets(\/|$)/.test(location.hash)) { if (currentSection === "datasets") window.datasetsRoute?.(); else if (location.hash !== "#datasets") { window.pendingDatasetsRoute = location.hash; loadSection("datasets"); } }
 });
 
 // expose for other modules

@@ -62,8 +62,11 @@ window.loraBuildStage = function (core) {
     const timer = setTimeout(() => read.dispose(), 10000);
     try {
       const jobs = await read.json("/api/dataset-builder/jobs");
-      const live = (Array.isArray(jobs) ? jobs : []).find(j => j && F().BUILD_RUNNING.includes(j.status) && /^[a-f0-9]{32}$/.test(j.lora_id || ""));
-      if (!live) return null;
+      const running = (Array.isArray(jobs) ? jobs : []).filter(j => j && F().BUILD_RUNNING.includes(j.status));
+      // A job with no LoRA fills a dataset made on its own page: it is named by that dataset.
+      const own = running.find(j => !j.lora_id && typeof j.spec?.name === "string" && j.spec.name);
+      const live = running.find(j => /^[a-f0-9]{32}$/.test(j.lora_id || ""));
+      if (!live) return own ? {id: null, name: `dataset “${own.spec.name}”`, href: `#datasets/1_${own.spec.name}`} : null;
       let name = "";
       try { name = (await read.json(`/api/lora-library/${live.lora_id}`))?.name || ""; } catch (error) { /* the link still works */ }
       return {id: live.lora_id, name: name || "another LoRA"};
@@ -71,7 +74,14 @@ window.loraBuildStage = function (core) {
     finally { clearTimeout(timer); }
   }
   // Make the job for a LoRA. The dataset name is the LoRA's output name; a name in use gets _2, _3 … Both a list and a 409 can say "taken".
+  // A host with no LoRA gives core.buildSpec(g): the dataset's own name is the one name, so nothing is renamed.
   async function startBuild(page, item, g) {
+    if (core.buildSpec) {
+      const body = new FormData();
+      body.append("spec", JSON.stringify(core.buildSpec(g)));
+      try { return await page.screen.json("/api/dataset-builder/jobs", {method: "POST", body}); }
+      catch (error) { throw new Error(F().buildErrorText(cur()?.sh.errorText(error) || String(error?.message || error), null)); }
+    }
     let taken = [];
     try { const list = await page.screen.json("/api/datasets"); if (Array.isArray(list)) taken = list.map(d => dsLabel(d.name)); } catch (error) { /* the server still refuses a name in use when it saves */ }
     let name = F().buildName(item, taken);
@@ -283,7 +293,7 @@ window.loraBuildStage = function (core) {
       const bar = [];
       if (old) bar.push(h("div", {class: "lp-box lp-box-warn lw-stale-box", role: "alert"}, h("strong", {text: "The numbers below may be old."}), h("p", {text: `ControlPilot did not answer. ${staleText} Trying again.`}),
         btn("retry", "", "Retry now", () => { S.sig = ""; load(); })));
-      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: F().routeHash(S.who.id, "dataset"), text: `Open ${S.who.name}`})] : null));
+      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: S.who.href || F().routeHash(S.who.id, "dataset"), text: `Open ${S.who.name}`})] : null));
       if (!job) fill(el, S.loadError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The build did not load."}), h("p", {text: S.loadError}), btn("retry", "", "Try again", () => { S.sig = ""; load(); })) : h("p", {class: "lp-note", role: "status", text: "Loading your build…"}));
       else fill(el, bar.slice(0, 1), body(job), bar.slice(1));
       if (spot && keys.has(spot)) keys.get(spot).focus({preventScroll: true});

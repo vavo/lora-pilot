@@ -152,6 +152,7 @@
 .lw-step.is-locked .lw-step-t small { color:var(--faint); }
 .lw-step.is-warn .lw-step-t small { color:var(--warn-ink); }
 :root[data-theme="dark"] .lw-step.is-warn .lw-step-t small { color:var(--warn); }
+.lw-strip-2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .lw-strip.is-compact { display:flex; flex-wrap:wrap; border:0; margin-top:6px; gap:2px 6px; }
 .lw-strip.is-compact .lw-step { padding:4px 6px; border:0; margin:0; border-radius:var(--r); gap:6px; }
 .lw-strip.is-compact .lw-mark { width:18px; height:18px; font-size:10px; }
@@ -504,3 +505,11 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
   .dl-actions { grid-column:2; grid-row:1; }
   .dl-menu { top:calc(100% + 2px); }
 }
+
+/* Dataset page (#datasets/<folder>): the two-step strip and its notes */
+.dp-notes:empty { display:none; }
+.dp-notes p { margin:0 0 10px; }
+.dl-dialog form { display:flex; flex-direction:column; gap:6px; }
+.dl-dialog .lp-err { margin:4px 0 0; min-height:0; }
+.dl-actions .lp-status { flex:none; }
+@media (max-width:640px) { .dl-actions { flex-wrap:wrap; justify-content:flex-end; } }
