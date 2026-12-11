@@ -46,7 +46,7 @@ For a failed download, inspect the job status and its error text before retrying
 
 For TrainPilot, use `/api/trainpilot/logs` to inspect the run, and check the model paths before launch through `/api/trainpilot/model-check`. For Diffusion Pipe, the corresponding path validation and log endpoints are `/dpipe/train/validate` and `/dpipe/train/logs`. Validation requests use `POST`; log requests use `GET`. The [API reference](api-reference.md) describes request details.
 
-For an unavailable MediaPilot embed, check `/api/mediapilot/status` and the ControlPilot log. For Copilot, check `/api/copilot/status` and confirm that the optional sidecar is running. You can inspect its `/status` endpoint on port `7879` from inside the container without exposing that internal service to the public network.
+For an empty Gallery, check `/api/gallery/counts` (`status`) and the ControlPilot log. For Copilot, check `/api/copilot/status` and confirm that the optional sidecar is running. You can inspect its `/status` endpoint on port `7879` from inside the container without exposing that internal service to the public network.
 
 ## Check the device and the filesystem
 

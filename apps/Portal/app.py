@@ -20,6 +20,7 @@ import tempfile
 import time
 import threading
 import tomllib
+import uuid
 import zipfile
 from collections import deque
 from dataclasses import dataclass, field
@@ -31,7 +32,7 @@ from typing import List, Optional
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 import httpx
 
@@ -61,6 +62,9 @@ try:
     from .services.dataset_quality import review_dataset
     from .services.dataset_builder import create_router as create_dataset_builder_router
     from .services.generate import Generator, create_router as create_generate_router
+    from .services.loras import LoraRecords, create_router as create_loras_router
+    from .services.gallery import Gallery, create_router as create_gallery_router
+    from .services import gallery_access
     from .services import service_registry, code_server
 except (ImportError, ValueError):
     try:
@@ -81,6 +85,9 @@ except (ImportError, ValueError):
         from services.dataset_quality import review_dataset
         from services.dataset_builder import create_router as create_dataset_builder_router
         from services.generate import Generator, create_router as create_generate_router
+        from services.loras import LoraRecords, create_router as create_loras_router
+        from services.gallery import Gallery, create_router as create_gallery_router
+        from services import gallery_access
         from services import service_registry, code_server
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -100,6 +107,9 @@ except (ImportError, ValueError):
         from apps.Portal.services.dataset_quality import review_dataset
         from apps.Portal.services.dataset_builder import create_router as create_dataset_builder_router
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
+        from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
+        from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
+        from apps.Portal.services import gallery_access
         from apps.Portal.services import service_registry, code_server
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -662,54 +672,6 @@ def _read_secret_env_var(key: str) -> str:
     return ""
 
 
-def _mediapilot_env_file() -> Optional[Path]:
-    if MEDIAPILOT_APP_DIR:
-        return MEDIAPILOT_APP_DIR / ".env"
-    for candidate in MEDIAPILOT_MAIN_CANDIDATES:
-        env_path = candidate.parent / ".env"
-        if env_path.exists() or candidate.parent.exists():
-            return env_path
-    return None
-
-
-def _read_mediapilot_password() -> str:
-    value = _normalize_env_value(os.environ.get("MEDIAPILOT_ACCESS_PASSWORD", ""))
-    if value:
-        return value
-    env_file = _mediapilot_env_file()
-    if not env_file or not env_file.exists():
-        return ""
-    try:
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            stripped = line.strip()
-            if stripped.startswith("MEDIAPILOT_ACCESS_PASSWORD="):
-                return _normalize_env_value(stripped.split("=", 1)[1])
-    except Exception:
-        return ""
-    return ""
-
-
-def _write_mediapilot_password(password: str) -> None:
-    env_file = _mediapilot_env_file()
-    if not env_file:
-        raise HTTPException(status_code=500, detail="MediaPilot app directory not found")
-    env_file.parent.mkdir(parents=True, exist_ok=True)
-    lines: list[str] = []
-    if env_file.exists():
-        try:
-            lines = env_file.read_text(encoding="utf-8").splitlines()
-        except Exception:
-            lines = []
-    prefix = "MEDIAPILOT_ACCESS_PASSWORD="
-    existing = list(lines)
-    lines = [ln for ln in lines if not ln.lstrip().startswith(prefix)]
-    resolved = (password or "").strip()
-    if resolved:
-        os.environ["MEDIAPILOT_ACCESS_PASSWORD"] = resolved
-    else:
-        os.environ["MEDIAPILOT_ACCESS_PASSWORD"] = ""
-    if lines != existing:
-        env_file.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 class DatasetEntry(BaseModel):
     name: str        # raw directory name
     display: str     # friendly name
@@ -878,204 +840,11 @@ class NoCacheStaticFiles(StaticFiles):
         return response
 
 
-MEDIAPILOT_MAIN_CANDIDATES = [
-    WORKSPACE_ROOT / "apps" / "MediaPilot" / "main.py",
-    Path("/opt/pilot/apps/MediaPilot/main.py"),
-]
-MEDIAPILOT_APP_DIR: Optional[Path] = None
-MEDIAPILOT_LOAD_ERROR: Optional[str] = None
-
-
 def _normalize_env_value(raw: str) -> str:
     value = (raw or "").strip()
     if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
         value = value[1:-1]
     return value.strip()
-
-
-def _sync_mediapilot_static_hotfix(app_dir: Path) -> None:
-    if os.environ.get("MEDIAPILOT_SYNC_ON_BOOT", "1") != "1":
-        return
-    source_static_dir = Path("/opt/pilot/apps/MediaPilot/static")
-    target_static_dir = app_dir / "static"
-    if not source_static_dir.exists() or not target_static_dir.exists():
-        return
-
-    index_file = target_static_dir / "index.html"
-    main_file = target_static_dir / "main.js"
-    base_path_file = target_static_dir / "base-path.js"
-
-    needs_sync = not base_path_file.exists()
-
-    try:
-        index_text = index_file.read_text(encoding="utf-8")
-    except Exception:
-        index_text = ""
-        needs_sync = True
-
-    if (
-        "import(`static/main.js" in index_text
-        or 'import("static/main.js' in index_text
-        or "import('static/main.js" in index_text
-        or "const staticBase = `${appBase}/static`;" not in index_text
-    ):
-        needs_sync = True
-
-    try:
-        main_text = main_file.read_text(encoding="utf-8")
-    except Exception:
-        main_text = ""
-        needs_sync = True
-
-    if 'from "./base-path.js"' not in main_text:
-        needs_sync = True
-
-    if not needs_sync:
-        return
-
-    for rel in (
-        "index.html",
-        "main.js",
-        "gallery.js",
-        "gallery-api.js",
-        "modal.js",
-        "base-path.js",
-    ):
-        src = source_static_dir / rel
-        dst = target_static_dir / rel
-        if not src.exists():
-            continue
-        try:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-        except Exception:
-            continue
-
-
-def _set_mediapilot_env_defaults(app_dir: Path) -> None:
-    _sync_mediapilot_static_hotfix(app_dir)
-
-    comfy_port = service_registry.service_port("comfy")
-    defaults = {
-        "MEDIAPILOT_OUTPUT_DIR": str(WORKSPACE_ROOT / "outputs" / "comfy"),
-        "MEDIAPILOT_INVOKEAI_DIR": str(WORKSPACE_ROOT / "outputs" / "invoke"),
-        "MEDIAPILOT_THUMBS_DIR": str(WORKSPACE_ROOT / "cache" / "mediapilot" / "thumbs"),
-        "MEDIAPILOT_DB_FILE": str(WORKSPACE_ROOT / "config" / "mediapilot" / "data.db"),
-        "MEDIAPILOT_COMFY_API_URL": f"http://127.0.0.1:{comfy_port}",
-        "MEDIAPILOT_ALLOW_ORIGINS": "*",
-    }
-    legacy_values = {
-        "MEDIAPILOT_OUTPUT_DIR": {"./data/output", "data/output"},
-        "MEDIAPILOT_INVOKEAI_DIR": {"./data/invokeai", "data/invokeai"},
-        "MEDIAPILOT_THUMBS_DIR": {"./data/thumbs", "data/thumbs"},
-        "MEDIAPILOT_DB_FILE": {"./data/data.db", "data/data.db"},
-        "MEDIAPILOT_COMFY_API_URL": {"http://127.0.0.1:8188"},
-    }
-    password_placeholders = {"changeme", "your_password_here", "replace-me", "replace_me", "password"}
-
-    for path in (
-        WORKSPACE_ROOT / "outputs" / "comfy",
-        WORKSPACE_ROOT / "outputs" / "invoke",
-        WORKSPACE_ROOT / "cache" / "mediapilot" / "thumbs",
-        WORKSPACE_ROOT / "config" / "mediapilot",
-    ):
-        try:
-            path.mkdir(parents=True, exist_ok=True)
-        except Exception:
-            pass
-
-    env_file = app_dir / ".env"
-    env_example = app_dir / ".env.example"
-    try:
-        if not env_file.exists() and env_example.exists():
-            shutil.copy2(env_example, env_file)
-    except Exception:
-        pass
-
-    for key, default_value in defaults.items():
-        current = _normalize_env_value(os.environ.get(key, ""))
-        if not current or current in legacy_values.get(key, set()):
-            os.environ[key] = default_value
-
-    current_password = _normalize_env_value(os.environ.get("MEDIAPILOT_ACCESS_PASSWORD", ""))
-    if current_password.lower() in password_placeholders:
-        os.environ["MEDIAPILOT_ACCESS_PASSWORD"] = ""
-
-    if not env_file.exists():
-        return
-
-    try:
-        lines = env_file.read_text(encoding="utf-8").splitlines(keepends=True)
-    except Exception:
-        return
-
-    changed = False
-
-    def upsert_line(key: str, value: str) -> None:
-        nonlocal changed
-        prefix = f"{key}="
-        for idx, line in enumerate(lines):
-            if line.lstrip().startswith(prefix):
-                new_line = f"{key}={value}\n"
-                if lines[idx] != new_line:
-                    lines[idx] = new_line
-                    changed = True
-                return
-        lines.append(f"{key}={value}\n")
-        changed = True
-
-    file_values: dict[str, str] = {}
-    for line in lines:
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, value = stripped.split("=", 1)
-        file_values[key.strip()] = _normalize_env_value(value)
-
-    for key, default_value in defaults.items():
-        current = file_values.get(key, "")
-        if not current or current in legacy_values.get(key, set()):
-            upsert_line(key, default_value)
-
-    file_password = file_values.get("MEDIAPILOT_ACCESS_PASSWORD", "")
-    if _normalize_env_value(file_password).lower() in password_placeholders:
-        upsert_line("MEDIAPILOT_ACCESS_PASSWORD", "")
-
-    if changed:
-        try:
-            env_file.write_text("".join(lines), encoding="utf-8")
-        except Exception:
-            pass
-
-
-def _load_mediapilot_app() -> Optional[FastAPI]:
-    global MEDIAPILOT_APP_DIR, MEDIAPILOT_LOAD_ERROR
-    for main_file in MEDIAPILOT_MAIN_CANDIDATES:
-        if not main_file.exists():
-            continue
-        try:
-            _set_mediapilot_env_defaults(main_file.parent)
-            spec = importlib.util.spec_from_file_location("embedded_mediapilot", main_file)
-            if spec is None or spec.loader is None:
-                continue
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            sub_app = getattr(module, "app", None)
-            if isinstance(sub_app, FastAPI):
-                MEDIAPILOT_APP_DIR = main_file.parent
-                MEDIAPILOT_LOAD_ERROR = None
-                return sub_app
-            MEDIAPILOT_LOAD_ERROR = f"No FastAPI app found in {main_file}"
-        except Exception as exc:
-            MEDIAPILOT_LOAD_ERROR = f"{main_file}: {exc}"
-    if MEDIAPILOT_LOAD_ERROR is None:
-        MEDIAPILOT_LOAD_ERROR = "MediaPilot source not found"
-    return None
-
-
-MEDIAPILOT_APP = _load_mediapilot_app()
-
-
 
 
 app = FastAPI(title="LoRA Pilot Portal", docs_url=None, redoc_url=None)
@@ -1120,25 +889,41 @@ def healthz():
     return {"ok": True}
 
 
+@app.get("/mediapilot")
+@app.get("/mediapilot/{rest:path}")
+def mediapilot_moved(rest: str = ""):
+    # Old MediaPilot bookmarks open the Gallery page. The redirect leaks nothing, so it is public.
+    return RedirectResponse(url="/#gallery", status_code=308)
+
+
 @app.middleware("http")
 async def controlpilot_auth_middleware(request: Request, call_next):
     path = request.url.path
     if path == "/healthz":
         return await call_next(request)
 
-    protected_path = path.startswith(("/api/", "/dpipe/", "/proxy/comfy/")) or path.startswith("/mediapilot")
+    protected_path = path.startswith(("/api/", "/dpipe/", "/proxy/comfy/"))
     if protected_path:
         public_api_paths = {
             "/api/settings/auth/status",
             "/api/settings/auth/login",
-            "/mediapilot/auth/status",
-            "/mediapilot/auth/login",
-            "/mediapilot/healthz",
         }
-        if path in public_api_paths or path.startswith("/mediapilot/static/"):
+        if path in public_api_paths:
             return await call_next(request)
         if not _controlpilot_request_authenticated(request):
             return JSONResponse(status_code=401, content={"detail": "ControlPilot password required"})
+        # A MediaPilot password guarded the gallery before; it still does. 403, so the ControlPilot login stays closed.
+        if gallery_access.guarded(path) and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            return JSONResponse(status_code=403, content=gallery_access.LOCKED)
+        # A Generate image saved to the Gallery is a Gallery file: the same password applies.
+        job_image = re.fullmatch(r"/api/generate/jobs/([^/]+)/image", path)
+        if job_image and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
+            try:
+                in_gallery = bool(_generator.get(job_image[1]).get("gallery"))
+            except HTTPException:
+                in_gallery = False
+            if in_gallery:
+                return JSONResponse(status_code=403, content=gallery_access.LOCKED)
     return await call_next(request)
 
 README_PRIMARY = Path("/opt/pilot/README.md")
@@ -1221,9 +1006,17 @@ def _validate_docs_relative_path(raw_path: str) -> Optional[PurePosixPath]:
         return None
     return path
 
-@app.get("/api/datasets", response_model=List[DatasetEntry])
+@app.get("/api/datasets")
 def list_datasets():
-    return _list_dataset_entries()
+    users = _lora_records.users_by_dataset()
+    result = []
+    for entry in _list_dataset_entries():
+        try:
+            modified = int(Path(entry.path).stat().st_mtime)
+        except OSError:
+            modified = 0
+        result.append({**entry.model_dump(), "used_by": users.get(entry.name, []), "modified": modified})
+    return result
 
 
 @app.get("/api/datasets/{name}/quality")
@@ -1433,6 +1226,17 @@ def _unique_child_path(parent: Path, filename: str) -> Path:
         idx += 1
 
 
+def _new_dataset_dir(leaf: str) -> Path:
+    """A dataset folder name, resolved and checked inside the datasets root in one place, so CodeQL sees the check."""
+    if len(leaf.encode("utf-8", "surrogatepass")) > 200:
+        raise HTTPException(status_code=400, detail="The dataset name is too long")
+    root = os.path.join(os.path.realpath(str(_DATASET_ROOT)), "")
+    resolved = os.path.realpath(os.path.join(root, leaf))
+    if not resolved.startswith(root) or os.path.dirname(resolved) != root.rstrip(os.sep):
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    return Path(resolved)
+
+
 def _safe_dataset_path(candidate: Path) -> Path:
     return _resolve_under_root(_DATASET_ROOT, candidate)
 
@@ -1585,10 +1389,10 @@ def _write_dataset_zip(dataset_dir: Path, zip_path: Path) -> None:
 
 @app.post("/api/datasets/create")
 def create_dataset(payload: dict):
-    raw = payload.get("name", "").strip()
-    if not raw:
+    raw = payload.get("name", "")
+    if not isinstance(raw, str) or not raw.strip():
         raise HTTPException(status_code=400, detail="name is required")
-    target = _dataset_dir(raw)
+    target = _new_dataset_dir(_canonical_dataset_name(raw.strip()))
     if target.exists():
         raise HTTPException(status_code=400, detail="dataset already exists")
     target = _safe_dataset_path(target)
@@ -1692,10 +1496,14 @@ def delete_dataset(name: str):
     target = _resolve_existing_dataset_dir(name)
     if not target.exists():
         raise HTTPException(status_code=404, detail="Dataset not found")
-    try:
-        shutil.rmtree(target)
-    except Exception:
-        raise HTTPException(status_code=500, detail="Failed to delete dataset")
+    # The queue lock keeps a new run from taking the dataset between the check and the delete.
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(target.name):
+            raise HTTPException(status_code=409, detail="A training run is using this dataset. Wait for it or stop it first.")
+        try:
+            shutil.rmtree(target)
+        except Exception:
+            raise HTTPException(status_code=500, detail="Failed to delete dataset")
     # Best-effort cleanup of any corresponding ZIP
     zip_dir = _safe_dataset_zip_path(WORKSPACE_ROOT / "datasets" / "ZIPs")
     for stem in _dataset_zip_stems(name):
@@ -1713,23 +1521,32 @@ def delete_dataset(name: str):
 @app.patch("/api/datasets/{name}")
 def rename_dataset(name: str, payload: dict):
     """Rename a dataset directory"""
-    new_name = payload.get("name", "").strip()
-    if not new_name:
+    new_name = payload.get("name", "")
+    if not isinstance(new_name, str) or not new_name.strip():
         raise HTTPException(status_code=400, detail="new name is required")
+    new_name = new_name.strip()
 
     source = _resolve_existing_dataset_dir(name)
-    target = _dataset_dir(new_name)
-    target = _safe_dataset_path(target)
+    target = _new_dataset_dir(_canonical_dataset_name(new_name))
 
     if not source.exists():
         raise HTTPException(status_code=404, detail="Dataset not found")
 
     if target.exists() and target != source:
         raise HTTPException(status_code=400, detail="Dataset with new name already exists")
+    if target == source and _canonical_dataset_name(new_name) != source.name:
+        raise HTTPException(status_code=400, detail="Dataset with new name already exists")  # A link to this dataset.
 
     try:
-        # Rename the directory
-        source.rename(target)
+        # The queue lock keeps a new run from taking the dataset between the check and the move.
+        # The journal lets startup finish the LoRA records after a crash.
+        # Lock order everywhere: LoRA records first, then the training queue.
+        with _lora_records.lock, _training_queue.lock:
+            if _lora_records.active_run_uses(source.name):
+                raise HTTPException(status_code=409, detail="A training run is using this dataset. Wait for it or stop it first.")
+            _lora_records.begin_rename(source.name, target.name)
+            source.rename(target)
+            _lora_records.finish_rename()
 
         # Update any corresponding ZIP files
         zip_dir = _safe_dataset_zip_path(WORKSPACE_ROOT / "datasets" / "ZIPs")
@@ -1746,8 +1563,44 @@ def rename_dataset(name: str, payload: dict):
                     pass  # Best effort
         _invalidate_dataset_list_cache()
         return {"status": "renamed", "old_path": str(source), "new_path": str(target)}
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="Failed to rename dataset")
+
+
+@app.post("/api/datasets/{name}/duplicate")
+def duplicate_dataset(name: str, payload: Optional[dict] = None):
+    source = _resolve_existing_dataset_dir(name)
+    requested = (payload or {}).get("name")
+    requested = "" if requested is None else requested
+    if not isinstance(requested, str):
+        raise HTTPException(status_code=400, detail="The dataset name must be text")
+    requested = requested.strip()
+    base_name = _clean_name(requested[2:] if requested.startswith("1_") else requested) if requested else _clean_name(source.name[2:])[:180] + "_copy"
+    target, number = _new_dataset_dir(f"1_{base_name}"), 2
+    while not requested and target.exists():
+        target = _new_dataset_dir(f"1_{base_name}_{number}")
+        number += 1
+    if target.exists():
+        raise HTTPException(status_code=409, detail="A dataset with this name already exists")
+    size = sum(f.stat().st_size for f in source.rglob("*") if f.is_file() and not f.is_symlink())
+    if shutil.disk_usage(_DATASET_ROOT).free < size + 1024 ** 3:
+        raise HTTPException(status_code=507, detail="Not enough free disk space to copy this dataset")
+    staging = _DATASET_ROOT / f".dup-{uuid.uuid4().hex}"
+    try:
+        shutil.copytree(source, staging, symlinks=True)
+        if target.exists():
+            raise HTTPException(status_code=409, detail="A dataset with this name already exists")
+        os.rename(staging, target)
+    except HTTPException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise HTTPException(status_code=500, detail="Failed to duplicate dataset")
+    _invalidate_dataset_list_cache()
+    return {"status": "duplicated", "name": target.name}
 
 
 @app.get("/api/tagpilot/load")
@@ -1995,7 +1848,6 @@ def get_controlpilot_settings(request: Request):
         "comfy_access": _comfy_access_status(),
         "hf_token_set": bool(_read_secret_env_var("HF_TOKEN")),
         "copilot_token_set": bool(_read_secret_env_var("COPILOT_GITHUB_TOKEN")),
-        "mediapilot_password_set": bool(_read_mediapilot_password()),
         "theme": settings.get("theme", "system"),
         "sidebar_compact": bool(settings.get("sidebar_compact", False)),
         "notifications_bubble": settings["notifications_bubble"],
@@ -2211,15 +2063,6 @@ def restart_copilot_sidecar():
         logger.exception("Failed to restart copilot via supervisorctl")
         raise HTTPException(status_code=500, detail="Failed to restart Copilot sidecar")
     return {"status": "ok"}
-
-
-@app.post("/api/settings/mediapilot/password")
-def set_mediapilot_password(payload: dict):
-    password = ""
-    if isinstance(payload, dict):
-        password = str(payload.get("password") or "").strip()
-    _write_mediapilot_password(password)
-    return {"status": "ok", "set": bool(password)}
 
 
 def _run_cmd_capture(cmd: list[str], timeout: int = 30) -> str:
@@ -3994,23 +3837,6 @@ def get_docs_asset(path: str):
     raise HTTPException(status_code=404, detail="Requested docs asset not found")
 
 
-@app.get("/api/mediapilot/status")
-def mediapilot_status():
-    env_file = MEDIAPILOT_APP_DIR / ".env" if MEDIAPILOT_APP_DIR else None
-    return {
-        "available": MEDIAPILOT_APP is not None,
-        "app_dir": str(MEDIAPILOT_APP_DIR) if MEDIAPILOT_APP_DIR else "",
-        "env_file": str(env_file) if env_file else "",
-        "env_file_exists": bool(env_file and env_file.exists()),
-        "output_dir": os.environ.get("MEDIAPILOT_OUTPUT_DIR", ""),
-        "invoke_dir": os.environ.get("MEDIAPILOT_INVOKEAI_DIR", ""),
-        "thumbs_dir": os.environ.get("MEDIAPILOT_THUMBS_DIR", ""),
-        "db_file": os.environ.get("MEDIAPILOT_DB_FILE", ""),
-        "comfy_api_url": os.environ.get("MEDIAPILOT_COMFY_API_URL", ""),
-        "error": "MediaPilot failed to load" if MEDIAPILOT_LOAD_ERROR else None,
-    }
-
-
 def _legacy_training_conflicts():
     reasons = []
     if _tp_proc and _tp_proc.poll() is None:
@@ -4071,21 +3897,38 @@ _diagnostic_specs.update({
 app.include_router(create_diagnostics_router(get_gpus, _diagnostic_specs, SUPERVISORCTL))
 _generator = Generator(WORKSPACE_ROOT, MODELS_DIR, _training_queue.base_models,
                        lambda run_id: _training_queue.get(run_id)['spec']['family'])
-app.include_router(create_generate_router(_generator))
+_gallery = Gallery(WORKSPACE_ROOT)
+app.include_router(create_generate_router(_generator, _gallery))
+_lora_records = LoraRecords(WORKSPACE_ROOT, MODELS_DIR, _training_queue, lambda: _generator.list(),
+                            owned_paths=lambda: {str(p) for e in models_service.parse_manifest(
+                                MANIFEST if MANIFEST.exists() else DEFAULT_MANIFEST, DEFAULT_MANIFEST, MODELS_DIR, CONFIG_DIR, read_only=True)
+                                for p in models_service.owned_files(e, MODELS_DIR)},
+                            datasets=lambda: {e.name: e.model_dump() for e in _list_dataset_entries()},
+                            publish=lambda run_id, name: _training_queue.publish(run_id, name))
+app.include_router(create_loras_router(_lora_records))
+
+
+@app.on_event("startup")
+def _start_lora_records() -> None:
+    _lora_records.startup()
+app.include_router(create_gallery_router(_gallery, _generator))
+app.include_router(gallery_access.create_router(lambda: WORKSPACE_ROOT, _controlpilot_cookie_kwargs))
 
 
 @app.on_event("startup")
 def _start_generator() -> None:
     _generator.start()
+    _gallery.start()
 
 
 @app.on_event("shutdown")
 def _stop_generator() -> None:
     _generator.close()
+    _gallery.close()
 
 
 app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity,
-                                          _dataset_builder.activity, _generator.activity))
+                                          _dataset_builder.activity, _generator.activity, _gallery.activity))
 
 
 def _storage_conflicts():
@@ -4118,6 +3961,4 @@ if not tagpilot_dir.exists():
 
 # Mount TagPilot assets under /tagpilot (served by the same app/port)
 app.mount("/tagpilot", NoCacheStaticFiles(directory=tagpilot_dir, html=True), name="tagpilot")
-if MEDIAPILOT_APP is not None:
-    app.mount("/mediapilot", MEDIAPILOT_APP, name="mediapilot")
 app.mount("/", NoCacheStaticFiles(directory=static_dir, html=True), name="static")

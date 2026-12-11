@@ -32,7 +32,7 @@ def wait_reason(reasons):
     return 'Waiting: ' + first + (f' (+{len(reasons) - 1} more)' if len(reasons) > 1 else '')
 
 
-def create_router(training, downloads, other_training, datasets=list, generate=list):
+def create_router(training, downloads, other_training, datasets=list, generate=list, upscale=list):
     router = APIRouter()
 
     @router.get('/api/activity')
@@ -73,6 +73,10 @@ def create_router(training, downloads, other_training, datasets=list, generate=l
             items.extend(generate())
         except Exception:
             unavailable.append('Image generation')
+        try:
+            items.extend(upscale())
+        except Exception:
+            unavailable.append('Upscale')
         try:
             items.extend(other_training())
         except Exception:

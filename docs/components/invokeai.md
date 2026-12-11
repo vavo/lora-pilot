@@ -18,7 +18,7 @@ Start with a scene you can describe and assess, such as a product photograph of 
 
 InvokeAI's application root is `/workspace/apps/invoke`. LoRA Pilot's launcher creates that root and connects model storage to `/workspace/models`. It also configures the output location as `/workspace/outputs/invoke`, with filesystem links for the default model and output directories where needed.
 
-You can inspect generated files from JupyterLab or VS Code, and MediaPilot uses the Invoke output location in the bundled setup. This makes it possible to compare images from both generation tools in the same gallery. If an image appears in InvokeAI but not in MediaPilot, confirm its saved location before assuming generation failed.
+You can inspect generated files from JupyterLab or VS Code, and the Gallery lists the Invoke output location in the bundled setup. This makes it possible to compare images from both generation tools in the same gallery. If an image appears in InvokeAI but not in the Gallery, confirm its saved location before assuming generation failed.
 
 The workspace holds your application state as well as the image files. Keep `/workspace/apps/invoke` with the rest of your project backup, and confirm that your deployment preserves `/workspace` across the lifecycle you intend to use. Copying a few favorite PNGs preserves the artwork; backing up the workspace also preserves the surrounding setup.
 
@@ -48,10 +48,6 @@ The launcher reads `INVOKE_PORT`, which defaults to `9090`, and uses it as the d
 
 If a downloaded model is absent from the interface, verify that its files exist under `/workspace/models` and that the architecture is supported by your installed InvokeAI version. Then check the model setup within InvokeAI. A filesystem link alone cannot establish that a model is ready to select.
 
-If MediaPilot cannot find an image you have saved, compare its Invoke output setting with the actual file location. The default `MEDIAPILOT_INVOKEAI_DIR` is `/workspace/outputs/invoke` in LoRA Pilot's bootstrap configuration. You can inspect that one setting without printing the rest of the environment file.
+If the Gallery cannot find an image you have saved, check that the file is under `/workspace/outputs/invoke`. The Gallery scans that folder and `/workspace/outputs/comfy`.
 
-```bash
-grep '^MEDIAPILOT_INVOKEAI_DIR=' /workspace/apps/MediaPilot/.env
-```
-
-Use the [inference guide](../user-guide/inference.md) to plan a controlled generation session and the [MediaPilot guide](mediapilot.md) to organize its results. For service failures, continue with [debugging](../development/debugging.md).
+Use the [inference guide](../user-guide/inference.md) to plan a controlled generation session and the Gallery page to organize its results. For service failures, continue with [debugging](../development/debugging.md).
