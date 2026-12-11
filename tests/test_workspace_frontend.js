@@ -236,7 +236,8 @@ test('a dataset build of a LoRA opens its Dataset stage; one without a LoRA open
   ui.page.window.lorasOpen=hash=>hashes.push(hash);
   const items=state=>[{id:'dataset:'+'a'.repeat(32),job_id:'a'.repeat(32),lora_id:lora,section:'loras',label:'lora-build'},
     {id:'dataset:'+'b'.repeat(32),job_id:'b'.repeat(32),section:'datasets',label:'plain-build'},
-    {id:'dataset:'+'d'.repeat(32),job_id:'d'.repeat(32),lora_id:'../x',section:'loras',label:'bad-build'}]
+    {id:'dataset:'+'d'.repeat(32),job_id:'d'.repeat(32),lora_id:'../x',section:'loras',label:'bad-build'},
+    {id:'dataset:'+'e'.repeat(32),job_id:'e'.repeat(32),section:'datasets',dataset:'1_page build',label:'page-build'}]
     .map(i=>({...i,kind:'dataset',created_at:1,state}));
   ui.setItems(items('running'));await ui.poll();
   ui.setItems(items('review'));await ui.poll();
@@ -252,6 +253,11 @@ test('a dataset build of a LoRA opens its Dataset stage; one without a LoRA open
   assert.deepEqual(ui.opened,['datasets']);
   open('bad-build');
   assert.deepEqual(hashes.length,1);
+  assert.deepEqual(ui.opened,['datasets']);
+  // A build that fills a dataset with no LoRA opens that dataset's page.
+  const pages=[];ui.page.window.datasetsOpen=hash=>pages.push(hash);
+  open('page-build');
+  assert.deepEqual(pages,['#datasets/1_page%20build']);
   assert.deepEqual(ui.opened,['datasets']);
 });
 

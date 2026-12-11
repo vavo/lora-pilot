@@ -180,24 +180,16 @@ test('Start answered 409 "has images" shows the error and frees the button', asy
   assert.equal(byId(B, 'dp-start').disabled, false);
 });
 
-test('Start for a folder whose leaf has a space or dot sends a name the server accepts (^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$)', async () => {
-  const B = boot();
-  const shown = open(B, '1_my photos.v2'); await settle();
-  for (const c of list(B)) answer(c, [row(0, 0, {name: '1_my photos.v2', display: 'my photos.v2'})]);
-  await settle(); for (const c of jobsRead(B)) answer(c, []); await shown; await settle();
-  const post = await startReady(B);
-  const spec = JSON.parse(post.body.m.find(([k]) => k === 'spec')[1]);
-  assert.match(spec.name, /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, spec.name);
-});
-
-test('Start for a folder with a dotted name must save into the same folder: name equals the folder leaf', async () => {
-  const B = boot();
-  const shown = open(B, '1_a.b'); await settle();
-  for (const c of list(B)) answer(c, [row(0, 0, {name: '1_a.b', display: 'a.b'})]);
-  await settle(); for (const c of jobsRead(B)) answer(c, []); await shown; await settle();
-  const post = await startReady(B);
-  const spec = JSON.parse(post.body.m.find(([k]) => k === 'spec')[1]);
-  assert.equal('1_' + spec.name, '1_a.b');
+test('a folder whose leaf the builder cannot take (space, dot) says to rename it, and offers no Start that would fail', async () => {
+  for (const folder of ['1_my photos.v2', '1_a.b']) {
+    const B = boot();
+    const shown = open(B, folder); await settle();
+    for (const c of list(B)) answer(c, [row(0, 0, {name: folder, display: folder.slice(2)})]);
+    await settle(); for (const c of jobsRead(B)) answer(c, []); await shown; await settle();
+    assert.ok(!button(B, 'Describe your subject'), folder);
+    assert.match(text(B), /rename this dataset to letters, digits, _ and - only/, folder);
+    assert.ok(button(B, 'Add photos'), 'My photos still works');
+  }
 });
 
 test('rename in flight then the page is left: a late answer does not navigate', async () => {

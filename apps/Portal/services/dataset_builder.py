@@ -308,6 +308,9 @@ class DatasetBuilder:
             target = safe_path(self.workspace, 'datasets', '1_' + spec.name)
             if target.exists() and not self.empty_dataset(target):
                 raise HTTPException(409, 'That dataset name already exists and has images. Choose another name.')
+            # An empty dataset gets one build: a second could never save, because the first fills the folder.
+            if target.exists() and any(job['spec'].get('name') == spec.name and job['status'] != 'saved' for job in self.recent(1000)):
+                raise HTTPException(409, 'That dataset name is in use by a build that is not saved yet. Open that build to finish it.')
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -609,8 +612,8 @@ class DatasetBuilder:
         target = safe_path(datasets, name)
         if target.exists():
             # Recover a crash after publication but before the job state was saved.
-            metadata = safe_path(target, 'generation.json')
             try:
+                metadata = safe_path(target, 'generation.json')
                 published = json.loads(metadata.read_text()) if metadata.is_file() else {}
             except (ValueError, OSError):
                 published = {}
@@ -647,21 +650,30 @@ class DatasetBuilder:
         write_json(safe_path(staging, 'generation.json'), job)
         # Atomic publication within /workspace: incomplete jobs never appear as training datasets.
         # An empty dataset of this name (made on its own page to hold these images) is replaced; rmdir fails when a file came in meanwhile.
-        if target.exists():
+        replaced = target.exists()
+        if replaced:
             try:
                 if not self.empty_dataset(target):
                     raise OSError
+                for entry in target.iterdir():  # Only hidden files such as .DS_Store: empty_dataset checked it.
+                    entry.unlink()
                 target.rmdir()
             except OSError:
                 raise HTTPException(409, 'That dataset has images now. Rename it in Datasets before saving this version.') from None
-        os.rename(staging, target)
+        try:
+            os.rename(staging, target)
+        except OSError:
+            if replaced:
+                target.mkdir(exist_ok=True)  # The empty dataset comes back, so its page still shows it and Save can try again.
+            raise
         return self.mark_saved(job, name)
 
     @staticmethod
     def empty_dataset(target):
-        """A real folder (no link) with nothing in it. A read error is not empty."""
+        """A real folder (no link) that holds nothing but hidden files such as .DS_Store. A read error is not empty."""
         try:
-            return target.is_dir() and not target.is_symlink() and next(target.iterdir(), None) is None
+            return target.is_dir() and not target.is_symlink() and all(
+                entry.name.startswith('.') and entry.is_file() and not entry.is_symlink() for entry in target.iterdir())
         except OSError:
             return False
 

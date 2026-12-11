@@ -210,14 +210,14 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertTrue((self.root / 'datasets/1_character').is_symlink())
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_finish_after_a_crash_between_removing_the_empty_folder_and_the_move(self):
+    def test_finish_after_a_failed_move_puts_the_empty_folder_back_and_a_retry_saves(self):
         target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
         job = self.prepare_review(self.create())
         real = os.rename
         with patch('apps.Portal.services.dataset_builder.os.rename', side_effect=OSError('crash')):
             with self.assertRaises(OSError):
                 self.builder.finish(self.builder.read(job['id']))
-        self.assertFalse(target.exists())
+        self.assertTrue(target.is_dir(), 'a failed move puts the empty dataset back')
         self.assertIs(os.rename, real)
         result = self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
         self.assertEqual(result.status_code, 200, result.text)

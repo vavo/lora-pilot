@@ -55,7 +55,7 @@ class Vavo(Base):
         self.assertTrue(target.is_dir())
         self.assertNotEqual(self.builder.read(job['id'])['status'], 'saved')
 
-    def test_finish_rename_fails_once_then_retry_leaves_no_stale_export_and_no_orphan(self):
+    def test_finish_rename_fails_once_puts_the_empty_dataset_back(self):
         target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
         job = self.prepare_review(self.create())
         with patch(MOD + '.os.rename', side_effect=OSError('crash')):
@@ -64,13 +64,15 @@ class Vavo(Base):
         # The user's empty dataset is gone after a failed move: the page would say "isn't here". The folder must come back.
         self.assertTrue(target.exists(), 'the empty dataset vanished and was not restored after the move failed')
 
-    def test_two_jobs_with_the_same_name_the_second_save_is_refused_not_merged(self):
+    def test_two_jobs_for_one_empty_dataset_the_second_is_refused_at_start(self):
+        import json
         target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
         first = self.prepare_review(self.create())
-        second = self.prepare_review(self.create())  # both made while the folder was empty
-        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{first["id"]}/finish').status_code, 200)
-        r = self.client.post(f'/api/dataset-builder/jobs/{second["id"]}/finish')
+        r = self.client.post('/api/dataset-builder/jobs', data={'spec': json.dumps(dict(name='character', trigger='ohwx', source='photo', count=4))},
+                             files={'photo': ('p.jpg', photo_bytes(), 'image/jpeg')})
         self.assertEqual(r.status_code, 409, r.text)
+        self.assertIn('not saved yet', r.json()['detail'])
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{first["id"]}/finish').status_code, 200)
         self.assertEqual(len(list(target.glob('*.png'))), 4)
 
     def test_finish_when_the_folder_has_a_hidden_file(self):

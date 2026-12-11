@@ -316,7 +316,8 @@
   // The server's text for a second build gets a plain reason first.
   // who: {name} of the LoRA that is making images now, when it is known.
   const buildErrorText = (text, who) => /already running/i.test(text)
-    ? (who?.name ? `Only one LoRA makes images at a time. “${who.name}” is making its images now.` : `Only one LoRA makes images at a time. Another LoRA is making its images now. ${text}`) : text;
+    ? (who?.id === null && who.name ? `Only one build makes images at a time. ${who.name} is making its images now.`
+      : who?.name ? `Only one LoRA makes images at a time. “${who.name}” is making its images now.` : `Only one LoRA makes images at a time. Another LoRA is making its images now. ${text}`) : text;
   // The trial images that can be made again: they have a file and one try left.
   const trialRedoable = job => trialItems(job).filter(x => x.file && !(x.attempts >= 3));
 

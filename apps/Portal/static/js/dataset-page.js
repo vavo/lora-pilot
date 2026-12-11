@@ -12,6 +12,7 @@
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   const previewUrl = (dataset, file) => `/api/datasets/${enc(dataset)}/preview?file=${enc(file)}`;
   const MIN = 10;
+  const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // BuildSpec.name on the server.
   const ICON = {
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', lock: '<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>', warn: '<path d="M12 8v5M12 16.5v.01"/>', busy: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
     edit: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -38,7 +39,7 @@
   // What the build stage needs from its host: the spec of a job that fills this dataset, and the page after it saves.
   const core = {get P() { return P; }, send, fill, dsLabel, previewUrl, F, refresh: () => P ? load() : Promise.resolve(), setItem: item => { if (P) { P.item = item; renderStrip(); } },
     buildSpec: g => ({name: dsLabel(P.folder), trigger: F().buildTrigger({name: dsLabel(P.folder), trigger: ""}), source: "prompt", prompt: String(g.prompt || "").trim(), count: Number(g.count), subject: "person", style: g.style === "illustration" ? "illustration" : "photo"})};
-  const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage(core);
+  const {genState, loadPreflight, genFields, genReady, startBuild, buildStage, activeBuilder} = window.loraBuildStage(core);
   const {photosView} = window.loraPhotosStage(core);
 
   const live = page => P === page && page.screen.active;
@@ -61,7 +62,7 @@
     hide();
     const screen = ctx.screen.latest("dataset-page");
     P = {ctx, sh: ctx.shared, screen, folder: route.folder, step: route.step, root: document.getElementById("dp-root"), item: {id: null, kind: "person", name: dsLabel(route.folder), builder: null}, writes: 0,
-      row: null, job: null, loadError: "", seq: 0, view: null, menu: false, renaming: false, renameError: "", note: "", noteError: "", noteHref: "", stripSig: "", barSig: "", countError: ""};
+      row: null, job: null, loadError: "", seq: 0, view: null, menu: false, renaming: false, renameError: "", note: "", noteError: "", noteHref: "", stripSig: "", countError: ""};
     const page = P;
     fill(page.root, crumb(dsLabel(page.folder)), page.sh.h("p", {class: "lp-note", role: "status", text: "Loading…"}));
     const onDoc = event => { if (live(page) && page.menu && !event.target.closest?.(".lp-menuwrap")) { page.menu = false; renderHead(); } };
@@ -84,14 +85,17 @@
       if (!Array.isArray(list)) throw new Error("The dataset list is incomplete.");
       const row = list.find(d => d && typeof d === "object" && d.name === page.folder) || null;
       let job = null;
-      if (row && !(row.images > 0)) {
+      // An empty folder, or none yet (a classic build, or a save that stopped before the move), can have a build that fills it.
+      if (!(row?.images > 0)) {
         let jobs;
         try { jobs = await read.json("/api/dataset-builder/jobs"); if (!Array.isArray(jobs)) throw new Error("The answer is not a list."); }
         catch (error) { if (!read.active) throw error; throw new Error(`Could not check for a build that is making images. ${page.sh.errorText(error)}`); }
         job = ownJob(jobs, page.folder);
       }
       if (!live(page) || seq !== page.seq) return;
-      page.row = row; page.job = job; page.item = {...page.item, builder: null}; page.missing = !row;
+      // A build with no folder yet shows as an empty dataset, so its page can resume and save it.
+      page.row = row || (job ? {name: page.folder, display: dsLabel(page.folder), images: 0, captioned_images: 0, used_by: [], preview_files: []} : null);
+      page.job = job; page.item = {...page.item, builder: null}; page.missing = !page.row;
     } catch (error) {
       if (!live(page) || seq !== page.seq || !read.active) return;
       page.loadError = page.sh.errorText(error);
@@ -118,6 +122,7 @@
   // ---- Header ----
   function renderAll() {
     const {h} = P.sh;
+    if (P.loadError || P.missing) { P.view?.stop?.(); P.view = null; }
     if (P.loadError) {
       fill(P.root, crumb(dsLabel(P.folder)), h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "This dataset did not load."}), h("p", {text: P.loadError}),
         h("button", {type: "button", class: "btn", id: "dp-retry", text: "Try again", on: {click: () => { fill(P.root, crumb(dsLabel(P.folder)), h("p", {class: "lp-note", role: "status", text: "Loading…"})); load(); }}})));
@@ -134,12 +139,12 @@
     P.host = h("div", {class: "lw-stage", id: "dp-stage"});
     fill(P.top, crumb(P.row.display || dsLabel(P.folder)), P.headEl, P.stripEl);
     fill(P.root, P.top, P.noteEl, P.host);
-    P.stripSig = ""; P.barSig = "";
+    P.stripSig = "";
     renderHead(); renderStrip(); renderNotes();
     renderStep();
   }
   function usedLine() {
-    const {h} = P.sh, used = (P.row.used_by || []).filter(u => u && u.id);
+    const {h} = P.sh, used = (Array.isArray(P.row.used_by) ? P.row.used_by : []).filter(u => u && u.id);
     return used.length ? h("span", {}, "used by ", used.flatMap((u, i) => [i ? ", " : null, h("a", {href: `#loras/${u.id}`, text: u.name})])) : h("span", {text: "not used"});
   }
   function renderMeta() {
@@ -154,7 +159,7 @@
     P.metaEl = h("div", {class: "lw-meta"});
     let title;
     if (P.renaming) {
-      const input = h("input", {type: "text", class: "input lp-rename", value: label, maxlength: "64", "aria-label": "New name"});
+      const input = h("input", {type: "text", class: "input lp-rename", value: page.renameDraft ?? label, maxlength: "64", "aria-label": "New name", on: {input: () => { page.renameDraft = input.value; }}});
       const save = () => rename(input.value);
       input.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); save(); } else if (event.key === "Escape") { page.renaming = false; renderHead(); } });
       title = h("div", {class: "lp-titleedit"}, h("div", {class: "lp-renamerow"}, input, h("button", {type: "button", class: "btn primary", text: "Save name", on: {click: save}}), h("button", {type: "button", class: "btn lp-quiet", text: "Cancel", on: {click: () => { page.renaming = false; renderHead(); }}})),
@@ -165,7 +170,7 @@
     const toggle = h("button", {type: "button", class: "btn lp-more", id: "dp-more", "aria-label": `More for ${label}`, "aria-haspopup": "menu", "aria-expanded": String(page.menu), on: {click: event => { event.stopPropagation(); page.menu = !page.menu; renderHead(); if (page.menu) page.headEl.querySelector(".lp-menu .lp-item")?.focus(); }}}, svg(ICON.more));
     const close = () => { page.menu = false; renderHead(); };
     const popup = page.menu ? h("div", {class: "lp-menu", role: "menu", "aria-label": `Actions for ${label}`, on: {keydown: event => { if (event.key === "Escape") { close(); page.headEl.querySelector(".lp-more")?.focus(); } }}},
-      item("", "edit", "Rename", () => { page.menu = false; page.renaming = true; page.renameError = ""; renderHead(); }),
+      item("", "edit", "Rename", () => { page.menu = false; page.renaming = true; page.renameError = ""; page.renameDraft = null; renderHead(); }),
       item("", "copy", "Duplicate", () => { close(); duplicate(); }),
       item("", "quality", "Check quality", () => { close(); window.reviewDataset(page.folder, page.screen); }),
       item("lp-bad", "trash", "Delete…", () => { close(); window.openDatasetDelete(page.row, page.headEl.querySelector(".lp-more"), () => { if (P === page) page.ctx.go("#datasets", true); }); })) : null;
@@ -181,18 +186,24 @@
   }
   async function rename(value) {
     const page = P, name = value.trim();
+    if (page.renameBusy) return;
+    page.renameDraft = value;
     if (!name) { page.renameError = "Type a name."; renderHead(); return; }
-    if (name === (page.row.display || dsLabel(page.folder))) { page.renaming = false; renderHead(); return; }
+    if (name === (page.row.display || dsLabel(page.folder))) { page.renaming = false; page.renameDraft = null; renderHead(); return; }
+    page.renameBusy = true;
     try {
       const out = await send(page.screen, `/api/datasets/${enc(page.folder)}`, "PATCH", {name});
       if (!live(page)) return;
       const next = String(out?.new_path || "").split("/").filter(Boolean).pop();
-      if (!next) throw new Error("The new name was not sent back.");
+      if (!next || !parseRoute(hashOf(next))) throw new Error("The new name was not sent back.");
       page.ctx.go(hashOf(next, page.step), true);
     } catch (error) { if (!live(page)) return; page.renameError = page.sh.errorText(error); renderHead(); }
+    finally { page.renameBusy = false; }
   }
   async function duplicate() {
     const page = P;
+    if (page.duplicating) return;
+    page.duplicating = true;
     page.note = "Duplicating…"; page.noteHref = ""; page.noteError = ""; renderNotes();
     try {
       const copy = await send(page.screen, `/api/datasets/${enc(page.folder)}/duplicate`, "POST", {});
@@ -200,6 +211,7 @@
       if (typeof copy?.name !== "string" || !copy.name) throw new Error("The copy has no name.");
       page.note = `Duplicated as ${dsLabel(copy.name)}.`; page.noteHref = hashOf(copy.name); renderNotes();
     } catch (error) { if (!live(page)) return; page.note = ""; page.noteError = `Could not duplicate. ${page.sh.errorText(error)}`; renderNotes(); }
+    finally { page.duplicating = false; }
   }
 
   // ---- The two steps ----
@@ -246,11 +258,11 @@
     const note = h("div", {class: "lw-cap-bar"});
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
     const el = h("section", {class: "lw-card lw-card-flush", "aria-label": "Captions"}, note, iframe);
-    let tp = null;
+    let tp = null, barSig = "";  // Per mount: a new bar element starts empty, so it draws once even when the counts are the same.
     function bar() {
       const n = images(), c = captioned(), sig = `${n}:${c}:${page.countError}`;
-      if (sig === page.barSig) return;
-      page.barSig = sig;
+      if (sig === barSig) return;
+      barSig = sig;
       const done = allDone();
       fill(note, h("div", {class: "lw-cap-t"}, h("strong", {text: `${c} of ${n} captioned`}), h("small", {text: done ? "Every image has a caption." : `${page.sh.plural(n - c, "image has", "images have")} no caption yet.`})),
         done ? h("button", {type: "button", class: "btn primary", id: "dp-cap-use", text: "Use in a new LoRA", on: {click: useInNewLora}}) : null);
@@ -267,7 +279,7 @@
     const page = P, {h} = P.sh;
     if (images() === 0 && page.job) return buildStage(page.job.id);
     const el = h("section", {class: "lw-card", "aria-label": "Images"});
-    const S = {way: "", gen: null, busy: false, error: "", status: "", photos: null};
+    const S = {way: "", gen: null, busy: false, error: "", status: "", photos: null, who: null};
     function photos(mode) {
       return photosView({dataset: page.folder, edit: true, mode, switchTo: async name => { page.ctx.go(hashOf(name)); },
         next: step => step === "captions" ? hashOf(page.folder, "captions") : "#loras/new", open: step => { if (step === "train") { useInNewLora(); return true; } return false; },
@@ -282,11 +294,13 @@
         h("div", {class: "lw-ways"},
           h("div", {class: "lw-way"}, h("strong", {text: "My photos"}), h("p", {text: "Upload what you have. You add and check the photos here."}), file),
           h("div", {class: "lw-way"}, h("strong", {text: "Generate from a description"}), h("p", {text: "We make the images, here. You pick a look and watch them come in."}),
-            S.gen ? null : h("button", {type: "button", class: "btn", id: "dp-describe", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
+            // The builder saves into 1_<name>, and its name takes letters, digits, _ and - only: another name cannot be filled.
+            !BUILD_NAME.test(dsLabel(page.folder)) ? h("p", {class: "lp-note", id: "dp-gen-name", text: "To generate images into it, rename this dataset to letters, digits, _ and - only."})
+              : S.gen ? null : h("button", {type: "button", class: "btn", id: "dp-describe", disabled: S.busy, text: "Describe your subject", on: {click: openGen}}))),
         S.gen ? h("div", {class: "lw-way lw-way-gen"}, genFields(S.gen, "dp-gen", draw), h("div", {class: "lw-actions"}, h("button", {type: "button", class: "btn primary", id: "dp-start", disabled: S.busy || !genReady(S.gen), text: S.busy ? "Starting…" : "Start making images", on: {click: startGen}}),
           h("button", {type: "button", class: "btn lp-quiet", disabled: S.busy, text: "Cancel", on: {click: () => { S.gen = null; draw(); }}}))) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
-        S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null);
+        S.error ? h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: S.who.href || F().routeHash(S.who.id, "dataset"), text: S.who.id === null ? "Open it" : `Open ${S.who.name}`})] : null) : null);
       const again = spot && document.getElementById(spot);
       if (again) { again.focus({preventScroll: true}); try { if (at != null) again.setSelectionRange(at, at); } catch (e) { /* not a text field */ } }
     }
@@ -306,7 +320,15 @@
         if (!F().jobAnswerFor({jobId: made?.id, loraId: null}, made)) throw new Error("ControlPilot sent an answer that is not this build.");
         page.job = F().cleanJob(made);
         renderStep();
-      } catch (error) { if (!live(page)) return; S.busy = false; S.status = ""; S.error = page.sh.errorText(error); draw(); }
+      } catch (error) {
+        if (!live(page)) return;
+        S.busy = false; S.status = ""; S.error = page.sh.errorText(error); S.who = null; draw();
+        // One build at a time: say whose build holds the builder, with a link, once it is known.
+        if (/makes images at a time/i.test(S.error)) {
+          const shown = S.error;
+          activeBuilder(page).then(who => { if (live(page) && who && S.error === shown) { S.error = F().buildErrorText("already running", who); S.who = who; draw(); } });
+        }
+      }
     }
     if (images() > 0) { S.photos = photos("done"); }
     draw();

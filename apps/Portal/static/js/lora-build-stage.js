@@ -64,9 +64,10 @@ window.loraBuildStage = function (core) {
       const jobs = await read.json("/api/dataset-builder/jobs");
       const running = (Array.isArray(jobs) ? jobs : []).filter(j => j && F().BUILD_RUNNING.includes(j.status));
       // A job with no LoRA fills a dataset made on its own page: it is named by that dataset.
-      const own = running.find(j => !j.lora_id && typeof j.spec?.name === "string" && j.spec.name);
+      // Its name is checked like the server's BuildSpec.name before it goes into a link.
+      const own = running.find(j => !j.lora_id && !j.spec?.lora_id && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(j.spec?.name || ""));
       const live = running.find(j => /^[a-f0-9]{32}$/.test(j.lora_id || ""));
-      if (!live) return own ? {id: null, name: `dataset “${own.spec.name}”`, href: `#datasets/1_${own.spec.name}`} : null;
+      if (!live) return own ? {id: null, name: `The dataset “${own.spec.name}”`, href: `#datasets/${encodeURIComponent(`1_${own.spec.name}`)}`} : null;
       let name = "";
       try { name = (await read.json(`/api/lora-library/${live.lora_id}`))?.name || ""; } catch (error) { /* the link still works */ }
       return {id: live.lora_id, name: name || "another LoRA"};
@@ -293,7 +294,7 @@ window.loraBuildStage = function (core) {
       const bar = [];
       if (old) bar.push(h("div", {class: "lp-box lp-box-warn lw-stale-box", role: "alert"}, h("strong", {text: "The numbers below may be old."}), h("p", {text: `ControlPilot did not answer. ${staleText} Trying again.`}),
         btn("retry", "", "Retry now", () => { S.sig = ""; load(); })));
-      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: S.who.href || F().routeHash(S.who.id, "dataset"), text: `Open ${S.who.name}`})] : null));
+      if (S.error) bar.push(h("p", {class: "lp-err", role: "alert"}, S.error, S.who ? [" ", h("a", {href: S.who.href || F().routeHash(S.who.id, "dataset"), text: S.who.id === null ? "Open it" : `Open ${S.who.name}`})] : null));
       if (!job) fill(el, S.loadError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The build did not load."}), h("p", {text: S.loadError}), btn("retry", "", "Try again", () => { S.sig = ""; load(); })) : h("p", {class: "lp-note", role: "status", text: "Loading your build…"}));
       else fill(el, bar.slice(0, 1), body(job), bar.slice(1));
       if (spot && keys.has(spot)) keys.get(spot).focus({preventScroll: true});
@@ -310,5 +311,5 @@ window.loraBuildStage = function (core) {
     }, update: () => {}};
   }
 
-  return {genState, loadPreflight, genFields, genReady, startBuild, buildStage};
+  return {genState, loadPreflight, genFields, genReady, startBuild, buildStage, activeBuilder};
 };

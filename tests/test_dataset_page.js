@@ -177,3 +177,37 @@ test('a late answer for another dataset does not draw', async () => {
   await first.catch(() => {}); await second; await settle();
   assert.match(text(B), /My photos/); assert.doesNotMatch(text(B), /\bold\b/);
 });
+
+test('Captions, then Images, then Captions again on the same dataset draws the count bar again (review P1)', async () => {
+  const B = boot(); await mount(B, row(5, 5), [], 'captions');
+  assert.match(text(B), /5 of 5 captioned/);
+  await B.dp.show({folder: '1_ds', step: 'images'}, {screen: B.screen, shared: B.shared, go: B.go}); await settle();
+  await B.dp.show({folder: '1_ds', step: 'captions'}, {screen: B.screen, shared: B.shared, go: B.go}); await settle();
+  assert.match(text(B), /5 of 5 captioned/);
+  assert.ok(byId(B, 'dp-cap-use'), 'Use in a new LoRA is back on the bar');
+});
+
+test('a folder that is not there yet but has an unsaved build (classic build, a save that stopped) shows the build, not "isn\'t here" (review P1)', async () => {
+  const B = boot();
+  const job = {id: JOB, status: 'review', spec: {name: 'ds', lora_id: null}, lora_id: null, created_at: '2026-12-11T10:00:00', items: []};
+  await mount(B, null, [job]);
+  assert.doesNotMatch(text(B), /isn't here/);
+  assert.ok(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`, 'GET').length, 'the build stage reads its job');
+  const B2 = boot(); await mount(B2, null, []);
+  assert.match(text(B2), /That dataset isn't here/);
+});
+
+test('a second build while one runs names who holds the builder, with a link (review P2)', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  button(B, 'Describe your subject').click(); await settle();
+  const prompt = byId(B, 'dp-gen-prompt'); prompt.value = 'A woman'; prompt.dispatch('input'); await settle();
+  for (const c of pending(B.calls, '/api/dataset-builder/preflight')) answer(c, {missing: [], problems: []});
+  await settle(); byId(B, 'dp-start').click(); await settle();
+  const post = pending(B.calls, '/api/dataset-builder/jobs', 'POST')[0];
+  post.done = true; post.reject(new Error('A dataset job is already running. Pause it before making changes.')); await settle();
+  assert.match(text(B), /Only one LoRA makes images at a time/);
+  const read = pending(B.calls, '/api/dataset-builder/jobs', 'GET').filter(c => c.url === '/api/dataset-builder/jobs').at(-1);
+  answer(read, [{id: '9'.repeat(32), status: 'generating', spec: {name: 'robot', lora_id: null}, lora_id: null}]); await settle();
+  assert.match(text(B), /Only one build makes images at a time\. The dataset “robot” is making its images now\./);
+  assert.equal(find(B, n => n.tagName === 'A' && n.textContent === 'Open it').href, '#datasets/1_robot');
+});
