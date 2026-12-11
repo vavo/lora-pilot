@@ -121,6 +121,15 @@ test('a character dataset (a robot, a mascot) sends subject character, so the bu
   assert.equal(JSON.parse(post.body.m.find(([k]) => k === 'spec')[1]).subject, 'character');
 });
 
+test('a reload of a character build asks "Same character?", from the job spec (pod check)', async () => {
+  const B = boot();
+  const items = [0, 1, 2].map(i => ({slot: i, shot: 'Close-up view', file: `image-00${i}-0.png`, accepted: false, attempts: 1})).concat([{slot: 3, shot: 'Full-body view', attempts: 0}]);
+  const job = {id: JOB, status: 'trial_review', spec: {name: 'ds', lora_id: null, subject: 'character'}, lora_id: null, trial_approved: false, items, references: ['reference-0.png'], reference: 'reference-0.png'};
+  await mount(B, row(0, 0), [job]);
+  answer(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`, 'GET')[0], job); await settle();
+  assert.match(text(B), /Same character\?/); assert.doesNotMatch(text(B), /Same person\?/);
+});
+
 test('Start sends a spec named for the dataset leaf with no lora_id, then shows the build', async () => {
   const B = boot(); await mount(B, row(0, 0));
   button(B, 'Describe your subject').click(); await settle();

@@ -95,7 +95,7 @@
       if (!live(page) || seq !== page.seq) return;
       // A build with no folder yet shows as an empty dataset, so its page can resume and save it.
       page.row = row || (job ? {name: page.folder, display: dsLabel(page.folder), images: 0, captioned_images: 0, used_by: [], preview_files: [], pending: true} : null);
-      page.job = job; page.item = {...page.item, builder: null}; page.missing = !page.row;
+      page.job = job; page.item = {...page.item, kind: job?.spec?.subject === "character" ? "character" : "person", builder: null}; page.missing = !page.row;
     } catch (error) {
       if (!live(page) || seq !== page.seq || !read.active) return;
       page.loadError = page.sh.errorText(error);
