@@ -213,6 +213,17 @@ class DatasetBuilder:
                 found[lora_id] = (created, path.parent.name)
         return {lora_id: name for lora_id, (_, name) in found.items()}
 
+    def check_unsaved_build(self, name):
+        """409 when a build for this dataset name is not saved yet. A job file that does not read blocks too: it may be that build."""
+        for path in self.root.glob('*/state.json') if self.root.exists() else []:
+            try:
+                job = json.loads(path.read_text())
+                spec, status = job.get('spec'), job.get('status')
+            except (OSError, ValueError, AttributeError):
+                raise HTTPException(409, 'A saved build could not be read, so this dataset may already have one. Check Datasets and try again.') from None
+            if isinstance(spec, dict) and spec.get('name') == name and status != 'saved':
+                raise HTTPException(409, 'That dataset name is in use by a build that is not saved yet. Open that build to finish it.')
+
     def check_lora(self, lora_id):
         records = self.loras()
         if records is None:
@@ -309,8 +320,8 @@ class DatasetBuilder:
             if target.exists() and not self.empty_dataset(target):
                 raise HTTPException(409, 'That dataset name already exists and has images. Choose another name.')
             # An empty dataset gets one build: a second could never save, because the first fills the folder.
-            if target.exists() and any(job['spec'].get('name') == spec.name and job['status'] != 'saved' for job in self.recent(1000)):
-                raise HTTPException(409, 'That dataset name is in use by a build that is not saved yet. Open that build to finish it.')
+            if target.exists():
+                self.check_unsaved_build(spec.name)
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -666,7 +677,10 @@ class DatasetBuilder:
             os.rename(staging, target)
         except OSError:
             if replaced:
-                target.mkdir(exist_ok=True)  # The empty dataset comes back, so its page still shows it and Save can try again.
+                try:
+                    target.mkdir(exist_ok=True)  # The empty dataset comes back, so its page still shows it and Save can try again.
+                except OSError:
+                    log.exception('Could not put back the empty dataset %s after a failed save', name)
             raise
         return self.mark_saved(job, name)
 

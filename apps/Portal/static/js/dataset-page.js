@@ -94,7 +94,7 @@
       }
       if (!live(page) || seq !== page.seq) return;
       // A build with no folder yet shows as an empty dataset, so its page can resume and save it.
-      page.row = row || (job ? {name: page.folder, display: dsLabel(page.folder), images: 0, captioned_images: 0, used_by: [], preview_files: []} : null);
+      page.row = row || (job ? {name: page.folder, display: dsLabel(page.folder), images: 0, captioned_images: 0, used_by: [], preview_files: [], pending: true} : null);
       page.job = job; page.item = {...page.item, builder: null}; page.missing = !page.row;
     } catch (error) {
       if (!live(page) || seq !== page.seq || !read.active) return;
@@ -176,7 +176,8 @@
       item("lp-bad", "trash", "Delete…", () => { close(); window.openDatasetDelete(page.row, page.headEl.querySelector(".lp-more"), () => { if (P === page) page.ctx.go("#datasets", true); }); })) : null;
     P.useBtn = h("button", {type: "button", class: `btn${allDone() ? " primary" : ""}`, id: "dp-use", text: "Use in a new LoRA", on: {click: useInNewLora}});
     fill(P.headEl, P.sh.thumb({name: label, dataset_info: {name: P.folder, preview_files: row.preview_files || [], missing: false}}, "lg"), h("div", {class: "lw-title"}, title, P.metaEl),
-      h("div", {class: "lw-head-actions"}, P.useBtn, h("div", {class: "lp-menuwrap"}, toggle, popup)));
+      // A dataset whose folder its build has not saved yet has nothing to rename, copy, delete or train on.
+      row.pending ? null : h("div", {class: "lw-head-actions"}, P.useBtn, h("div", {class: "lp-menuwrap"}, toggle, popup)));
     renderMeta();
   }
   function renderNotes() {

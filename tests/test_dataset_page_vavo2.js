@@ -105,18 +105,10 @@ test('a reload with a stale job on an empty row: Rename and Delete in the menu s
   assert.ok(byId(B, 'dp-more'));
 });
 
-test('the synthetic row of a missing folder: Delete does not call openDatasetDelete with a row the server does not know', async () => {
+test('the synthetic row of a missing folder: no ⋯ menu (Rename, Duplicate, Delete) and no Use in a new LoRA until the build saves it', async () => {
   const B = boot(); await mount(B, null, [job()]);
-  let got = null; B.ctx.openDatasetDelete = r => { got = r; };
-  find(B, n => n.id === 'dp-more').click(); await settle();
-  find(B, n => n.getAttribute?.('role') === 'menuitem' && /Delete/.test(n.textContent)).click(); await settle();
-  assert.equal(got, null, 'Delete on a dataset that has no folder yet would 404');
-});
-
-test('the synthetic row of a missing folder: Rename / Duplicate send no request for a folder that does not exist', async () => {
-  const B = boot(); await mount(B, null, [job()]);
-  find(B, n => n.id === 'dp-more').click(); await settle();
-  find(B, n => n.getAttribute?.('role') === 'menuitem' && /Duplicate/.test(n.textContent)).click(); await settle();
+  assert.ok(!find(B, n => n.id === 'dp-more'), 'no menu for a folder that does not exist yet');
+  assert.ok(!find(B, n => n.id === 'dp-use'), 'nothing to train on yet');
   assert.equal(pending(B.calls, '/api/datasets/1_ds/duplicate', 'POST').length, 0);
 });
 

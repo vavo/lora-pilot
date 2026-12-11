@@ -56,7 +56,13 @@ class Vavo2(Base):
     def test_rename_fails_and_mkdir_back_also_fails_still_reports_the_rename_error(self):
         target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
         job = self.prepare_review(self.create())
-        with patch(MOD + '.os.rename', side_effect=OSError('crash')), patch('pathlib.Path.mkdir', side_effect=PermissionError('no')):
+        from pathlib import Path as _P
+        orig = _P.mkdir
+        def mkdir(self_, *a, **k):  # Only putting the dataset back fails; the staging folder is made as usual.
+            if self_ == target:
+                raise PermissionError('no')
+            return orig(self_, *a, **k)
+        with patch(MOD + '.os.rename', side_effect=OSError('crash')), patch('pathlib.Path.mkdir', mkdir):
             with self.assertRaises(OSError) as ctx:
                 self.builder.finish(self.builder.read(job['id']))
         self.assertIn('crash', str(ctx.exception))
