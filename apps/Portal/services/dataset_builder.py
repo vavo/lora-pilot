@@ -181,7 +181,8 @@ class DatasetBuilder:
             progress = (min(100, round(100 * made / len(total))) if state == 'running' and total
                         and job['phase'] == 'variations' and not job.get('regenerate_slots') else None)
             item = dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
-                        state=state, created_at=job['created_at'], progress=progress, section='datasets')
+                        state=state, created_at=job['created_at'], progress=progress, section='datasets',
+                        dataset='1_' + job['spec']['name'])  # The tray opens the page of the dataset it fills.
             if job['spec'].get('lora_id'):
                 item.update(lora_id=job['spec']['lora_id'], section='loras')  # The tray opens the LoRA page.
             items.append(item)
@@ -304,6 +305,9 @@ class DatasetBuilder:
         with self.lock:
             self.idle()
             records = self.check_lora(spec.lora_id) if spec.lora_id else None
+            target = safe_path(self.workspace, 'datasets', '1_' + spec.name)
+            if target.exists() and not self.empty_dataset(target):
+                raise HTTPException(409, 'That dataset name already exists and has images. Choose another name.')
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -620,9 +624,10 @@ class DatasetBuilder:
                 matches = (matches and photo.is_file()
                            and photo.read_bytes() == safe_path(directory, item['file']).read_bytes()
                            and (caption.is_file() and caption.read_text() == draft + '\n' if draft else not caption.exists()))
-            if not matches:
+            if not matches and not self.empty_dataset(target):
                 raise HTTPException(409, 'That dataset name already exists. Rename it in Datasets before saving this version.')
-            return self.mark_saved(job, name)
+            if matches:
+                return self.mark_saved(job, name)
         staging = safe_path(directory, 'export')
         staging.mkdir(exist_ok=True)
         for item in job['items']:
@@ -641,10 +646,24 @@ class DatasetBuilder:
                 caption.unlink(missing_ok=True)
         write_json(safe_path(staging, 'generation.json'), job)
         # Atomic publication within /workspace: incomplete jobs never appear as training datasets.
+        # An empty dataset of this name (made on its own page to hold these images) is replaced; rmdir fails when a file came in meanwhile.
         if target.exists():
-            raise HTTPException(409, 'The dataset name was just taken. Choose a different name.')
+            try:
+                if not self.empty_dataset(target):
+                    raise OSError
+                target.rmdir()
+            except OSError:
+                raise HTTPException(409, 'That dataset has images now. Rename it in Datasets before saving this version.') from None
         os.rename(staging, target)
         return self.mark_saved(job, name)
+
+    @staticmethod
+    def empty_dataset(target):
+        """A real folder (no link) with nothing in it. A read error is not empty."""
+        try:
+            return target.is_dir() and not target.is_symlink() and next(target.iterdir(), None) is None
+        except OSError:
+            return False
 
     def mark_saved(self, job, name):
         job.update(status='saved', dataset=name, exported_count=len(job['exported_slots']),
