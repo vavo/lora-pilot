@@ -290,6 +290,18 @@ test('6: "already running" names the LoRA that makes images and links to its Dat
   assert.ok(B.root.find(n => n.tagName === 'A' && (n.href || '').includes(`#loras/${'b'.repeat(32)}/dataset`)), 'link to its stage');
 });
 
+test('6b: "already running" while a dataset page holds the builder names that dataset and links to its page', async () => {
+  const B = boot();
+  await open(B, job('paused', {made: 2, approved: true}));
+  byFocus(B, 'pause-resume').click(); await settle();
+  const c = pending(B.calls, `${jobsUrl}/resume`)[0];
+  c.done = true; c.reject(new Error(JSON.stringify({detail: 'A dataset job is already running. Pause it before making changes.'}))); await settle(); await settle();
+  const list = B.calls.find(c => c.url === '/api/dataset-builder/jobs' && !c.done);
+  answer(list, [{id: JOB2, lora_id: null, spec: {name: 'robot', lora_id: null}, status: 'generating'}]); await settle(); await settle();
+  assert.match(text(B), /Only one build makes images at a time\. The dataset “robot” is making its images now\./);
+  assert.ok(B.root.find(n => n.tagName === 'A' && n.href === '#datasets/1_robot' && n.textContent === 'Open it'), 'link to its page');
+});
+
 test('7: queued tiles take focus, the image link keeps it, and Looks right moves it to Pause', async () => {
   const B = boot(); const j = job('trial_review', {made: 3, approved: false}); await open(B, j);
   assert.ok(byFocus(B, 'open:0'));

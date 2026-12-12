@@ -21,13 +21,14 @@ test('the Datasets library shows usage, a menu and a delete that names the LoRAs
   assert.equal(D.datasetDeleteText({used_by: []}), 'No LoRA uses it.');
   assert.equal(D.datasetMatches(d, 'ROB'), true);
   assert.equal(D.datasetMatches(d, 'zzz'), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(D.datasetNextStep({images: 0}))), {text: 'Add images', tone: ''});
   assert.equal(D.dsAgo(Date.now() / 1000 - 3 * 86400), '3 days ago');
   const js = file('js/datasets.js');
   for (const text of ['"Captions"', '"Rename"', '"Duplicate"', '"Train"', '"Delete…"', '/duplicate`']) assert.ok(js.includes(text), text);
   assert.match(js, /function openTagpilotDataset\(name, image = '', fromBuilder = false\) \{\n(?:  .*\n)*?  window\.pendingTagDataset = name;/);
   const html = file('views/datasets.html');
   assert.match(html, /<h1>Datasets<\/h1>/);
-  for (const id of ['ds-search', 'ds-new', 'db-open', 'ds-upload-open', 'dataset-builder', 'first-lora-guide']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['ds-search', 'ds-new', 'db-open', 'ds-upload-open', 'dataset-builder', 'first-lora-guide', 'dp-root', 'dl-new']) assert.ok(html.includes(`id="${id}"`), id);
 });
 
 // A small fake DOM for the delete dialog.
@@ -96,21 +97,36 @@ test('a late Delete answer for dataset A does not close the dialog opened since 
   assert.match(doc.getElementById('ds-note').textContent, /Deleted Alpha/);
 });
 
-test('New dataset opens New LoRA, and an empty dataset offers "Use in a new LoRA" with the dataset chosen (v6)', async () => {
-  // Maros on the click-through: an empty dataset gave no way to make images. In v6 New dataset opens New LoRA.
+test('a row opens its dataset page with a next-step pill; New dataset asks for a name in a dialog and opens the new page', async () => {
   const doc = fakeDom();
-  const empty = {name: '1_empty', display: 'Empty', images: 0, size_bytes: 0, used_by: []}, full = {name: '1_full', display: 'Full', images: 4, size_bytes: 1, used_by: []};
-  const screen = {active: true, onCleanup() {}, latest() { return screen; }, json: async url => { if (url === '/api/datasets') return [empty, full]; throw new Error(url); }};
+  const empty = {name: '1_empty', display: 'Empty', images: 0, size_bytes: 0, used_by: []}, part = {name: '1_part', display: 'Part', images: 4, captioned_images: 1, size_bytes: 1, used_by: []}, full = {name: '1_full', display: 'Full', images: 4, captioned_images: 4, size_bytes: 1, used_by: []};
+  const posts = [];
+  const screen = {active: true, onCleanup() {}, latest() { return screen; }, json: async (url, o = {}) => {
+    if (url === '/api/datasets') return [empty, part, full];
+    if (url === '/api/datasets/create') { posts.push(JSON.parse(o.body)); return {path: '/workspace/datasets/1_brand'}; }
+    throw new Error(url);
+  }};
+  const window = {formatBytes: n => `${n} B`, firstLora: {init() {}}};
   const opened = [];
-  const window = {formatBytes: n => `${n} B`, firstLora: {init() {}}, lorasOpen: hash => opened.push([hash, window.pendingNewLoraDataset])};
-  const newBtn = doc.createElement('button'); newBtn.id = 'ds-new'; doc.body.append(newBtn);
+  for (const id of ['ds-new', 'dl-new-form', 'dl-new-cancel', 'dl-new-create', 'dl-new-error']) { const el = doc.createElement('div'); el.id = id; doc.body.append(el); }
+  const dialog = doc.createElement('dialog'); dialog.id = 'dl-new'; doc.body.append(dialog);
+  const name = doc.createElement('input'); name.id = 'dl-new-name'; doc.body.append(name);
   vm.runInNewContext(file('js/datasets.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
   await window.initDatasets(screen);
-  newBtn.click();
-  assert.deepEqual(opened.pop(), ['#loras/new', null]);
-  const use = name => find(doc.getElementById('ds-list'), n => n.dataset.key === `use:${name}`);
-  assert.equal(use('1_full'), null, 'a dataset with images has no extra button in its row');
-  assert.equal(use('1_empty').textContent, 'Use in a new LoRA');
-  use('1_empty').click();
-  assert.deepEqual(opened.pop(), ['#loras/new', '1_empty']);
+  window.datasetsOpen = hash => opened.push(hash);
+  const pill = n => find(doc.getElementById('ds-list'), x => x.attrs['data-next'] === n);
+  assert.equal(pill('1_empty').textContent, 'Add images'); assert.equal(pill('1_empty').className, 'lp-status');
+  assert.equal(pill('1_part').textContent, 'Caption 3'); assert.match(pill('1_part').className, /warn/);
+  assert.equal(pill('1_full').textContent, 'Captioned'); assert.match(pill('1_full').className, /ok/);
+  assert.equal(find(doc.getElementById('ds-list'), n => n.dataset.key && n.dataset.key.startsWith('use:')), null, 'no Use in a new LoRA button in a row');
+  find(doc.getElementById('ds-list'), n => n.dataset.key === 'open:1_part').click();
+  assert.deepEqual(opened.pop(), '#datasets/1_part');
+  doc.getElementById('ds-new').click();
+  assert.equal(dialog.open, true);
+  name.value = 'brand';
+  doc.getElementById('dl-new-form').listeners.submit[0]({preventDefault() {}});
+  await tick(); await tick();
+  assert.deepEqual(posts, [{name: 'brand'}]);
+  assert.deepEqual(opened.pop(), '#datasets/1_brand');
+  assert.equal(dialog.open, false);
 });

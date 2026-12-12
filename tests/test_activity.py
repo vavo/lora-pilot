@@ -48,7 +48,7 @@ class DatasetActivityTests(unittest.TestCase):
         self.assertEqual(data['unavailable'], [])
         self.assertEqual(data['items'], [dict(id='dataset:' + 'a' * 32, kind='dataset', job_id='a' * 32, label='robot_aaaa',
                                               state='running', created_at='2026-12-05T10:00:00+00:00', progress=75,
-                                              section='datasets')])
+                                              section='datasets', dataset='1_robot_aaaa')])
         self.assertNotIn('SECRET', json.dumps(data))
 
     def test_linked_job_opens_its_lora_and_an_unlinked_job_keeps_datasets(self):

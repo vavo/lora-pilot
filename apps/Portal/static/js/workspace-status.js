@@ -108,6 +108,13 @@ window.workspaceStatus = (() => {
       if (window.lorasOpen) window.lorasOpen(hash); else window.location.hash = hash;
       return;
     }
+    // A dataset made on its own page opens that page.
+    if (item.section === 'datasets' && typeof item.dataset === 'string' && /^[^\u0000-\u001f\u007f/\\]{1,200}$/.test(item.dataset) && item.dataset !== '.' && item.dataset !== '..') {
+      tracker.markRead(item.id); setOpen(false, false);
+      const hash = `#datasets/${encodeURIComponent(item.dataset)}`;
+      if (window.datasetsOpen) window.datasetsOpen(hash); else window.location.hash = hash;
+      return;
+    }
     const runId = item.run_id && /^[a-f0-9]{32}$/.test(item.run_id) ? item.run_id : null;
     if (item.job_id && /^[a-f0-9]{32}$/.test(item.job_id)) window[item.section === 'generate' ? 'pendingGenerateJob' : 'pendingDatasetJob'] = item.job_id;
     if (item.section === 'models') window.pendingModelDownloads = true;
