@@ -49,8 +49,14 @@ window.loraPhotosStage = function (core) {
   }
 
   // The photos of one dataset. o: {dataset, edit, onChange, switchTo(name)}. One view per dataset name.
+  // A host with no LoRA (the dataset page) also passes: next(step) the href of a step, open(step) a click on it (true when it handled it), changed() after an add or remove,
+  // key() what its counts look like, mode "done" to start in the done grid, trainText the label of the last step. The LoRA page passes none of them.
   function photosView(o) {
     const page = cur(), name = o.dataset, loraId = page.item.id, {h, svg, plural} = page.sh;
+    const nextHref = step => o.next ? o.next(step) : F().routeHash(loraId, step);
+    const nextLink = (step, text, cls = "btn primary") => h("a", {class: cls, href: nextHref(step), text, on: o.open ? {click: event => { if (o.open(step)) event.preventDefault(); }} : {}});
+    const changed = () => (o.changed ? o.changed() : core.refresh()).catch(() => {});
+    const keyOf = () => o.key ? o.key() : `${F().captionsDone(page.item)}:${F().uncaptioned(page.item)}`;
     const S = {images: null, used: null, usedError: "", mode: "", error: "", seq: 0, adding: false, removing: new Set(), busy: "", actionError: "", waitNote: "", rejected: [], showAll: false, key: "", drag: false};
     let dead = false;
     const live = () => !dead && cur() === page && page.screen.active && page.item.id === loraId;
@@ -76,7 +82,7 @@ window.loraPhotosStage = function (core) {
         const entry = all.find(d => d && d.name === name);
         S.images = list.images; S.used = Array.isArray(entry?.used_by) ? entry.used_by : null;
         S.usedError = S.used ? "" : "The dataset list did not say who else uses this dataset.";
-        if (!S.mode) S.mode = o.edit || (S.used && others().length === 0 && S.images.length < MIN) ? "photos" : "done";
+        if (!S.mode) S.mode = o.mode ? o.mode : o.edit || (S.used && others().length === 0 && S.images.length < MIN) ? "photos" : "done";
       } catch (error) { if (!live() || seq !== S.seq) return; S.error = page.sh.errorText(error); if (S.images && S.usedError) S.usedError = `It did not load again. ${S.error}`; }
       draw();
     }
@@ -101,7 +107,7 @@ window.loraPhotosStage = function (core) {
         }
       } catch (error) { if (!live()) return; S.actionError = `Not every photo was added. ${page.sh.errorText(error)}`; }
       S.adding = false; S.rejected = rejected; draw();
-      if (added) core.refresh().catch(() => {});
+      if (added) changed();
     }
     async function remove(file) {
       if (S.removing.has(file) || S.mode !== "photos") return;
@@ -115,7 +121,7 @@ window.loraPhotosStage = function (core) {
         S.removing.delete(file);
         // Focus moves to the next photo's remove button, else the one before it, else the add tile.
         draw(S.images[at] ? `lw-rm-${at}` : S.images[at - 1] ? `lw-rm-${at - 1}` : "lw-add-tile");
-        core.refresh().catch(() => {});
+        changed();
       } catch (error) { if (!live()) return; S.removing.delete(file); S.actionError = `“${file}” was not removed. ${page.sh.errorText(error)}`; draw(); }
     }
     async function edit() {
@@ -173,7 +179,7 @@ window.loraPhotosStage = function (core) {
       const n = count(), photos = S.mode === "photos", shown = S.showAll ? S.images : S.images.slice(0, LIMIT);
       let head;
       if (photos) {
-        const cont = n < MIN ? h("button", {type: "button", class: "btn primary", disabled: true, text: `Need ${MIN - n} more`}) : h("a", {class: "btn primary", href: F().routeHash(loraId, "captions"), text: `Continue: caption ${n}`});
+        const cont = n < MIN ? h("button", {type: "button", class: "btn primary", disabled: true, text: `Need ${MIN - n} more`}) : nextLink("captions", `Continue: caption ${n}`);
         head = h("div", {class: "lw-shead"}, h("span", {class: `lp-status ${n < MIN ? "warn" : "ok"}`, text: plural(n, "photo", "photos")}), badge(n), h("span", {class: "lw-sp"}),
           n > 0 && (o.edit || n >= MIN) ? h("button", {type: "button", class: "btn lp-quiet", text: "Done", on: {click: () => { S.mode = "done"; draw("lw-edit"); }}}) : null,
           h("button", {type: "button", class: "btn", id: "lw-add", "aria-disabled": working() ? "true" : null, on: {click: () => { if (working()) waitNote(); else input.click(); }}}, svg(ICON.upload), h("span", {text: S.adding ? "Adding…" : "Add photos"})), cont);
@@ -181,7 +187,7 @@ window.loraPhotosStage = function (core) {
         // The counts come from the photos on screen, not from the LoRA's older dataset_info.
         const un = S.images.filter(x => !x.captioned).length, done = n > 0 && un === 0;
         head = h("div", {class: "lw-shead"}, h("span", {class: `lp-status ${n ? "ok" : "warn"}`, text: n ? `${n} kept` : "No photos"}), badge(n), h("span", {class: "lw-sp"}),
-          n ? h("a", {class: "btn primary", href: F().routeHash(loraId, done ? "train" : "captions"), text: done ? "Go to Runs" : `Caption ${plural(un, "image", "images")}`}) : null);
+          n ? nextLink(done ? "train" : "captions", done ? o.trainText || "Go to Runs" : `Caption ${plural(un, "image", "images")}`) : null);
       }
       const tiles = shown.map((x, i) => tile(x, i, photos));
       if (photos) tiles.push(h("button", {type: "button", class: "lw-tile q lw-addt", id: "lw-add-tile", "aria-label": "Add photos", "aria-disabled": working() ? "true" : null, on: {click: () => { if (working()) waitNote(); else input.click(); }}},
@@ -197,15 +203,15 @@ window.loraPhotosStage = function (core) {
     }
     function draw(focusId) {
       const spot = el.contains(document.activeElement) ? document.activeElement.id : "";
-      S.key = `${F().captionsDone(page.item)}:${F().uncaptioned(page.item)}`;
+      S.key = keyOf();
       if (!working()) S.waitNote = "";
       fill(el, input, body());
       const want = focusId || spot, target = want ? document.getElementById(want) || (focusId ? document.getElementById("lw-add-tile") : null) : null;
       target?.focus({preventScroll: true});
     }
     draw();
-    return {el, name, start: load, stop: () => { dead = true; },
-      update: () => { if (S.images && S.key !== `${F().captionsDone(page.item)}:${F().uncaptioned(page.item)}`) draw(); }};
+    return {el, name, start: load, stop: () => { dead = true; }, pick: () => { if (S.images && S.mode === "photos" && !working()) input.click(); },
+      update: () => { if (S.images && S.key !== keyOf()) draw(); }};
   }
   return {photosView, makeOwnDataset};
 };

@@ -12,8 +12,29 @@ window.initDatasets = async function (screen = window.createScreenLifecycle()) {
   if (window.pendingDatasetJob) document.getElementById("db-fold")?.setAttribute("open", "");
   window.initDatasetBuilder?.(screen);
   window.firstLora.init(screen);
-  await loadDatasets();
+  window.pendingDatasetsRoute = null;
+  await applyDatasetsRoute();
 };
+window.stopDatasets = function () { window.datasetPage?.hide(); const dialog = document.getElementById("dl-new"); if (dialog?.open) dialog.close(); };
+
+// Open a dataset route from anywhere: inside the section it adds a history entry, from another section it loads this one.
+window.datasetsOpen = function (hash) {
+  if (datasetsScreen?.active && document.getElementById("dp-root")) { if (location.hash === hash) applyDatasetsRoute(); else location.hash = hash; return; }
+  window.pendingDatasetsRoute = hash;
+  history.replaceState(null, "", hash);  // loadSection keeps a "#datasets/…" hash.
+  window.loadSection("datasets");
+};
+// The list, or the page of one dataset (#datasets/<folder>, #datasets/<folder>/captions).
+async function applyDatasetsRoute() {
+  const screen = datasetsScreen, route = window.datasetPage?.parseRoute(location.hash);
+  const library = document.getElementById("ds-library"), root = document.getElementById("dp-root");
+  if (!screen?.active) return;
+  if (!library || !root) { await loadDatasets(); return; }
+  library.hidden = !!route; root.hidden = !route;
+  if (!route) { window.datasetPage?.hide(); await loadDatasets(); return; }
+  window.scrollTo(0, 0);
+  await window.datasetPage.show(route, {screen, shared: window.lorasShared, go: (hash, replace) => { if (replace) { history.replaceState(null, "", hash); applyDatasetsRoute(); } else location.hash = hash; }});
+}
 
 let dsList = [], dsQuery = "", dsMenu = null, dsRenaming = null, dsRenameError = "", dsNote = "", dsDel = null;
 
@@ -61,6 +82,12 @@ function datasetUsedLine(d) {
 function datasetMeta(d) {
   return [dsPlural(d.images || 0, "image", "images"), d.size_bytes ? formatBytes(d.size_bytes) : "", dsAgo(d.modified)].filter(Boolean).join(" · ");
 }
+// The next step of a dataset, as a pill in its row: a label and a tone for lp-status.
+function datasetNextStep(d) {
+  const n = d.images || 0, un = n - (d.captioned_images || 0);
+  if (!n) return { text: "Add images", tone: "" };
+  return un > 0 ? { text: `Caption ${un}`, tone: "warn" } : { text: "Captioned", tone: "ok" };
+}
 function datasetMatches(d, query) {
   const q = query.trim().toLowerCase();
   return !q || `${d.name} ${d.display || ""}`.toLowerCase().includes(q);
@@ -69,7 +96,7 @@ function datasetDeleteText(d) {
   const names = (d.used_by || []).map(x => x.name);
   return names.length ? `${dsPlural(names.length, "LoRA", "LoRAs")} used it: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}. They keep their files.` : "No LoRA uses it.";
 }
-window.datasetsLogic = { datasetUsedLine, datasetMeta, datasetMatches, datasetDeleteText, dsAgo };
+window.datasetsLogic = { datasetNextStep, datasetUsedLine, datasetMeta, datasetMatches, datasetDeleteText, dsAgo };
 
 async function loadDatasets() {
   const screen = datasetsScreen.latest("list");
@@ -131,14 +158,14 @@ function datasetRow(d) {
         dsEl("button", { type: "button", class: "btn lp-quiet", text: "Cancel", on: { click: () => { dsRenaming = null; dsRenameError = ""; renderDatasets(); } } })),
       dsEl("p", { class: dsRenameError ? "lp-hint lp-err" : "lp-hint", role: dsRenameError ? "alert" : null, text: dsRenameError || "LoRAs trained on it keep their files and now show the new name." }));
   } else {
-    info = dsEl("button", { type: "button", class: "dl-link", "data-key": `open:${d.name}`, "aria-label": `Open captions for ${label}`, on: { click: () => { dsSelectedName = d.name; openTagpilotDataset(d.name); } } },
+    info = dsEl("button", { type: "button", class: "dl-link", "data-key": `open:${d.name}`, "aria-label": `Open ${label}`, on: { click: () => { dsSelectedName = d.name; window.datasetsOpen(`#datasets/${encodeURIComponent(d.name)}`); } } },
       thumbs, dsEl("div", { style: "min-width:0" }, dsEl("div", { class: "dl-name", text: label }), dsEl("div", { class: "dl-meta", text: datasetMeta(d) })));
   }
   const names = (d.used_by || []).map(x => x.name);
   const used = dsEl("div", { class: `dl-used${names.length ? " is-used" : ""}`, title: names.join(", ") || null, text: datasetUsedLine(d) });
-  // An empty dataset gets its next step in the row (v6): a new LoRA on it, where you add photos or generate images.
-  const start = !d.images ? dsEl("button", { type: "button", class: "btn", "data-key": `use:${d.name}`, text: "Use in a new LoRA", "aria-label": `Use ${label} in a new LoRA`, on: { click: () => openNewLora(d.name) } }) : null;
-  return dsEl("div", { class: "dl-row", role: "listitem", "data-name": d.name }, info, used, dsEl("div", { class: "dl-actions" }, start, datasetMenu(d, label)));
+  // The next step of the dataset, as a pill. The row opens its page.
+  const next = datasetNextStep(d);
+  return dsEl("div", { class: "dl-row", role: "listitem", "data-name": d.name }, info, used, dsEl("div", { class: "dl-actions" }, dsEl("span", { class: `lp-status ${next.tone}`.trim(), "data-next": d.name, text: next.text }), datasetMenu(d, label)));
 }
 
 function datasetMenu(d, label) {
@@ -154,7 +181,7 @@ function datasetMenu(d, label) {
     else if (event.key === "Escape") { event.stopPropagation(); close(); document.querySelector(`[data-key="more:${d.name}"]`)?.focus(); }
     else if (event.key === "Tab") close();
   } } },
-    item("", "tag", "Captions", () => { close(); dsSelectedName = d.name; openTagpilotDataset(d.name); }),
+    item("", "tag", "Captions", () => { close(); dsSelectedName = d.name; window.datasetsOpen(`#datasets/${encodeURIComponent(d.name)}/captions`); }),
     item("", "check", "Check quality", () => { close(); window.reviewDataset(d.name, datasetsScreen); }),
     item("", "edit", "Rename", () => { dsMenu = null; dsRenaming = d.name; dsRenameError = ""; renderDatasets(); }),
     item("", "copy", "Duplicate", () => { close(); duplicateDataset(d); }),
@@ -201,8 +228,8 @@ function renderDatasetDelete() {
     dsEl("button", { type: "button", class: "btn", "data-act": "cancel", text: "Cancel", on: { click: () => dialog.close() } }),
     dsEl("button", { type: "button", class: "btn danger", "data-act": "confirm", text: dsDel.busy ? "Deleting…" : "Delete dataset", disabled: dsDel.busy, on: { click: confirmDatasetDelete } })));
 }
-function openDatasetDelete(d, opener) {
-  dsDel = { d, opener, busy: false, error: "" };
+function openDatasetDelete(d, opener, after) {
+  dsDel = { d, opener, busy: false, error: "", after };
   renderDatasetDelete();
   const dialog = document.getElementById("dl-delete");
   dialog.showModal();
@@ -218,6 +245,8 @@ async function confirmDatasetDelete() {
     if (dsSelectedName === state.d.name) dsSelectedName = null;
     // A late answer closes only its own dialog, never one opened since for another dataset.
     if (dsDel === state) { state.opener = null; document.getElementById("dl-delete").close(); }
+    // The dataset's own page goes back to the list, which then reads again.
+    if (state.after) { state.after(); return; }
     await loadDatasets();
   } catch (e) {
     if (!screen.active || dsDel !== state) return;
@@ -225,28 +254,34 @@ async function confirmDatasetDelete() {
   }
 }
 
-window.createDatasetPrompt = async function () {
-  const screen = datasetsScreen;
-  if (!screen?.active) return;
-  const name = prompt("Name your dataset", "");
-  if (name === null) return;
-  const status = document.getElementById("ds-status");
-  if (status) status.textContent = "Creating...";
+// New dataset: a name in a small dialog, then the page of the new dataset.
+function openNewDataset() {
+  const dialog = document.getElementById("dl-new"), input = document.getElementById("dl-new-name");
+  if (!dialog || !input) return;
+  input.value = "";
+  document.getElementById("dl-new-error").textContent = "";
+  dialog.showModal();
+  input.focus();
+}
+async function createDataset(event) {
+  event?.preventDefault();
+  const screen = datasetsScreen, dialog = document.getElementById("dl-new"), error = document.getElementById("dl-new-error"), submit = document.getElementById("dl-new-create");
+  const name = document.getElementById("dl-new-name").value.trim();
+  if (!name) { error.textContent = "Type a name."; return; }
+  if (submit.disabled) return;
+  submit.disabled = true; error.textContent = "";
   try {
-    const created = await screen.json("/api/datasets/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name }),
-    });
-    dsSelectedName = created.name || created.path?.split("/").pop();
-    if (status) status.textContent = "Created.";
-    await loadDatasets();
+    const created = await screen.json("/api/datasets/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+    const folder = String(created?.path || "").split("/").filter(Boolean).pop();
+    if (!folder) throw new Error("The dataset was made, but its answer has no name.");
     if (!screen.active) return;
+    dialog.close();
+    window.datasetsOpen(`#datasets/${encodeURIComponent(folder)}`);
   } catch (e) {
     if (!screen.active) return;
-    if (status) status.textContent = `Error: ${e.message || e}`;
-  }
-};
+    error.textContent = dsErrorText(e);
+  } finally { submit.disabled = false; }
+}
 
 async function uploadDatasetFile(file) {
   const screen = datasetsScreen;
@@ -376,12 +411,6 @@ function wireUpload() {
   }
 }
 
-// New LoRA, with this dataset chosen when there is one. Making images happens there (v6), never on this page.
-function openNewLora(name = "") {
-  window.pendingNewLoraDataset = name || null;
-  window.lorasOpen("#loras/new");
-}
-
 function openTrainingDataset(name) {
   window.lorasTrain({dataset: name});
 }
@@ -389,9 +418,15 @@ function openTrainingDataset(name) {
 function wireLibrary(screen) {
   const search = document.getElementById("ds-search");
   search?.addEventListener("input", () => { dsQuery = search.value; renderDatasets(); });
-  document.getElementById("ds-new")?.addEventListener("click", () => openNewLora());
+  document.getElementById("ds-new")?.addEventListener("click", openNewDataset);
+  document.getElementById("dl-new-form")?.addEventListener("submit", createDataset);
+  document.getElementById("dl-new-cancel")?.addEventListener("click", () => document.getElementById("dl-new")?.close());
   document.getElementById("dl-delete")?.addEventListener("close", () => { const opener = dsDel?.opener; dsDel = null; opener?.isConnected && opener.focus(); });
   const onDoc = event => { if (dsMenu && !event.target.closest?.(".lp-menuwrap")) { dsMenu = null; renderDatasets(); } };
   document.addEventListener("click", onDoc);
   screen.onCleanup(() => { document.removeEventListener("click", onDoc); const dialog = document.getElementById("dl-delete"); if (dialog?.open) dialog.close(); });
 }
+
+// Back and Forward inside the section: main.js calls this on a hash change.
+window.datasetsRoute = () => applyDatasetsRoute();
+window.openDatasetDelete = openDatasetDelete;

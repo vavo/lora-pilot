@@ -1,25 +1,16 @@
 <div class="journey-page dl-page">
+<div id="ds-library">
 <header class="dl-head">
   <div><h1>Datasets</h1><p id="ds-count" class="dl-sub">Loading…</p></div>
   <div class="dl-tools">
     <input id="ds-search" type="search" class="dl-search" placeholder="Search datasets" aria-label="Search datasets" autocomplete="off" spellcheck="false">
-    <a id="ds-open-tagpilot" class="btn" href="#tagpilot" data-open-section="tagpilot">Open TagPilot</a>
+    <button id="ds-upload-open" type="button" class="btn" onclick="openUploadModal()">Upload ZIP</button>
     <button id="ds-new" type="button" class="btn primary">New dataset</button>
   </div>
 </header>
 <p id="ds-status" class="dl-status" role="status">Loading datasets…</p>
 <p id="ds-note" class="dl-status" role="status"></p>
 <div class="dl-card" id="ds-list" role="list"></div>
-<section id="ds-add" class="dl-sec" aria-label="Add a dataset">
-<div class="ds-entry-options">
-<section class="ds-upload-intro">
-  <div class="journey-icon" data-nav-icon="datasets" aria-hidden="true"></div>
-  <div><h3>Start with your images</h3><p>Upload a ZIP containing your images and optional matching .txt captions.</p>
-    <div class="row wrap gap-12"><button class="btn primary" id="ds-upload-open" onclick="openUploadModal()">Upload ZIP</button><button class="journey-link" onclick="createDatasetPrompt()">Create empty dataset</button></div>
-  </div>
-</section>
-</div>
-</section>
 <details id="db-fold" class="db-fold">
 <summary>Advanced: build images the classic way</summary>
 <p class="journey-note">This builder makes a dataset on its own, with no LoRA. To make a LoRA from a description, use <a href="#loras/new">New LoRA</a> and “Generate from a description”.</p>
@@ -78,6 +69,17 @@
 </section>
 </details>
 <div id="first-lora-guide" data-title="Your first dataset - use this default dataset to train your first LoRA"></div>
+</div>
+<div class="lw-root" id="dp-root" hidden></div>
+<dialog id="dl-new" class="dl-dialog" aria-labelledby="dl-new-title">
+  <form id="dl-new-form" novalidate>
+    <h3 id="dl-new-title">New dataset</h3>
+    <label class="lw-label" for="dl-new-name">Name</label>
+    <input id="dl-new-name" class="lw-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="my_character">
+    <p id="dl-new-error" class="lp-err" role="alert"></p>
+    <div class="lp-dialog-actions"><button type="button" class="btn" id="dl-new-cancel">Cancel</button><button type="submit" class="btn primary" id="dl-new-create">Create dataset</button></div>
+  </form>
+</dialog>
 <dialog id="dl-delete" class="dl-dialog" aria-labelledby="dl-delete-title">
   <h3 id="dl-delete-title"></h3>
   <div id="dl-delete-body"></div>

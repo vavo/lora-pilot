@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -170,6 +171,85 @@ class DatasetBuilderTests(unittest.TestCase):
         (target / 'user.txt').write_text('keep this')
         self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 409)
         self.assertEqual((target / 'user.txt').read_text(), 'keep this')
+
+    def test_finish_fills_an_empty_dataset_made_on_its_own_page(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        result = self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(result.json()['dataset'], '1_character')
+        self.assertEqual(len(list(target.glob('*.png'))), 4)
+
+    def test_a_build_does_not_start_into_a_dataset_that_has_images(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        (target / 'a.png').write_bytes(photo_bytes())
+        response = self.client.post('/api/dataset-builder/jobs', data={'spec': json.dumps(dict(name='character', trigger='ohwx', source='photo', count=4))},
+                                    files={'photo': ('p.jpg', photo_bytes(), 'image/jpeg')})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn('has images', response.json()['detail'])
+        self.assertFalse(self.builder.root.exists() and any(self.builder.root.iterdir()))
+
+    def test_finish_keeps_the_job_when_a_photo_came_into_the_empty_dataset_meanwhile(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        (target / 'mine.png').write_bytes(b'mine')
+        result = self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual((target / 'mine.png').read_bytes(), b'mine')
+        self.assertEqual(sorted(p.name for p in target.iterdir()), ['mine.png'])
+        self.assertNotEqual(self.builder.read(job['id'])['status'], 'saved')
+        (target / 'mine.png').unlink()  # The user removes it: the same job saves on a retry.
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 200)
+
+    def test_finish_does_not_replace_a_dataset_that_is_a_link(self):
+        outside = self.root / 'outside'; outside.mkdir()
+        job = self.prepare_review(self.create())
+        (self.root / 'datasets').mkdir(exist_ok=True)
+        (self.root / 'datasets/1_character').symlink_to(outside, target_is_directory=True)
+        self.assertIn(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, (400, 409))
+        self.assertTrue((self.root / 'datasets/1_character').is_symlink())
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_finish_after_a_failed_move_puts_the_empty_folder_back_and_a_retry_saves(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        real = os.rename
+        with patch('apps.Portal.services.dataset_builder.os.rename', side_effect=OSError('crash')):
+            with self.assertRaises(OSError):
+                self.builder.finish(self.builder.read(job['id']))
+        self.assertTrue(target.is_dir(), 'a failed move puts the empty dataset back')
+        self.assertIs(os.rename, real)
+        result = self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish')
+        self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(len(list(target.glob('*.png'))), 4)
+
+    def test_an_upload_in_progress_is_not_empty_and_finish_keeps_it(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        (target / '.upload-abc.part').write_bytes(b'half a photo')
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 409)
+        self.assertEqual((target / '.upload-abc.part').read_bytes(), b'half a photo')
+        self.assertNotEqual(self.builder.read(job['id'])['status'], 'saved')
+
+    def test_finish_removes_only_os_metadata_and_stops_at_a_file_that_came_in(self):
+        target = self.root / 'datasets/1_character'; target.mkdir(parents=True)
+        job = self.prepare_review(self.create())
+        (target / '.DS_Store').write_bytes(b'x'); (target / '._a.png').write_bytes(b'x')
+        real = self.builder.empty_dataset
+        def late_photo(folder):  # The check passes, then a photo lands before the removal loop.
+            ok = real(folder); (folder / 'mine.png').write_bytes(b'mine'); return ok
+        with patch.object(self.builder, 'empty_dataset', side_effect=late_photo):
+            self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 409)
+        self.assertEqual((target / 'mine.png').read_bytes(), b'mine')
+        (target / 'mine.png').unlink()
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 200)
+        self.assertFalse((target / '.DS_Store').exists())
+        self.assertEqual(len(list(target.glob('*.png'))), 4)
+
+    def test_tray_item_of_a_build_without_a_lora_names_its_dataset(self):
+        job = self.prepare_review(self.create())
+        item = next(x for x in self.builder.activity() if x['job_id'] == job['id'])
+        self.assertEqual((item['section'], item['dataset']), ('datasets', '1_character'))
 
     def test_publication_recovers_after_crash_without_overwriting(self):
         job = self.prepare_review(self.create())
