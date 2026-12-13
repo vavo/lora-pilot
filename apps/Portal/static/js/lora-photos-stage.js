@@ -37,8 +37,9 @@ window.loraPhotosStage = function (core) {
       const done = value => { if (!open) return; open = false; unlink?.(); dialog.close(); dialog.remove(); resolve(value); };
       unlink = cur().screen.onCleanup(() => done("cancel"));
       dialog.addEventListener("cancel", event => { event.preventDefault(); done("cancel"); });
+      const who = window.loraFlowLogic.usedText(window.loraFlowLogic.usedParts(others));
       dialog.append(h("h3", {text: `Edit “${dsLabel(name)}”?`}),
-        others.length ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: window.loraFlowLogic.usedText(window.loraFlowLogic.usedParts(others))}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
+        who ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: who}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
           : h("p", {class: "lp-note", text: "We could not tell if other LoRAs use this dataset. If they do, changes show up there too the next time it trains."}),
         h("div", {class: "lp-dialog-actions"}, h("button", {type: "button", class: "btn", text: "Cancel", on: {click: () => done("cancel")}}),
           h("button", {type: "button", class: "btn", on: {click: () => done("copy")}}, svg(ICON.copy), h("span", {text: "Duplicate it first"})),

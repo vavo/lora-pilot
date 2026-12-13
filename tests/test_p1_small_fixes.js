@@ -64,6 +64,16 @@ test('F6: an unfiltered empty Gallery says "No images yet", also when the counts
   assert.match(textOf(withCounts.state), /No images yet/);
 });
 
+test('F6: an empty page with more files (a next page, or a total above 0) never says "No images yet"', async () => {
+  const counts = () => { throw new Error('offline'); };
+  const next = await mountGallery({list: () => ({items: [], next_cursor: 'c', total: 5}), counts});
+  assert.doesNotMatch(textOf(next.state), /No images yet|Go to Generate/);
+  assert.match(textOf(next.state), /Load more/);
+  const total = await mountGallery({list: () => ({items: [], next_cursor: null, total: 7}), counts});
+  assert.doesNotMatch(textOf(total.state), /No images yet|Go to Generate/);
+  assert.match(textOf(total.state), /Reload/);
+});
+
 test('F6: a filtered empty Gallery says "Nothing matches"', async () => {
   const t = await mountGallery({list: () => EMPTY, counts: () => { throw new Error('offline'); }}, '#gallery?q=robot');
   assert.match(textOf(t.state), /Nothing matches/);

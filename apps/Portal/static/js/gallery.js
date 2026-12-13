@@ -523,9 +523,12 @@
     if (G.phase === "building") kids.push(stateCard("The Gallery is building its index…", "This takes a short while the first time. ControlPilot tries again by itself.", btn("Try again", () => load(false), {key: "retry"})));
     else if (G.phase === "locked") kids.push(G.lockCard ||= lockedCard()); // One card: a re-render keeps the typed password.
     else if (G.phase === "error") kids.push(stateCard("The Gallery could not load", G.errorMsg, btn("Try again", () => load(false), {key: "retry"})));
-    else if (G.phase === "ready" && !G.items.length && !filtered) {
+    // Empty only with no next page and no count above 0: after deleting every loaded file, more can still exist.
+    else if (G.phase === "ready" && !G.items.length && !filtered && G.next) kids.push(stateCard("More files are on the next page", "", btn("Load more", () => loadMore(), {key: "more", class: "btn primary"})));
+    else if (G.phase === "ready" && !G.items.length && !filtered && !(G.total > 0) && !(G.counts?.total > 0)) {
       kids.push(stateCard("No images yet", "Images and videos you make in Generate show up here. Files that ComfyUI saves show up too.", h("a", {class: "btn primary", href: "#generate", "data-open-section": "generate", text: "Go to Generate"})));
-    } else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
+    } else if (G.phase === "ready" && !G.items.length && !filtered) kids.push(stateCard("No files on this page", "Reload to see the rest.", btn("Reload", () => load(false), {key: "retry", class: "btn primary"})));
+    else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
     if (G.phase !== "locked") G.lockCard = null;
     place(R.state, kids);
     R.state.hidden = !kids.length;
