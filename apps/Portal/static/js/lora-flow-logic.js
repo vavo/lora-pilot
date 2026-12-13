@@ -432,10 +432,10 @@
   const bytesText = n => n === 0 ? "0 B" : fmtBytes(n);
   function preflightView(pf, o = {}) {
     if (!pf || !Array.isArray(pf.missing)) return {kind: "unchecked", text: "Not checked: the answer did not say which models are needed. You can still start.", rows: [], lines: []};
-    const ids = pf.missing.filter(m => typeof m === "string");
+    const ids = pf.missing.filter((m, i, all) => typeof m === "string" && all.indexOf(m) === i);
     const known = new Map((Array.isArray(pf.downloads) ? pf.downloads : []).filter(d => d && typeof d.id === "string").map(d => [d.id, d]));
     const rows = ids.map(id => { const d = known.get(id), ok = d && goodNum(d.bytes) && d.bytes > 0; return {name: typeof d?.name === "string" && d.name ? d.name : id, size: ok ? bytesText(d.bytes) : "size not checked", why: typeof d?.why === "string" ? d.why : "", bytes: ok ? d.bytes : null}; });
-    const lines = [], seconds = Number(o.count) > 0 ? buildEta(Number(o.count), o.pace) : null;
+    const count = Number(o.count), lines = [], seconds = Number.isInteger(count) && count >= 1 && count <= 100 ? buildEta(count, o.pace) : null;
     const total = rows.length && rows.every(r => r.bytes) ? rows.reduce((sum, r) => sum + r.bytes, 0) : null;
     let dl = 0;
     if (rows.length) {
@@ -445,7 +445,7 @@
         if (free == null) lines.push({label: "Free disk", text: `not checked.${reason}`});
         else if (free < total) lines.push({label: "Free disk", text: `${bytesText(free)} → not enough. The download needs ${bytesText(total)}. Free space in Storage first.`, tone: "bad"});
         else lines.push({label: "Free disk", text: `${bytesText(free)} before → ${bytesText(free - total)} after`});
-        lines.push({label: "Download", text: `${approxTime(dl) || "~1 s"} at ${DOWNLOAD_RATE_TEXT} (a guess; your speed may differ)`});
+        lines.push({label: "Download", text: `${dl >= 1 ? approxTime(dl) : "under a second"} at ${DOWNLOAD_RATE_TEXT} (a guess; your speed may differ)`});
       } else lines.push({label: "Free disk", text: "not checked. The size of a model is not known."});
     }
     if (seconds?.text) lines.push({label: `Then ${o.count} images`, text: `${seconds.text}, based on ${seconds.basis}`});
