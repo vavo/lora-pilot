@@ -51,7 +51,7 @@ async function mountGallery(answers, hash = '#gallery') {
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};
   await context.initGallery(screen);
-  return {doc, state: El.ids.get('gal-state')};
+  return {doc, context, state: El.ids.get('gal-state')};
 }
 const EMPTY = {items: [], next_cursor: null, total: 0};
 
@@ -72,6 +72,14 @@ test('F6: an empty page with more files (a next page, or a total above 0) never 
   const total = await mountGallery({list: () => ({items: [], next_cursor: null, total: 7}), counts});
   assert.doesNotMatch(textOf(total.state), /No images yet|Go to Generate/);
   assert.match(textOf(total.state), /Reload/);
+});
+
+test('F6: deleting the last files of a page ends on "No images yet" when nothing is left', async () => {
+  const t = await mountGallery({list: () => ({items: [{id: 1, name: 'a.png', kind: 'image'}], next_cursor: null, total: 1}), counts: () => ({total: 0, sources: {}, collections: [], tags: [], loras: [], status: {}})});
+  const G = t.context.galleryPage;
+  const S = G.state(); S.items = []; S.total = 0;
+  await G.refreshCounts(true);
+  assert.match(textOf(t.state), /No images yet/);
 });
 
 test('F6: a filtered empty Gallery says "Nothing matches"', async () => {

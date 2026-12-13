@@ -225,7 +225,7 @@
       G.counts = counts;
       if (!quiet && before && before.total !== counts.total) G.newFiles = true;
       if (quiet) G.newFiles = false;
-      renderHead(); renderRail(); renderNotices(); syncMeta();
+      renderHead(); renderRail(); renderNotices(); syncMeta(); renderState();
     } catch (error) { /* The grid keeps its own stale state. */ }
   }
   const refreshAfterChange = () => refreshCounts(true);
@@ -485,7 +485,7 @@
     (same || (cards.length && findKey(cards[Math.min(at, cards.length - 1)], `open:${G.items[Math.min(at, cards.length - 1)].id}`)))?.focus({preventScroll: true});
   }
   function syncMore() {
-    R.more.hidden = !(G.next && G.phase === "ready");
+    R.more.hidden = !(G.next && G.phase === "ready" && G.items.length);  // An empty page has its own Load more.
     R.loadMore.disabled = G.loadingMore;
     setText(R.loadMore, G.loadingMore ? "Loading…" : "Load more");
   }
@@ -525,7 +525,7 @@
     else if (G.phase === "error") kids.push(stateCard("The Gallery could not load", G.errorMsg, btn("Try again", () => load(false), {key: "retry"})));
     // Empty only with no next page and no count above 0: after deleting every loaded file, more can still exist.
     else if (G.phase === "ready" && !G.items.length && !filtered && G.next) kids.push(stateCard("More files are on the next page", "", btn("Load more", () => loadMore(), {key: "more", class: "btn primary"})));
-    else if (G.phase === "ready" && !G.items.length && !filtered && !(G.total > 0) && !(G.counts?.total > 0)) {
+    else if (G.phase === "ready" && !G.items.length && !filtered && !(G.total > 0)) {
       kids.push(stateCard("No images yet", "Images and videos you make in Generate show up here. Files that ComfyUI saves show up too.", h("a", {class: "btn primary", href: "#generate", "data-open-section": "generate", text: "Go to Generate"})));
     } else if (G.phase === "ready" && !G.items.length && !filtered) kids.push(stateCard("No files on this page", "Reload to see the rest.", btn("Reload", () => load(false), {key: "retry", class: "btn primary"})));
     else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
