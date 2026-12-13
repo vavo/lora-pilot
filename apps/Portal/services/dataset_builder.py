@@ -22,7 +22,7 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat
 from pydantic import BaseModel, Field, ValidationError
 
 from .comfy_access import internal_headers
-from .dataset_generation import (CAPTION_MODEL, REFERENCE_MODELS, MODEL_FILES, MODEL_SIZES, RECIPE_VERSION,
+from .dataset_generation import (CAPTION_MODEL, REFERENCE_MODELS, MODEL_FILES, MODEL_INFO, MODEL_SIZES, RECIPE_VERSION,
                                  reference_graph, shot_plan, validate_graph, variation_graph)
 from .service_registry import local_url
 from .tagpilot_local import model_ready
@@ -304,7 +304,15 @@ class DatasetBuilder:
                 validate_graph(reference_graph('test', 1, 'test', style), registry)
         except HTTPException as exc:
             problems.append(str(exc.detail))
-        return dict(ready=not problems, missing=missing, problems=problems, recipe=RECIPE_VERSION,
+        downloads = [dict(id=name, name=MODEL_INFO[name][0], bytes=MODEL_SIZES[name], why=MODEL_INFO[name][1]) for name in missing]
+        free_bytes, free_error = None, None
+        try:
+            free_bytes = shutil.disk_usage(self.models if self.models.exists() else self.workspace).free
+        except OSError as exc:
+            free_error = 'The disk could not be read: ' + (exc.strerror or exc.__class__.__name__)
+        return dict(ready=not problems, missing=missing, downloads=downloads,
+                    download_bytes=sum(d['bytes'] for d in downloads), free_bytes=free_bytes, free_error=free_error,
+                    problems=problems, recipe=RECIPE_VERSION,
                     captioning='Caption and tag the accepted images in TagPilot using local Qwen3-VL on CPU.')
 
     def require_ready(self, source, style='photo'):
