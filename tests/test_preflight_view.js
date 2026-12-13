@@ -59,3 +59,13 @@ test('a count change re-renders the times', () => {
   assert.match(line(preflightView(answer(), {count: 12}), 'Then 12 images'), /^~48 min/);
   assert.ok(!preflightView(answer(), {count: 0}).lines.some(l => l.label.startsWith('Then')));
 });
+
+test('an odd count or a repeated id never gives Infinity or a double count', () => {
+  for (const count of [Infinity, 1e9, 101, 2.5, -3, 'x']) {
+    const v = preflightView(answer(), {count, hourly_usd: 1});
+    assert.ok(!v.lines.some(l => l.label.startsWith('Then')));
+    assert.doesNotMatch(everything(v), /Infinity|NaN/);
+  }
+  const twice = preflightView({...answer(), missing: ['a', 'a']}, {count: 30});
+  assert.equal(twice.rows.length, 1);
+});
