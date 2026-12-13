@@ -431,8 +431,8 @@
   const goodNum = n => typeof n === "number" && Number.isFinite(n) && n >= 0;
   const bytesText = n => n === 0 ? "0 B" : fmtBytes(n);
   function preflightView(pf, o = {}) {
-    if (!pf || !Array.isArray(pf.missing)) return {kind: "unchecked", text: "Not checked: the answer did not say which models are needed. You can still start.", rows: [], lines: []};
-    const ids = pf.missing.filter((m, i, all) => typeof m === "string" && all.indexOf(m) === i);
+    if (!pf || !Array.isArray(pf.missing) || pf.missing.some(m => typeof m !== "string" || !m)) return {kind: "unchecked", text: "Not checked: the answer did not say which models are needed. You can still start.", rows: [], lines: []};
+    const ids = pf.missing.filter((m, i, all) => all.indexOf(m) === i);
     const known = new Map((Array.isArray(pf.downloads) ? pf.downloads : []).filter(d => d && typeof d.id === "string").map(d => [d.id, d]));
     const rows = ids.map(id => { const d = known.get(id), ok = d && goodNum(d.bytes) && d.bytes > 0; return {name: typeof d?.name === "string" && d.name ? d.name : id, size: ok ? bytesText(d.bytes) : "size not checked", why: typeof d?.why === "string" ? d.why : "", bytes: ok ? d.bytes : null}; });
     const count = Number(o.count), lines = [], seconds = Number.isInteger(count) && count >= 1 && count <= 100 ? buildEta(count, o.pace) : null;
@@ -449,9 +449,11 @@
       } else lines.push({label: "Free disk", text: "not checked. The size of a model is not known."});
     }
     if (seconds?.text) lines.push({label: `Then ${o.count} images`, text: `${seconds.text}, based on ${seconds.basis}`});
-    const hourly = typeof o.hourly_usd === "number" && Number.isFinite(o.hourly_usd) && o.hourly_usd > 0 ? o.hourly_usd : null;
-    const cost = hourly && (dl || seconds?.seconds) ? approxCost(hourly * ((rows.length && total == null ? 0 : dl) + (seconds?.seconds || 0)) / 3600) : "";
-    if (cost) lines.push({label: "GPU cost", text: `${cost} on your pod at $${hourly.toFixed(2)} an hour${rows.length && total == null ? ", without the download" : ""}`});
+    // The cost shows only with both parts known and at least one cent; a part it leaves out is named.
+    const hourly = typeof o.hourly_usd === "number" && Number.isFinite(o.hourly_usd) && o.hourly_usd >= 0.01 ? o.hourly_usd : null;
+    const usd = hourly ? hourly * ((rows.length && total == null ? 0 : dl) + (seconds?.seconds || 0)) / 3600 : 0;
+    const without = [rows.length && total == null ? "the download" : "", seconds ? "" : "the images"].filter(Boolean).join(" and ");
+    if (usd >= 0.005) lines.push({label: "GPU cost", text: `${approxCost(usd)} on your pod at $${hourly.toFixed(2)} an hour${without ? `, without ${without}` : ""}`});
     if (!rows.length) return {kind: "ready", text: "The models for this are installed.", rows, lines};
     return {kind: "download", title: `${rows.length === 1 ? "1 download" : `${rows.length} downloads`}${total != null ? ` · ${bytesText(total)}` : ""}`, sub: "Once. Every LoRA after this reuses them. They download first when you start.", rows, lines};
   }

@@ -69,3 +69,18 @@ test('an odd count or a repeated id never gives Infinity or a double count', () 
   const twice = preflightView({...answer(), missing: ['a', 'a']}, {count: 30});
   assert.equal(twice.rows.length, 1);
 });
+
+test('a list with a non-string or empty id is "not checked", never "installed"', () => {
+  for (const missing of [[{id: 'a'}], [null], [123], ['']]) {
+    const v = preflightView({...answer(), missing}, {count: 30});
+    assert.equal(v.kind, 'unchecked'); assert.match(v.text, /^Not checked/);
+  }
+});
+
+test('the GPU cost never shows $0.00 and names a part it leaves out', () => {
+  const small = {missing: ['v'], downloads: [{id: 'v', name: 'VAE', bytes: 253806246, why: 'x'}], free_bytes: 100 * GB};
+  assert.ok(!preflightView(small, {count: 0, hourly_usd: 0.44}).lines.some(l => l.label === 'GPU cost'));
+  assert.ok(!preflightView(answer(), {count: 30, hourly_usd: 0.004}).lines.some(l => l.label === 'GPU cost'));
+  assert.match(line(preflightView(answer(), {count: 0, hourly_usd: 0.44}), 'GPU cost'), /without the images$/);
+  for (const v of [preflightView(small, {count: 0, hourly_usd: 0.44}), preflightView(answer(), {count: 30, hourly_usd: 0.004})]) assert.doesNotMatch(JSON.stringify(v), /\$0\.00/);
+});
