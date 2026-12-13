@@ -426,6 +426,16 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-way-gen { margin-top:12px; }
 .lw-gen .lw-faint, .lw-gen .lp-err { display:block; margin-top:6px; }
 .lw-gen > .lp-note { margin:14px 0 0; }
+.lw-dl { margin-top:14px; border:1px solid var(--line); border-radius:var(--rc); padding:12px; background:var(--card); }
+.lw-dl > .lp-note { margin:0; }
+.lw-dl > strong { display:block; font-size:13.5px; }
+.lw-dl-rows { list-style:none; margin:10px 0 0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.lw-dl-rows li { display:flex; justify-content:space-between; gap:12px; font-size:13px; }
+.lw-dl-rows small { display:block; }
+.lw-dl-size { white-space:nowrap; color:var(--muted); }
+.lw-dl-lines { margin:10px 0 0; display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 12px; font-size:12.5px; }
+.lw-dl-lines dt { color:var(--muted); }
+.lw-dl-lines dd { margin:0; overflow-wrap:anywhere; }
 
 /* Classic builder fold on the Datasets page */
 .db-fold { margin:8px 0 24px; border:1px solid var(--line); border-radius:var(--rc); background:var(--card); }

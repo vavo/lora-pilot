@@ -15,6 +15,15 @@ REFERENCE_MODELS = {
 MODEL_SIZES = {'dataset-qwen-edit': 20533762817, 'hunyuanimage-2.1-comfy-qwen-encoder-fp8': 9384670680,
                'anima-vae': 253806246, 'sdxl-base': 6938078334, 'realvisxl-v5': 6938065488,
                'dataset-local-captioner': 4266647442}
+# What a person reads in the preflight: a name and why the model is needed, for each id in MODEL_SIZES.
+MODEL_INFO = {
+    'dataset-qwen-edit': ('Qwen Image Edit 2511', 'Makes every variation of your subject.'),
+    'hunyuanimage-2.1-comfy-qwen-encoder-fp8': ('Qwen 2.5 VL text encoder', 'Lets Qwen Image Edit read your description.'),
+    'anima-vae': ('Qwen image decoder (VAE)', 'Turns the finished edit into a picture.'),
+    'sdxl-base': ('SDXL Base 1.0', 'Draws the first takes in the Illustration style.'),
+    'realvisxl-v5': ('RealVisXL V5', 'Draws the first takes in the Photo style.'),
+    'dataset-local-captioner': ('Qwen3-VL captioner', 'Checks images and writes captions on your box, with no API key.'),
+}
 
 
 def node(kind, **inputs):
