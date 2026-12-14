@@ -349,11 +349,12 @@
       if (extra) fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: extra}), h("small", {text: "Runs unlock when every image has a caption."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"}));
     }
     bar();
-    return {el, update: () => { failed = ""; bar(); }, start: () => {
+    // A poll that finds every image captioned clears an old "still has no caption".
+    return {el, update: () => { failed = ""; if (F().captionsDone(P.item)) extra = ""; bar(); }, start: () => {
       window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger, next: "Continue to Runs",
         onTrain: async () => {
           const page = P;
-          failed = "";
+          failed = ""; extra = "";
           let fresh;
           try { fresh = await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; failed = P.sh.errorText(error); P.last = ""; bar(); return; }
           if (P !== page || !fresh) return;  // A dropped answer is old; the next poll reads again.

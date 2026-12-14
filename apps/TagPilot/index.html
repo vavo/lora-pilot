@@ -1520,31 +1520,40 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 else if (data.type === 'tagpilot:open') return this.open(data);
             },
 
+            // The trigger, captioner and button name apply only when the dataset loads. A failed load keeps the open dataset as it was.
             open(data) {
                 if (!isValidDatasetName(data.dataset) || batchBusy) return;
-                if (typeof data.trigger === 'string') {
-                    currentTriggerWord = data.trigger.slice(0, 200).trim();
-                    triggerWordInput.value = currentTriggerWord;
-                }
-                if (typeof data.captioner === 'string') this.setCaptioner(data.captioner);
-                if (isButtonLabel(data.next)) this.nextLabel = data.next;
+                const trigger = typeof data.trigger === 'string' ? data.trigger.slice(0, 200).trim() : null;
                 const image = typeof data.image === 'string' && data.image.length <= 255 ? data.image : '';
-                return this.loadDataset(data.dataset, image);
+                return this.loadDataset(data.dataset, image, () => {
+                    if (trigger !== null) {
+                        currentTriggerWord = trigger;
+                        triggerWordInput.value = currentTriggerWord;
+                    }
+                    if (typeof data.captioner === 'string') this.setCaptioner(data.captioner);
+                    this.nextLabel = isButtonLabel(data.next) ? data.next : 'Save & train';
+                });
             },
 
-            async loadDataset(name, image = '') {
-                await loadDatasetFromServer(name);
-                this.filter = 'all';
-                this.selected.clear();
-                this.triggerUndo = null;
-                const captioned = dataset.filter(item => !isBlankOrTriggerOnly(item.tags, currentTriggerWord));
-                this.triggerFirst = captioned.every(item => startsWithTrigger(item.tags));
+            async loadDataset(name, image = '', onLoaded = null) {
+                if (!await loadDatasetFromServer(name, onLoaded)) return;
+                this.resetEditor();
                 if (this.embed) render();
                 const selected = image ? dataset.findIndex(item => item.file.name === image) : -1;
                 if (selected < 0) return;
                 currentPage = Math.floor(selected / IMAGES_PER_PAGE);
                 render();
                 showPreview(getFileObjectUrl(dataset[selected].file), dataset[selected].id);
+            },
+
+            // A new dataset starts with all images shown, none selected, no undo, and the switch as its captions are.
+            resetEditor() {
+                this.filter = 'all';
+                this.selected.clear();
+                this.triggerUndo = null;
+                const captioned = dataset.filter(item => !isBlankOrTriggerOnly(item.tags, currentTriggerWord));
+                this.triggerFirst = !this.embed || !currentTriggerWord || captioned.every(item => startsWithTrigger(item.tags));
+                currentPage = 0;
             },
 
             send(message) {
@@ -1603,8 +1612,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 $('embed-missing-text').textContent = `Caption ${missing === 1 ? 'it' : 'them'}, or type a caption yourself. Training needs a caption on every image.`;
                 $('embed-captioner').value = captionDefaultModel.value;
                 const local = captionDefaultModel.value === 'local';
-                $('embed-intro').hidden = labeled > 0;
-                $('embed-intro-note').textContent = !total ? 'This dataset has no images yet.'
+                $('embed-intro').hidden = labeled > 0 || !$('load-error').hidden;
+                $('embed-intro-note').textContent = !$('load-error').hidden ? '' : !total ? 'This dataset has no images yet.'
                     : local ? 'Written by the local Qwen3-VL captioner on this machine. No API key is needed, and nothing leaves it.'
                     : `Written by ${captionDefaultModel.selectedOptions[0]?.textContent}. Each image goes to that service with your API key.`;
                 $('embed-tools').hidden = !total;
@@ -1619,10 +1628,10 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 $('embed-trigger-toggle').disabled = !labeled || batchBusy;
                 $('embed-trigger-undo').hidden = !this.triggerUndo;
                 const visible = visibleItems();
-                const allSelected = visible.length > 0 && visible.every(item => this.selected.has(item.id));
-                $('embed-select-all').textContent = allSelected ? 'Clear selection' : 'Select all';
-                $('embed-select-all').disabled = !visible.length;
                 const selected = dataset.filter(item => this.selected.has(item.id)).length;
+                const clear = selected > 0 && visible.every(item => this.selected.has(item.id));
+                $('embed-select-all').textContent = clear ? 'Clear selection' : 'Select all';
+                $('embed-select-all').disabled = !visible.length && !selected;
                 $('embed-bulk').hidden = !selected;
                 $('embed-bulk-count').textContent = `${selected} selected`;
                 $('embed-replace-button').disabled = !$('embed-find').value || batchBusy;
@@ -1640,8 +1649,10 @@ Expected outcome is a human-readable continuous text consisting of several sente
             return typeof value === 'string' && value.trim().length >= 1 && value.length <= 40 && !/[\u0000-\u001f\u007f]/.test(value);
         }
 
+        // Whole word, so "cat" does not match "caterpillar". A trigger with a comma in it works too.
         function startsWithTrigger(text) {
-            return Boolean(currentTriggerWord) && parseTags(text)[0] === currentTriggerWord;
+            const value = String(text || '').trim();
+            return Boolean(currentTriggerWord) && (value === currentTriggerWord || value.startsWith(currentTriggerWord + ','));
         }
 
         // The items the grid shows: all of them, or in embed mode only the labeled or the unlabeled ones.
@@ -1652,8 +1663,9 @@ Expected outcome is a human-readable continuous text consisting of several sente
         }
 
         // Puts the trigger word first in a new caption while "Start every caption with" is on.
+        // The full page always adds the trigger word, as before; only the embedded switch can turn it off.
         function withCaptionTrigger(text) {
-            if (!currentTriggerWord || !hostAdapter.triggerFirst || text.startsWith(currentTriggerWord)) return text;
+            if (!currentTriggerWord || (hostAdapter.embed && !hostAdapter.triggerFirst) || startsWithTrigger(text)) return text;
             return currentTriggerWord + ", " + text;
         }
 
@@ -1679,17 +1691,20 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
         // On: the trigger word goes first in every caption. Off: it comes out. Undo puts back each caption not edited since.
         function setTriggerFirst(on) {
-            if (batchBusy || !currentTriggerWord) return hostAdapter.refresh();
+            // The switch is off limits while a batch runs and before any image has a caption.
+            if (batchBusy || !currentTriggerWord || dataset.every(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord))) return hostAdapter.refresh();
             const changes = [];
             dataset.forEach(item => {
                 if (isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
-                const next = on ? withTriggerWord(item.tags, currentTriggerWord) : withoutTriggerWord(item.tags, currentTriggerWord);
+                const text = item.tags.trim();
+                const rest = startsWithTrigger(text) ? text.slice(currentTriggerWord.length).replace(/^\s*,\s*/, '') : text;
+                const next = on ? `${currentTriggerWord}, ${rest}` : rest;
                 if (next === item.tags) return;
                 changes.push({id: item.id, before: item.tags, after: next});
                 item.tags = next;
             });
             hostAdapter.triggerFirst = on;
-            hostAdapter.triggerUndo = {on, changes};
+            hostAdapter.triggerUndo = changes.length ? {on, changes} : null;
             renderTagUpdates();
         }
 
@@ -1705,7 +1720,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
             hostAdapter.triggerFirst = !undo.on;
             hostAdapter.triggerUndo = null;
             renderTagUpdates();
-            if (kept) showNotification(`Undone. ${plural(kept, 'caption')} that you changed since then stay as they are.`, 6000);
+            document.getElementById('embed-trigger-toggle').focus();
+            if (kept) showNotification(`Undone. You changed ${plural(kept, 'caption')} after the switch, so ${kept === 1 ? 'it keeps' : 'they keep'} your edit.`, 6000);
         }
 
         function setSelected(itemId, on) {
@@ -1715,11 +1731,15 @@ Expected outcome is a human-readable continuous text consisting of several sente
             hostAdapter.refresh();
         }
 
+        // Select every image the filter shows. When they are all selected, clear the whole selection,
+        // also images that left the filter after you selected them.
         function selectAllVisible() {
             const visible = visibleItems();
-            const clear = visible.length > 0 && visible.every(item => hostAdapter.selected.has(item.id));
-            visible.forEach(item => clear ? hostAdapter.selected.delete(item.id) : hostAdapter.selected.add(item.id));
-            visible.forEach(item => updateCardState(item.id));
+            const before = [...hostAdapter.selected];
+            const clear = before.length > 0 && visible.every(item => hostAdapter.selected.has(item.id));
+            if (clear) hostAdapter.selected.clear();
+            else visible.forEach(item => hostAdapter.selected.add(item.id));
+            new Set([...before, ...visible.map(item => item.id)]).forEach(updateCardState);
             hostAdapter.refresh();
         }
 
@@ -1734,7 +1754,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             dataset.forEach(item => {
                 if (!hostAdapter.selected.has(item.id) || isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
                 const text = item.tags.trim();
-                if (kind === 'append' && text.endsWith(extra)) return;
+                if (kind === 'append' && (text === extra || text.endsWith(`, ${extra}`))) return;
                 const next = kind === 'replace' ? item.tags.split(find).join(replacement) : `${text.replace(/[\s.,]*$/, '')}, ${extra}`;
                 if (next === item.tags) return;
                 item.tags = next;
@@ -2647,8 +2667,9 @@ Limit the caption to ${maxWords} words or fewer.`;
             }
         }
 
-        async function loadDatasetFromServer(dsName) {
-            if (!dsName || !hostAdapter.active) return;
+        // Returns true when the dataset loaded. onLoaded runs first, once the answer is good.
+        async function loadDatasetFromServer(dsName, onLoaded = null) {
+            if (!dsName || !hostAdapter.active) return false;
             const errorBox = document.getElementById('load-error');
             errorBox.hidden = true;
 
@@ -2661,6 +2682,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 }
                 const data = await response.json();
                 if (!Array.isArray(data?.files)) throw new Error('LoRA Pilot sent an incomplete dataset answer.');
+                onLoaded?.();
                 const files = data.files;
                 generationRecord = data.generation || null;
                 if (generationRecord?.spec?.trigger) {
@@ -2712,11 +2734,14 @@ Limit the caption to ${maxWords} words or fewer.`;
                 datasetNameInput.value = dsName;
                 render();
                 showNotification(`Loaded dataset ${dsName}`);
+                return true;
             } catch (error) {
                 console.error(error);
                 errorBox.textContent = `Could not load dataset ${dsName}: ${error?.message || 'unknown error'}`;
                 errorBox.hidden = false;
                 showNotification("Failed to load dataset");
+                hostAdapter.refresh();
+                return false;
             } finally {
                 hideLoader();
             }
@@ -2855,6 +2880,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             datasetNameInput.value = '';
             triggerWordInput.value = '';
             currentTriggerWord = '';
+            hostAdapter.resetEditor();
             render();
         }
 
@@ -2926,7 +2952,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             const newTrigger = e.target.value.trim();
             dataset.forEach(item => {
                 const text = withoutTriggerWord(item.tags, currentTriggerWord);
-                item.tags = newTrigger && hostAdapter.triggerFirst ? withTriggerWord(text, newTrigger) : text;
+                item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(text, newTrigger) : text;
             });
             currentTriggerWord = newTrigger;
             hostAdapter.triggerUndo = null;
@@ -2992,7 +3018,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         function closeCaptionSettings() {
             captionSettingsModal.style.display = 'none';
-            captionAllButton.focus();
+            (hostAdapter.embed ? document.getElementById('embed-caption-button') : captionAllButton).focus();
         }
 
         function updateBatchSummary(kind) {
@@ -3043,6 +3069,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             nextDatasetItemId = Math.max(0, ...dataset.map(item => Number(item.id.replace('item-', '')) || 0)) + 1;
             currentPage = 0; savedDraft = null; draftReady = true;
             if (generationRecord) sessionTagModel = sessionCaptionModel = 'local';
+            hostAdapter.resetEditor();
             render(); showDraftStatus();
         }
 
@@ -3418,6 +3445,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             try {
                 const before = item.tags;
                 const caption = await generateCaption(item.file);
+                if (findDatasetItemById(itemId) !== item) return; // Another dataset is open now.
                 if (item.tags !== before) return showNotification('Kept your edit. The new caption was not used.');
                 item.tags = withCaptionTrigger(caption);
                 item.type = 'caption';
@@ -3425,9 +3453,10 @@ Limit the caption to ${maxWords} words or fewer.`;
                 renderTagViewer();
                 showNotification("Captioned");
             } catch (e) {
-                showNotification("Error: " + e.message);
+                if (findDatasetItemById(itemId) === item) showNotification("Error: " + e.message);
             } finally {
-                setSingleProcessing(itemId, null);
+                if (findDatasetItemById(itemId) === item) setSingleProcessing(itemId, null);
+                else item.processing = null;
             }
         }
 
@@ -3435,6 +3464,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             const index = findDatasetItemIndexById(itemId);
             if (index < 0) return;
             revokeFileObjectUrl(dataset[index].file);
+            hostAdapter.selected.delete(itemId);
             dataset.splice(index, 1);
             render();
         }
