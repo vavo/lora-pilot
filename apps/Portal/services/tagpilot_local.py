@@ -29,7 +29,7 @@ def model_ready(path):
 def generate(image_bytes, prompt, environ):
     model_path = model_directory(environ)
     if not model_ready(model_path):
-        raise ValueError('Install dataset-local-captioner in Models to use local TagPilot captioning.')
+        raise ValueError('The local captioner (Qwen3-VL) is not installed. Get it in Models, where its id is dataset-local-captioner, then caption again.')
     if len(image_bytes) > 32 * 1024 ** 2:
         raise ValueError('Local TagPilot images must be smaller than 32 MB.')
     with tempfile.TemporaryDirectory(prefix='tagpilot-local-') as temporary:

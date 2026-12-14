@@ -491,6 +491,25 @@
     if (!rows.length) return {kind: "ready", text: "The models for this are installed.", rows, lines};
     return {kind: "download", title: `${rows.length === 1 ? "1 download" : `${rows.length} downloads`}${total != null ? ` · ${bytesText(total)}` : ""}`, sub: "Once. Every LoRA after this reuses them. They download first when you start.", rows, lines};
   }
+  // The download list while the first build sets up, from job.setup and job.setup_rate. null when the job has no usable list.
+  // A row with an odd size or state gives no total and no time, never 0, NaN or a wrong sum.
+  function setupView(job) {
+    const list = Array.isArray(job?.setup) ? job.setup : null;
+    if (!list || !list.length) return null;
+    const states = ["waiting", "running", "done", "failed"];
+    const rows = list.map(r => {
+      const ok = r && goodNum(r.bytes) && r.bytes > 0, state = states.includes(r?.state) ? r.state : "waiting";
+      const pct = state === "done" ? 100 : state === "running" && goodNum(r.pct) && r.pct <= 100 ? r.pct : 0;
+      const got = ok ? r.bytes * pct / 100 : null;
+      const size = state === "running" ? (ok ? `${bytesText(got)} / ${bytesText(r.bytes)}` : "size not checked") : `${ok ? bytesText(r.bytes) : "size not checked"} · ${{done: "Done", failed: "Failed", waiting: "waiting"}[state]}`;
+      return {id: typeof r?.id === "string" ? r.id : "", name: typeof r?.name === "string" && r.name ? r.name : (typeof r?.id === "string" && r.id) || "A model", state, pct, size, bytes: ok ? r.bytes : null, got};
+    });
+    const known = rows.every(r => r.bytes != null), total = known ? rows.reduce((a, r) => a + r.bytes, 0) : null, got = known ? rows.reduce((a, r) => a + r.got, 0) : null;
+    const measured = goodNum(job.setup_rate) && job.setup_rate > 0;
+    const rate = measured ? job.setup_rate : DOWNLOAD_RATE, left = known ? total - got : null;
+    const eta = left / rate >= 1 && !rows.some(r => r.state === "failed") ? {text: approxTime(left / rate), basis: measured ? "the download speed so far" : `${DOWNLOAD_RATE_TEXT}, a guess until the first download measures your speed`} : null;
+    return {rows, total, got, pct: known && total > 0 ? Math.min(100, 100 * got / total) : null, title: known ? `${bytesText(got)} of ${bytesText(total)}` : `${plural(rows.filter(r => r.state === "done").length, "model", "models")} of ${rows.length} ready`, eta};
+  }
   const stepsText = n => n > 0 ? `${n.toLocaleString("en-US")} steps` : "";
   // What one preset card shows. state: ok (answer fits the form) | pending | invalid | error.
   // A number shows only when the answer has it. tip: where the number comes from, or why it is missing.
@@ -544,5 +563,5 @@
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
-    approxTime, approxCost, fmtBytes, preflightView, presetView, startLabel, estimateCards, estimateBlockers};
+    approxTime, approxCost, fmtBytes, preflightView, setupView, presetView, startLabel, estimateCards, estimateBlockers};
 })();

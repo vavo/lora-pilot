@@ -44,7 +44,7 @@ class TagPilotLocalTests(unittest.TestCase):
     def test_missing_weights_are_actionable_and_never_launch_worker(self):
         with patch.object(tagpilot_local, 'model_ready', return_value=False), \
              patch.object(tagpilot_local.subprocess, 'run') as worker:
-            with self.assertRaisesRegex(ValueError, 'Install dataset-local-captioner'):
+            with self.assertRaisesRegex(ValueError, 'local captioner .Qwen3-VL. is not installed'):
                 tagpilot_local.generate(self.image_bytes(), 'caption', {})
         worker.assert_not_called()
         with self.assertRaisesRegex(ValueError, 'does not use an API key'):
