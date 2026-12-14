@@ -120,3 +120,60 @@ test('compare grid without samples offers Make samples', async () => {
   await settle();
   assert.ok(B.root.find(n => n.id === 'lw-make-samples'));
 });
+
+// ---- review round ----
+const buttonsNamed = (B, label) => B.root.findAll(n => n.tagName === 'BUTTON' && n.textContent === label);
+const patchCalls = B => pending(B.calls, `/api/lora-library/${A}`, 'PATCH');
+
+test('a failed "Use this checkpoint" shows its reason in the finished view and in the compare view', async () => {
+  for (const sub of [null, 'compare']) {
+    const B = boot();
+    await open(B, sub);
+    answer(samples(B)[0], state('succeeded', []));
+    await settle();
+    buttonsNamed(B, 'Use this checkpoint')[0].click();
+    await settle();
+    patchCalls(B)[0].reject(new Error('Disk is read only'));
+    await settle();
+    assert.match(text(B), /Disk is read only/, String(sub));
+  }
+});
+
+test('a failed Reset shows its reason inside the error box and cannot be pressed twice', async () => {
+  const B = boot();
+  await open(B);
+  answer(samples(B)[0], state('unknown', [], {error: 'unconfirmed'}));
+  await settle();
+  const reset = buttonsNamed(B, 'Reset')[0];
+  reset.click(); reset.click();
+  await settle();
+  assert.equal(pending(B.calls, `/api/training/runs/${RUN}/samples/reset`, 'POST').length, 1);
+  pending(B.calls, `/api/training/runs/${RUN}/samples/reset`, 'POST')[0].reject(new Error('Wait until the queue is empty'));
+  await settle();
+  const box = B.root.find(n => /lp-box-err/.test(n.className));
+  assert.match(box.textContent, /Wait until the queue is empty/);
+});
+
+test('an unreadable samples record shows its error with Reset, not "no samples"', async () => {
+  const B = boot();
+  await open(B);
+  answer(samples(B)[0], state('unreadable', [], {error: 'The saved samples record cannot be read.'}));
+  await settle();
+  assert.match(text(B), /cannot be read/);
+  assert.equal(buttonsNamed(B, 'Reset').length, 1);
+  assert.doesNotMatch(text(B), /Make \d+ sample images/);
+});
+
+test('a make answer that arrives after leaving the page writes nothing', async () => {
+  const B = boot();
+  await open(B);
+  answer(samples(B)[0], state('none'));
+  await settle();
+  B.root.find(n => n.id === 'lw-make-samples').click();
+  await settle();
+  const post = pending(B.calls, `/api/training/runs/${RUN}/samples`, 'POST')[0];
+  B.page.hide();
+  answer(post, state('queued', []));
+  await settle();
+  assert.equal(B.root.findAll(n => n.tagName === 'IMG').length, 0);
+});

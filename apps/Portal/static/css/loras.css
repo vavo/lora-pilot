@@ -289,7 +289,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-cp.is-chosen { background:var(--sel); margin:0 -8px; padding-left:8px; padding-right:8px; border-radius:var(--r); }
 
 /* Finished run: checkpoint samples and the compare grid */
-.lw-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.lw-sechead .lw-actions { margin-top:0; }
 .lw-note { background:var(--soft); color:var(--muted); margin:0 0 12px; }
 .lw-sum { display:flex; flex-direction:column; gap:2px; padding:14px 16px; margin-bottom:6px; }
 .lw-sum strong { font-size:16px; }

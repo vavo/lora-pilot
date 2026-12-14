@@ -146,7 +146,13 @@
   const sampleCount = artifacts => sampleCheckpoints(artifacts).length * 3;
   const samplesBody = trigger => ({prompts: samplePrompts(trigger), seed: 31337, strength: 0.9});
   // The three images of one checkpoint, by prompt number. A missing image is null.
-  const sampleImages = (state, name, count = 3) => Array.from({length: count}, (_, i) => (state?.images || []).find(m => m.checkpoint === name && m.prompt_index === i) || null);
+  const sampleImages = (state, name, count = 3) => {
+    const found = Array.isArray(state?.images) ? state.images : [];
+    return Array.from({length: count}, (_, i) => found.find(m => m?.checkpoint === name && m.prompt_index === i && typeof m.url === "string") || null);
+  };
+  // An answer the page can draw: an object with a known string status.
+  const SAMPLE_STATES = ["none", "submitting", "queued", "running", "succeeded", "failed", "unknown", "unavailable", "unreadable"];
+  const samplesValid = state => !!state && typeof state === "object" && !Array.isArray(state) && SAMPLE_STATES.includes(state.status);
   const profileLabel = id => (PROFILES.find(p => p.id === id) || {label: "Custom"}).label;
   const runStatusText = run => ({queued: "Waiting", running: "Running", stopping: "Stopping", succeeded: "Finished", failed: "Failed", stopped: "Stopped", cancelled: "Stopped"}[run.status] || run.status);
   const runTone = run => ({queued: "run", running: "run", stopping: "warn", succeeded: "ok", failed: "bad"}[run.status] || "");
@@ -492,7 +498,7 @@
 
   window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
     newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
-    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages,
+    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages, samplesValid,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
     approxTime, approxCost, fmtBytes, presetView, startLabel, estimateCards, estimateBlockers};

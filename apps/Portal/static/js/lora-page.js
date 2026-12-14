@@ -466,6 +466,7 @@
         const failed = S.runs.find(r => r.status === "failed" && !r.error);
         for (const run of [failed, act, open && S.open[open.id] !== false ? open : null, ...S.runs.filter(r => S.open[r.id])]) if (run && (run === act || !S.details[run.id])) await loadDetail(run.id);
       } catch (error) { if (P !== page || !page.screen.active) return; S.runsError = P.sh.errorText(error); if (!S.runs) S.runs = []; }
+      if (P !== page || !page.screen.active) return;
       drawAll();
     }
     async function loadDetail(id) {
@@ -593,19 +594,21 @@
         done && !item().checkpoint?.chosen ? h("p", {class: "lp-note", text: "Pick the checkpoint you like best. Test it first if you are not sure."}) : null);
     }
     function drawAll() {
-      const spot = el.contains(document.activeElement) ? document.activeElement.id : "";
+      if (P !== page || !page.screen.active) return;
+      const focus = document.activeElement, spot = el.contains(focus) ? [focus.id, focus.getAttribute?.("data-focus")] : [];
+      const wrap = el.querySelector?.(".lw-cmpwrap"), scroll = wrap ? wrap.scrollLeft : 0;
       const fin = finishedRun(), detail = fin && S.details[fin.id];
       done.setRun(fin);
+      // A failed "Use this checkpoint" shows here: the start form, when open, shows its own S.error.
+      const err = S.error && !S.showStart ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null;
+      const body = !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : null;
       if (!fin) { fill(el, activeEl, startEl, runsEl); activeEl.replaceChildren(); drawStart(); drawRuns(); }
-      else if (P.route.sub === "compare") {
-        fill(el, activeEl); fill(activeEl, !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : done.compare(fin, detail));
-      } else {
-        fill(el, activeEl, runsEl, startEl);
-        fill(activeEl, !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : done.finished(fin, detail));
-        drawStart(); drawRuns();
-      }
-      const again = spot && document.getElementById(spot);
+      else if (P.route.sub === "compare") { fill(el, activeEl); fill(activeEl, err, body || done.compare(fin, detail)); }
+      else { fill(el, activeEl, runsEl, startEl); fill(activeEl, err, body || done.finished(fin, detail)); drawStart(); drawRuns(); }
+      const again = (spot[0] && document.getElementById(spot[0])) || (spot[1] && el.querySelector?.(`[data-focus="${spot[1]}"]`));
       if (again && again !== document.activeElement) again.focus({preventScroll: true});
+      const fresh = el.querySelector?.(".lw-cmpwrap");
+      if (fresh && scroll) fresh.scrollLeft = scroll;
     }
     return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
