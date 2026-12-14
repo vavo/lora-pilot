@@ -290,7 +290,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 
 /* Finished run: checkpoint samples and the compare grid */
 .lw-actions { display:flex; gap:8px; flex-wrap:wrap; }
-.lw-note { background:var(--tint); color:var(--text); margin:0 0 12px; }
+.lw-note { background:var(--soft); color:var(--muted); margin:0 0 12px; }
 .lw-sum { display:flex; flex-direction:column; gap:2px; padding:14px 16px; margin-bottom:6px; }
 .lw-sum strong { font-size:16px; }
 .lw-sum small, .lw-lead { color:var(--muted); font-size:13.5px; }
@@ -306,7 +306,8 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-ck-im img { display:block; width:100%; height:100%; object-fit:cover; }
 .lw-miss { background:var(--soft); }
 .lw-ck-a { display:flex; gap:8px; flex-wrap:wrap; }
-.lw-ck-a .btn { flex:1 1 auto; }
+.lw-ck-a .btn { flex:1 1 auto; min-height:34px; padding:0 10px; font-size:13px; }
+.lw-root .lw-ck-a .btn.lp-quiet { flex:0 1 auto; }
 .lw-cmpwrap { overflow-x:auto; max-width:100%; border:1px solid var(--line); border-radius:var(--rc); background:var(--card); }
 .lw-cmp { border-collapse:separate; border-spacing:0; width:100%; min-width:640px; }
 .lw-cmp th, .lw-cmp td { padding:8px; vertical-align:top; border-bottom:1px solid var(--line); text-align:left; }

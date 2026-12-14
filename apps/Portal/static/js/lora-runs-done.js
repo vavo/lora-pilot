@@ -97,7 +97,7 @@ window.loraRunsDone = function (core) {
             : miss("lw-ck-im"))),
           h("div", {class: "lw-ck-a"},
             detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${label}`, on: {click: () => opts.testIt(run, art)}}),
-            on ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${label}`, on: {click: () => opts.pick(run, art)}})));
+            on ? null : h("button", {type: "button", class: "btn lp-quiet", text: "Use this checkpoint", "aria-label": `Use ${label}`, on: {click: () => opts.pick(run, art)}})));
       }));
       const sub = [F().profileLabel(run.spec?.profile), F().tookText(detail)].filter(Boolean).join(" · ");
       return [

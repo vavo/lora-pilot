@@ -554,7 +554,8 @@
       const detail = S.details[run.id], it = item();
       const active = ["queued", "running", "stopping"].includes(run.status);
       const arts = F().sortCheckpoints(detail?.artifacts || []);
-      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded"));
+      // The finished view shows the newest run's checkpoints already: its row stays closed until opened.
+      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded") && run !== finishedRun());
       const head = h("div", {class: "lw-run-h"},
         h("span", {class: `lp-status ${F().runTone(run)}`, text: F().runStatusText(run)}),
         h("div", {class: "lw-run-t"}, h("strong", {text: `Run ${run.number} · ${F().profileLabel(run.spec?.profile)}`}),
