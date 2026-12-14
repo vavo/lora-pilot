@@ -5,15 +5,14 @@ from unittest.mock import patch
 from fastapi import HTTPException
 from comfy_queue_shapes import job as comfy_job
 
-import test_training_comparison_api
-Base = test_training_comparison_api.TrainingComparisonApiTests
+import test_training_comparison_api as shared
 
 PROMPTS = ['a, portrait', 'a, garden', 'a, street']
 
 
 class RunsFinishedTests(unittest.TestCase):
     def setUp(self):
-        Base.setUp(self)
+        shared.TrainingComparisonApiTests.setUp(self)
         self.names = [f'example-{n:06d}.safetensors' for n in range(1, 19)]
         for name in self.names:
             self.artifact.with_name(name).write_bytes(name.encode())
