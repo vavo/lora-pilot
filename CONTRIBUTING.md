@@ -70,4 +70,4 @@ Maintainers may request smaller commits, additional tests, documentation, or a d
 
 For bugs, include the LoRA Pilot version or image tag, environment, exact reproduction steps, expected behavior, actual behavior, relevant logs, and the smallest useful configuration excerpt. Remove secrets and personal data before posting logs.
 
-For security issues, do not publish credentials or an exploitable proof in a public issue. Contact the repository maintainers privately through the project owner or repository security channel.
+Use the [support guide](SUPPORT.md) to choose a reporting channel. [Report suspected vulnerabilities privately](https://github.com/vavo/lora-pilot/security/advisories/new) and follow the [security policy](SECURITY.md).

@@ -241,6 +241,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 
 /* Captions stage */
 .lw-cap-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.lw-cap-bar[hidden] { display:none; }
 .lw-cap-t { display:flex; flex-direction:column; min-width:0; }
 .lw-cap-t small, .lw-cap-wait { color:var(--muted); font-size:12.5px; }
 .lw-tp { display:block; width:calc(100% - 24px); margin:0 12px 12px; height:min(820px,calc(100dvh - 260px)); min-height:560px; border:0; background:transparent; }
