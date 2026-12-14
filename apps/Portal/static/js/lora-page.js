@@ -343,7 +343,6 @@
     const note = h("div", {class: "lw-cap-bar"});
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
     const el = h("section", {class: "lw-card lw-card-flush", "aria-label": "Captions"}, note, iframe);
-    const next = h("a", {class: "btn primary", href: F().routeHash(item.id, "train"), text: "Done. Go to Runs"});
     let extra = "", failed = "", waiting = "", asking = false;
     // A first run may still download the local captioner. The bar says so; captioning waits for it.
     async function captioner() {
@@ -361,20 +360,23 @@
       finally { asking = false; }
     }
     function bar() {
-      const done = F().captionsDone(P.item), n = F().uncaptioned(P.item), info = P.item.dataset_info;
+      note.hidden = false;
+      const done = F().captionsDone(P.item);
       if (waiting && !done) { fill(note, h("div", {class: "lw-cap-t", role: "status"}, h("strong", {text: waiting.split(". ")[0] + "."}), h("small", {text: "Captions can start when it is ready. You can leave this page."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       if (failed) { fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: "Could not check the captions."}), h("small", {text: failed})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
-      fill(note, h("div", {class: "lw-cap-t"}, h("strong", {text: done ? "Every image has a caption." : `${P.sh.plural(n, "image has", "images have")} no caption yet.`}),
-        h("small", {text: extra || (info ? `${info.captioned_images} of ${info.images} captioned. Runs unlock when every image has one.` : "")})), done ? next : h("span", {class: "lw-cap-wait", text: "Runs are locked"}));
+      // TagPilot shows the counts and "Continue to Runs" itself. The bar only says why Runs did not open.
+      note.hidden = !extra;
+      if (extra) fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: extra}), h("small", {text: "Runs unlock when every image has a caption."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"}));
     }
     bar();
-    return {el, update: () => { failed = ""; bar(); }, start: () => {
+    // A poll that finds every image captioned clears an old "still has no caption".
+    return {el, update: () => { failed = ""; if (F().captionsDone(P.item)) extra = ""; bar(); }, start: () => {
       captioner();
       page.screen.poll(async () => { if (P === page && page.screen.active && !F().captionsDone(P.item)) await captioner(); }, 3000);
-      window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger,
+      window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger, next: "Continue to Runs",
         onTrain: async () => {
           const page = P;
-          failed = "";
+          failed = ""; extra = "";
           let fresh;
           try { fresh = await refresh(); } catch (error) { if (P !== page || !page.screen.active) return; failed = P.sh.errorText(error); P.last = ""; bar(); return; }
           if (P !== page || !fresh) return;  // A dropped answer is old; the next poll reads again.
