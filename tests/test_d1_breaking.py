@@ -191,8 +191,9 @@ class D1Breaking(unittest.TestCase):
         outside = self.root / 'outside.json'
         outside.write_text('{"status":"failed","images":[]}')
         self.samples_path().symlink_to(outside)
-        self.assertEqual(self.client.get(self.prefix + '/samples').status_code, 400)
-        self.assertEqual(self.post().status_code, 400)
+        # Review rule: a symlink is an unreadable record (never read through, never 'none'), with Reset as the way out.
+        self.assertEqual(self.client.get(self.prefix + '/samples').json()['status'], 'unreadable')
+        self.assertEqual(self.post().status_code, 409)
 
     def test_unknown_run_is_404_and_traversal_is_refused(self):
         for rid in ('f' * 32, '..', '%2e%2e', 'a/../b'):
