@@ -388,8 +388,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (els.reminderOn) els.reminderOn.checked = saved.spending_reminder_usd !== null;
   }
   function showControl(key, value) {
-    if (key === "theme") { els.themes.forEach(input => { input.checked = input.value === value; }); window.applyControlPilotUiSettings?.({ theme: value }); }
-    if (key === "sidebar_compact") { els.sidebarCompact.checked = value; window.applyControlPilotUiSettings?.({ sidebar_compact: value }); }
+    if (key === "theme") els.themes.forEach(input => { input.checked = input.value === value; });
+    if (key === "sidebar_compact") els.sidebarCompact.checked = value;
     if (key === "notifications_bubble") els.notificationsBubble.checked = value;
     if (key === "copilot_bubble") els.copilotBubble.checked = value;
     if (key === "allow_all_urls") els.copilotAllowUrls.checked = value;
@@ -398,9 +398,9 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   }
   const saveGroups = [
     { url: "/api/settings/ui", keys: uiKeys, body: snap => Object.fromEntries(["theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble", "spending_reminder_usd"].filter(key => key in snap).map(key => [key, snap[key]])),
-      apply: res => { window.applyControlPilotUiSettings?.(res); window.statusBar?.showReminder?.(); } },
+      apply: fields => { window.applyControlPilotUiSettings?.(fields); window.statusBar?.showReminder?.(); } },
     { url: "/api/settings/copilot-defaults", keys: ["allow_all_urls"], body: snap => ({ allow_all_urls: snap.allow_all_urls }),
-      apply: res => window.applyCopilotDrawerDefaults?.(res) },
+      apply: fields => window.applyCopilotDrawerDefaults?.({ copilot_allow_all_urls: fields.allow_all_urls }) },
   ];
   async function runSaves() {
     if (saving || !saved) return;
@@ -417,15 +417,18 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
           try {
             const res = await screen.json(group.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(group.body(snap)) });
             for (const key of group.keys) if (key in snap) saved[key] = snap[key];
-            // An answer for an older state never replaces a newer choice of this group's controls.
+            // Apply each saved field the person has not changed since; a newer choice waits for its own save.
             const now = readControls();
-            if (group.keys.every(key => !(key in snap) || now[key] === snap[key])) group.apply(res);
+            const current = group.keys.filter(key => key in snap && now[key] === snap[key] && key in res);
+            if (current.length) group.apply(Object.fromEntries(current.map(key => [key, res[key]])));
             if (!failed.has(status)) status.textContent = "Saved.";
           } catch (error) {
             if (!screen.active) return;
             // Put back what was not saved, unless the person already changed that control again.
             const now = readControls();
-            for (const key of changed) if (now[key] === snap[key]) showControl(key, saved[key]);
+            const reverted = changed.filter(key => now[key] === snap[key]);
+            reverted.forEach(key => showControl(key, saved[key]));
+            if (reverted.length) group.apply(Object.fromEntries(reverted.map(key => [key, saved[key]])));
             status.textContent = `Could not save: ${settingsError(error)}`;
             failed.add(status);
           }

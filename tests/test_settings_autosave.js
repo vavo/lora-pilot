@@ -249,7 +249,7 @@ test('review: a change in another group while a save runs still applies the firs
   await page.change('settings-copilot-allow-urls', el => { el.checked = true; });
   release(); await page.settle(); await page.settle(); await page.settle();
   assert.equal(page.applied.some(value => value.copilot_bubble === false), true);
-  assert.equal(page.applied.some(value => value.allow_all_urls === true), true);
+  assert.equal(page.applied.some(value => value.copilot_allow_all_urls === true), true);  // the key copilot-global.js reads
 });
 
 test('review: applyControlPilotUiSettings with only the sidebar keeps the theme (main.js)', () => {
@@ -263,4 +263,29 @@ test('review: applyControlPilotUiSettings with only the sidebar keeps the theme 
   assert.deepEqual(themes, []);
   ctx.applyControlPilotUiSettings({theme: 'dark'});
   assert.deepEqual(themes, ['dark']);
+});
+
+test('review: a saved field still current is applied when a newer change in the same group is pending', async () => {
+  const gates = [];
+  const page = await open({settings: base, answer: (url, body) => new Promise((resolve, reject) => gates.push([() => resolve({...body, status: 'ok'}), reject]))});
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });  // POST 1 waits
+  await page.pick(1);                                                                    // dark, while POST 1 waits
+  gates.shift()[0](); await page.settle(); await page.settle();                          // POST 1 saves
+  gates.shift()[1](new Error('{"detail":"Disk full"}')); await page.settle(); await page.settle();  // POST 2 (theme) fails
+  assert.equal(page.radios[0].checked, true);                                            // the theme goes back to light
+  assert.equal(page.get('settings-notifications-bubble').checked, false);
+  assert.equal(page.applied.some(value => value.notifications_bubble === false), true);  // the bubble hides at once
+  assert.equal(page.applied.at(-1).theme, 'light');
+});
+
+test('review: the same field changed twice applies only the last saved value, and a failed revert applies the saved value', async () => {
+  const gates = [];
+  const page = await open({settings: base, answer: (url, body) => new Promise((resolve, reject) => gates.push([() => resolve(body), reject]))});
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });
+  await page.change('settings-notifications-bubble', el => { el.checked = true; });
+  gates.shift()[0](); await page.settle(); await page.settle();  // false is saved, but the box already says true
+  assert.equal(page.applied.some(value => value.notifications_bubble === false), false);
+  gates.shift()[1](new Error('{"detail":"Disk full"}')); await page.settle(); await page.settle();  // true fails
+  assert.equal(page.get('settings-notifications-bubble').checked, false);  // back to what the server has
+  assert.equal(page.applied.at(-1).notifications_bubble, false);           // and the page follows it
 });
