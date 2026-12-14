@@ -130,6 +130,21 @@ test('F6: an empty page with a cursor offers Load more with or without a filter;
   }
 });
 
+test('F6: a Load more answer that arrives after a delete does not bring the deleted file back', async () => {
+  let n = 0, release;
+  const t = await mountGallery({
+    list: () => (++n === 1 ? {items: [{id: 1, name: 'a.png', kind: 'image'}], next_cursor: 'c', total: 6} : new Promise(r => { release = r; })),
+    counts: () => { throw new Error('offline'); },
+    '/api/gallery/delete': () => ({deleted: [1], failed: []})}, '#gallery?q=robot');
+  const G = t.context.galleryPage;
+  const more = G.loadMore();
+  await G.deleteFiles([1]);
+  release({items: [{id: 1, name: 'a.png', kind: 'image'}, {id: 2, name: 'b.png', kind: 'image'}], next_cursor: null, total: 6});
+  await more;
+  assert.deepEqual(plain(G.state().items.map(i => i.id)), [2]);
+  assert.equal(G.state().total, 5);
+});
+
 const flowWindow = {};
 vm.runInNewContext(read('lora-flow-logic'), {window: flowWindow});
 const flow = flowWindow.loraFlowLogic;
