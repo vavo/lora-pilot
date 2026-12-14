@@ -329,6 +329,8 @@ class ControlPilotUiSettingsRequest(BaseModel):
     sidebar_compact: bool
     notifications_bubble: Optional[bool] = None
     copilot_bubble: Optional[bool] = None
+    # A model id (string) or null. Any other type is a 400.
+    starting_base_model: Any = None
 
 
 class ControlPilotShutdownDefaultsRequest(BaseModel):
@@ -403,6 +405,7 @@ def _default_controlpilot_settings() -> dict:
         "session_secret": secrets.token_hex(32),
         "theme": "system",
         "sidebar_compact": False,
+        "starting_base_model": None,
         "notifications_bubble": True,
         "copilot_bubble": True,
         "shutdown_mode": "",
@@ -429,6 +432,8 @@ def _read_controlpilot_settings() -> dict:
                     settings["theme"] = str(data.get("theme")).strip()
                 if isinstance(data.get("sidebar_compact"), bool):
                     settings["sidebar_compact"] = data["sidebar_compact"]
+                if isinstance(data.get("starting_base_model"), str) and data["starting_base_model"].strip():
+                    settings["starting_base_model"] = data["starting_base_model"].strip()
                 for key in ("notifications_bubble", "copilot_bubble"):
                     if isinstance(data.get(key), bool):
                         settings[key] = data[key]
@@ -484,6 +489,8 @@ def _write_controlpilot_settings(settings: dict) -> None:
     payload["session_secret"] = str(settings.get("session_secret", "") or "").strip() or secrets.token_hex(32)
     payload["theme"] = _normalize_theme(settings.get("theme"))
     payload["sidebar_compact"] = bool(settings.get("sidebar_compact", False))
+    start = settings.get("starting_base_model")
+    payload["starting_base_model"] = start.strip() if isinstance(start, str) and start.strip() else None
     for key in ("notifications_bubble", "copilot_bubble"):
         payload[key] = bool(settings.get(key, True))
     payload["shutdown_mode"] = str(settings.get("shutdown_mode", "") or "").strip() if str(settings.get("shutdown_mode", "") or "").strip() in {"", "stop", "remove"} else ""
@@ -863,6 +870,7 @@ app.include_router(create_models_router(
     token_reader=lambda: _read_secret_env_var("HF_TOKEN"),
     pull_timeout=MODEL_PULL_TIMEOUT_SECONDS, queue=_model_downloads,
     runs=lambda: _training_queue.list(),
+    lora_names=lambda: _lora_records.names(),
 ))
 app.include_router(dpipe_router)
 app.include_router(create_runpod_router(WORKSPACE_ROOT))
@@ -1870,6 +1878,40 @@ def tagpilot_provider_key(provider: str, payload: TagPilotProviderKeyRequest):
     return {"status": "ok", "provider": provider_id, "configured": bool(api_key)}
 
 
+def _local_captioner_download():
+    """While a first run downloads the local captioner, the words that say so; None when it is installed or not downloading."""
+    try:
+        if tagpilot_ai_service.tagpilot_local.model_ready(tagpilot_ai_service.tagpilot_local.model_directory(os.environ)):
+            return None
+    except OSError as exc:  # An unreadable models folder is an error, never "installed" or "not downloading".
+        raise HTTPException(status_code=503, detail="The captioner files could not be read: " + (exc.strerror or exc.__class__.__name__)) from exc
+    pull = _model_downloads.status("dataset-local-captioner")
+    if pull.get("state") in ("queued", "running"):
+        pct = pull.get("progress_pct")
+        done = f" ({pct}% done)" if isinstance(pct, int) and 0 <= pct < 100 and pull.get("state") == "running" else ""
+    elif _dataset_builder.setup_row("dataset-local-captioner"):
+        done = " with the other image models"  # Queued in a build's setup, after the models before it.
+    else:
+        return None  # Not downloading: the worker says it is not installed.
+    return f"The captioner (Qwen3-VL) is still downloading{done}. Captions can start when it is ready. You can leave this page."
+
+
+def _local_captioner_waits(provider):
+    """A first run downloads the local captioner in setup. Until it is on disk, captions wait and say so."""
+    if (provider or "").strip().lower() != "local":
+        return
+    text = _local_captioner_download()
+    if text:
+        raise HTTPException(status_code=409, detail=text)
+
+
+@app.get("/api/tagpilot/captioner")
+def tagpilot_captioner():
+    """The Captions stage reads this before you caption: downloading (with words) or not."""
+    text = _local_captioner_download()
+    return {"downloading": bool(text), "text": text or ""}
+
+
 @app.post("/api/tagpilot/generate")
 async def tagpilot_generate(
     image: UploadFile = File(...),
@@ -1877,6 +1919,7 @@ async def tagpilot_generate(
     mode: str = Form("tags"),
     prompt: str = Form(""),
 ):
+    _local_captioner_waits(provider)
     try:
         image_bytes = await image.read()
         mime_type = tagpilot_ai_service.normalize_image_mime_type(
@@ -2043,6 +2086,7 @@ def get_controlpilot_settings(request: Request):
         "copilot_token_set": bool(_read_secret_env_var("COPILOT_GITHUB_TOKEN")),
         "theme": settings.get("theme", "system"),
         "sidebar_compact": bool(settings.get("sidebar_compact", False)),
+        "starting_base_model": settings.get("starting_base_model"),
         "notifications_bubble": settings["notifications_bubble"],
         "copilot_bubble": settings["copilot_bubble"],
         "shutdown_mode": str(settings.get("shutdown_mode", "") or ""),
@@ -2178,9 +2222,14 @@ def set_controlpilot_ui_settings(payload: ControlPilotUiSettingsRequest):
         value = getattr(payload, key)
         if value is not None:
             updates[key] = value
+    start = payload.starting_base_model
+    if "starting_base_model" in payload.model_fields_set:
+        if start is not None and not (isinstance(start, str) and len(start.strip()) <= 200):
+            raise HTTPException(status_code=400, detail="starting_base_model must be a model id or null")
+        updates["starting_base_model"] = start.strip() or None if isinstance(start, str) else None
     settings = _merge_controlpilot_settings(updates)
     return {"status": "ok", **{key: settings[key] for key in (
-        "theme", "sidebar_compact", "notifications_bubble", "copilot_bubble")}}
+        "theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble")}}
 
 
 @app.post("/api/settings/shutdown-defaults")
@@ -4123,7 +4172,8 @@ def _stop_generator() -> None:
 
 
 app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity,
-                                          _dataset_builder.activity, _generator.activity, _gallery.activity))
+                                          _dataset_builder.activity, _generator.activity, _gallery.activity,
+                                          lora_names=_lora_records.names))
 
 
 def _storage_conflicts():

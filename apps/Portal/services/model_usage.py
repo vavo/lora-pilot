@@ -15,6 +15,7 @@ from .dataset_generation import MODEL_FILES as DATASET_FILES, REFERENCE_MODELS
 from .guided_training import MODEL_FILES as TRAINING_FILES
 from .model_files import file_paths
 from .model_install import catalog
+from .model_names import label as model_label
 from .model_requirements import needed_by
 from .service_registry import local_url
 
@@ -56,7 +57,8 @@ def _run_name(run: dict) -> str:
 
 
 class Usage:
-    def __init__(self, entries, models_dir: Path, runs: list[dict], comfy_queue: Callable[[], dict], pulls: list[dict]):
+    def __init__(self, entries, models_dir: Path, runs: list[dict], comfy_queue: Callable[[], dict], pulls: list[dict], lora_names=None):
+        self.by_run, self.by_output = self._lora_names(lora_names)
         self.entries, self.models_dir = entries, Path(models_dir)
         self.real_root = Path(os.path.realpath(self.models_dir))
         self.runs = {run.get("id"): run for run in runs}
@@ -108,6 +110,17 @@ class Usage:
                 canonical = os.path.normpath(self.owned[entry.name][0])
                 self.by_canonical.setdefault(canonical, []).append(entry)
 
+    @staticmethod
+    def _lora_names(lora_names):
+        try:
+            by_run, by_output, _ = lora_names() if lora_names else ({}, {}, {})
+            return dict(by_run), dict(by_output)
+        except Exception:
+            return {}, {}  # Without LoRA names the text keeps the output name.
+
+    def _run_label(self, run: dict) -> str:
+        return self.by_run.get(run.get("id")) or self.by_output.get((run.get("spec") or {}).get("output_name")) or _run_name(run)
+
     def _real(self, path: Path) -> str:
         return str(self.real_root / Path(os.path.normpath(path)).relative_to(os.path.normpath(self.models_dir)))
 
@@ -120,7 +133,7 @@ class Usage:
             for run in self.run_paths.get(self._real(path), []):
                 found[run.get("id")] = run
         for run_id, run in found.items():
-            out, status = _run_name(run), run.get("status")
+            out, status = self._run_label(run), run.get("status")
             if status in ACTIVE_RUN:
                 blockers.append({"kind": "active_run", "run_id": run_id,
                                  "label": f'Training run "{out}" is {status} and needs this file.'})
@@ -128,7 +141,7 @@ class Usage:
                 users.append({"kind": "training_run", "run_id": run_id,
                               "label": f'LoRA "{out}" was trained on it'})
         if made_by and made_by.get("id"):
-            out = _run_name(made_by)
+            out = self._run_label(made_by)
             if made_by.get("status") in ACTIVE_RUN:
                 blockers.append({"kind": "active_run", "run_id": made_by["id"],
                                  "label": f'Training run "{out}" is {made_by["status"]} and still makes this file.'})
@@ -164,18 +177,18 @@ class Usage:
         self._comfy(paths, blockers)
         for job in self.pulls:
             if job.get("name") in names and not (ignore_own_download and job.get("name") == entry.name):
-                blockers.append({"kind": "download", "label": f'Download "{job["name"]}" is {job["state"]} and uses the same file.'})
+                blockers.append({"kind": "download", "label": f'Download "{model_label(job["name"])}" is {job["state"]} and uses the same file.'})
         for name in names:
             users += [{"kind": "family", "label": f"{label} training"} for label in self.families.get(name, [])]
-            users += [{"kind": "base_model", "label": base} for base in self.bases.get(name, [])]
+            users += [{"kind": "base_model", "label": model_label(base)} for base in self.bases.get(name, [])]
             for base in self.needing.get(name, []):
                 if base in self.pulling:
-                    blockers.append({"kind": "download", "label": f'Download "{base}" is running and needs this file.'})
+                    blockers.append({"kind": "download", "label": f'Download "{model_label(base)}" is running and needs this file.'})
             users += [{"kind": "feature", "label": label} for label in dict.fromkeys(self.features.get(name, []))]
         if entry.kind == "hf_file":
             for label in self.workflows.get((entry.subdir, entry.source), []):
                 users.append({"kind": "workflow", "label": f"{label} requires it"})
-        users += [{"kind": "shared_file", "label": f'Same file as "{other.name}"'} for other in group if other is not entry]
+        users += [{"kind": "shared_file", "label": f'Same file as "{other.label or other.name}"'} for other in group if other is not entry]
         return {"users": users, "blockers": blockers}
 
     def for_file(self, path: Path) -> dict:
@@ -211,8 +224,8 @@ class Usage:
         return found, truncated
 
 
-def usage_report(entries, models_dir: Path, runs: list[dict], comfy_queue: Callable[[], dict], pulls: list[dict]) -> dict:
-    usage = Usage(entries, models_dir, runs, comfy_queue, pulls)
+def usage_report(entries, models_dir: Path, runs: list[dict], comfy_queue: Callable[[], dict], pulls: list[dict], lora_names=None) -> dict:
+    usage = Usage(entries, models_dir, runs, comfy_queue, pulls, lora_names)
     models = {}
     for entry in entries:
         item = usage.for_entry(entry)
