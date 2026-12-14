@@ -27,8 +27,11 @@
   const TRIGGER = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
   async function getBases(screen, family) {
-    try { return ((await screen.json(`/api/training/base-models?family=${encodeURIComponent(family || "sdxl")}`)).models || []).map((m, i) => [m, i]).sort((a, b) => (b[0].installed - a[0].installed) || (a[1] - b[1])).map(x => x[0]); } catch (error) { return null; }
+    try { return ((await screen.json(`/api/training/base-models?family=${encodeURIComponent(family || "sdxl")}`)).models || []).filter(m => m && typeof m === "object").map((m, i) => [m, i]).sort((a, b) => (b[0].installed - a[0].installed) || (a[1] - b[1])).map(x => x[0]); } catch (error) { return null; }
   }
+  // The two v6 cards of New LoRA. Each one sets the base model and the look of the generated takes.
+  const BASE_CARDS = [{id: "photo", base: "realvisxl-v5", style: "photo", title: "Photo", text: "SDXL · RealVisXL v5. Best for people."},
+    {id: "illustration", base: "sdxl-base", style: "illustration", title: "Illustration", text: "SDXL base. Best for drawn styles."}];
   const defaultBase = bases => (bases || []).find(b => b.installed) || (bases || [])[0] || null;
 
   // A confirm dialog in the L1 dialog style. Resolves true or false.
@@ -340,9 +343,26 @@
     const note = h("div", {class: "lw-cap-bar"});
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
     const el = h("section", {class: "lw-card lw-card-flush", "aria-label": "Captions"}, note, iframe);
-    let extra = "", failed = "";
+    let extra = "", failed = "", waiting = "", asking = false;
+    // A first run may still download the local captioner. The bar says so; captioning waits for it.
+    async function captioner() {
+      if (asking) return;
+      asking = true;
+      try {
+        const a = await page.screen.json("/api/tagpilot/captioner");
+        if (P !== page || !page.screen.active) return;
+        const next = a && a.downloading === true && typeof a.text === "string" ? a.text : "";
+        if (next !== waiting) { waiting = next; bar(); }
+      } catch (error) {
+        // An old "still downloading" must not stay as if current. The caption request still answers with the words.
+        if (P === page && page.screen.active && waiting) { waiting = ""; bar(); }
+      }
+      finally { asking = false; }
+    }
     function bar() {
       note.hidden = false;
+      const done = F().captionsDone(P.item);
+      if (waiting && !done) { fill(note, h("div", {class: "lw-cap-t", role: "status"}, h("strong", {text: waiting.split(". ")[0] + "."}), h("small", {text: "Captions can start when it is ready. You can leave this page."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       if (failed) { fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: "Could not check the captions."}), h("small", {text: failed})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       // TagPilot shows the counts and "Continue to Runs" itself. The bar only says why Runs did not open.
       note.hidden = !extra;
@@ -351,6 +371,8 @@
     bar();
     // A poll that finds every image captioned clears an old "still has no caption".
     return {el, update: () => { failed = ""; if (F().captionsDone(P.item)) extra = ""; bar(); }, start: () => {
+      captioner();
+      page.screen.poll(async () => { if (P === page && page.screen.active && !F().captionsDone(P.item)) await captioner(); }, 3000);
       window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger, next: "Continue to Runs",
         onTrain: async () => {
           const page = P;
@@ -605,7 +627,8 @@
     window.loraTestPick = null;
     const base = P.item.checkpoint || {};
     const runId = cp?.run_id || base.run_id;
-    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 1, state: {status: "none", images: []}, stateError: "", writes: 0, busy: false, msg: ""};
+    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 0.9, state: {status: "none", images: []}, stateError: "", writes: 0, busy: false, msg: "",
+      saving: {}, saved: {}, opening: false, openSeq: 0, useMsg: ""};
     const el = h("div", {class: "lw-test"});
     const formEl = h("section", {class: "lw-card lw-form", "aria-label": "Test settings"}), outEl = h("div", {class: "lw-out"});
     el.append(formEl, outEl);
@@ -631,7 +654,7 @@
       const body = {artifact: S.artifact, prompt: S.prompt, seed: S.seed, strength: S.strength};
       const problem = F().testProblem(body);
       if (problem) { S.msg = problem; drawAll(); return; }
-      S.busy = true; S.msg = ""; S.error = ""; S.stateError = ""; S.state = {status: "submitting", images: []}; S.writes++; drawAll();
+      S.busy = true; S.msg = ""; S.useMsg = ""; S.error = ""; S.stateError = ""; S.state = {status: "submitting", images: []}; S.writes++; drawAll();
       try { S.state = await send(P.screen, api(), "POST", F().testBody(body)); }
       catch (error) { if (P !== page || !page.screen.active) return; S.state = {status: "failed", images: [], error: P.sh.errorText(error)}; }
       S.writes++; S.busy = false; drawAll();
@@ -642,10 +665,41 @@
       try { const next = await P.screen.json(api()); if (seq !== S.writes) return; S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
     }
     async function reset() {
-      S.writes++;
+      S.writes++; S.useMsg = "";
       try { S.state = await send(P.screen, api("/reset"), "POST", {}); S.msg = ""; S.stateError = ""; }
       catch (error) { if (P !== page || !page.screen.active) return; S.msg = P.sh.errorText(error); }
       S.writes++; drawAll();
+    }
+
+    // Save to Gallery: the image with the LoRA, when ComfyUI wrote it into this run's output folder.
+    const savable = () => S.state.status === "succeeded" ? F().testImagePath((S.state.images || []).filter(i => i && i.label !== "Without LoRA").pop()?.url, runId) : "";
+    async function saveToGallery() {
+      const path = savable();
+      if (!path || S.saving[path] || S.saved[path]) return;
+      S.saving[path] = true; S.useMsg = ""; drawOut();
+      try { await send(P.screen, "/api/gallery/save", "POST", {path}); if (P !== page || !page.screen.active) return; S.saved[path] = true; }
+      // An error for an image that a new test replaced is not shown under the new one.
+      catch (error) { if (P !== page || !page.screen.active) return; if (path === savable()) S.useMsg = F().gallerySaveError(String(error?.message || error)); }
+      delete S.saving[path]; drawOut();
+    }
+    // Open in ComfyUI: the same graph as Test, prepared on the server, loaded into ComfyUI without queueing it.
+    async function openInComfy() {
+      const body = {artifact: S.artifact, prompt: S.prompt, seed: S.seed, strength: S.strength};
+      const problem = F().testProblem(body);
+      if (problem) { S.useMsg = problem; drawOut(); return; }
+      if (S.opening) return;
+      const seq = ++S.openSeq;
+      S.opening = true; S.useMsg = ""; drawOut();
+      try {
+        const result = await send(P.screen, api("/prepare"), "POST", F().testBody(body));
+        // Another checkpoint was picked meanwhile: this graph is for the old one, so nothing opens.
+        if (P !== page || !page.screen.active || seq !== S.openSeq) return;
+        if (!result || typeof result.workflow !== "object" || result.workflow === null || Array.isArray(result.workflow)) throw new Error("ControlPilot did not return a workflow. Try again.");
+        window.pendingComfyWorkflow = {workflow: result.workflow, kind: "comparison", download: api("/workflow"), token: window.randomHexId()};
+        window.loadSection("comfyui");
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.openSeq) return; S.useMsg = P.sh.errorText(error); }
+      S.opening = false;
+      if (P === page && page.screen.active) drawOut();
     }
 
     function drawForm() {
@@ -662,7 +716,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),
@@ -677,26 +731,36 @@
       let main;
       if (S.stateError) main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test result is not known."}), h("p", {text: S.stateError}),
         h("button", {type: "button", class: "btn", text: "Retry", on: {click: async () => { S.stateError = ""; drawOut(); await loadState(); drawAll(); }}}));
-      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
+      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.filter(img => img && typeof img.url === "string").map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
         h("p", {class: "lw-faint", text: "Same seed and prompt. Only the LoRA differs."}));
       else if (active()) main = h("div", {class: "lw-wait", role: "status"}, h("div", {class: "lw-pair"}, [0, 1].map(() => h("div", {class: "lw-skel"}))), h("p", {text: st.status === "queued" ? "Waiting in the ComfyUI queue…" : st.status === "running" ? "Generating both images…" : "Sending to ComfyUI…"}));
       else if (st.status === "failed" || st.status === "unavailable" || st.status === "unknown") main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test did not finish."}), h("p", {text: st.error || "ComfyUI did not return the images."}),
         h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => st.status === "failed" ? generate() : reset()}}));
       else main = h("div", {class: "lw-empty lw-empty-box"}, h("h2", {text: "No test yet"}), h("p", {text: "Generate once to see the base model next to your LoRA."}));
+      const path = savable(), saved = !!(path && S.saved[path]);
+      const unavailable = S.detail?.comparison_unavailable;
+      const save = h("button", {type: "button", class: "btn", id: "lw-save-gallery", disabled: !path || !!S.saving[path] || saved, "aria-pressed": saved ? "true" : null,
+        title: path ? null : "Generate a test first", on: {click: saveToGallery}}, P.sh.svg(saved ? '<path d="M5 12.5l4.5 4.5L19 7.5"/>' : P.sh.ICON.image), h("span", {text: saved ? "Saved to Gallery" : S.saving[path] ? "Saving…" : "Save to Gallery"}));
+      const comfy = unavailable ? null : h("button", {type: "button", class: "btn", id: "lw-open-comfy", disabled: S.opening || !S.artifact,
+        on: {click: openInComfy}}, P.sh.svg(P.sh.ICON.external), h("span", {text: S.opening ? "Preparing…" : "Open in ComfyUI with this LoRA loaded"}));
       const use = h("section", {class: "lw-card lw-use", "aria-label": "Use it"}, h("h2", {text: "Use it"}),
-        h("div", {class: "lw-actions"}, P.sh.canGenerate(it) ? h("button", {type: "button", class: "btn primary", on: {click: () => P.sh.generateWith(it)}}, P.sh.svg(P.sh.ICON.spark), h("span", {text: "Generate with this LoRA"})) : null,
-          P.sh.hasFile(it) ? h("button", {type: "button", class: "btn", on: {click: () => P.sh.download(it)}}, P.sh.svg(P.sh.ICON.down), h("span", {text: "Download LoRA file"})) : null),
+        h("div", {class: "lw-actions"}, save, P.sh.canGenerate(it) ? h("button", {type: "button", class: "btn primary", on: {click: () => P.sh.generateWith(it)}}, P.sh.svg(P.sh.ICON.spark), h("span", {text: "Generate with this LoRA"})) : null,
+          comfy, P.sh.hasFile(it) ? h("button", {type: "button", class: "btn", on: {click: () => P.sh.download(it)}}, P.sh.svg(P.sh.ICON.down), h("span", {text: "Download LoRA file"})) : null),
+        S.useMsg ? h("p", {class: "lp-err", role: "alert", text: S.useMsg}) : saved ? h("p", {class: "lw-faint", role: "status"}, "The image is in your Gallery, under Favourites. ", h("a", {href: "#gallery", "data-open-section": "gallery", text: "Open Gallery"})) : null,
         !P.sh.canGenerate(it) ? h("p", {class: "lp-note", text: "This checkpoint is not in your LoRA library yet. Use it in Runs first."}) : it.checkpoint?.file ? h("p", {class: "lw-faint mono", text: it.checkpoint.file.split("/").pop()}) : null);
+      const focused = outEl.contains(document.activeElement) ? document.activeElement.id : "";
       fill(outEl, main, use);
+      if (focused) document.getElementById(focused)?.focus();
     }
-    function drawAll() { drawForm(); drawOut(); }
+    // A load or Retry can end after the page was left (Open in ComfyUI leaves it at once): then nothing draws.
+    function drawAll() { if (P !== page || !page.screen.active) return; drawForm(); drawOut(); }
     return {el, start: () => { drawAll(); load(); P.screen.poll(poll, 2500); }, update: () => drawOut()};
   }
 
   // ---- New LoRA ----
   async function renderNew() {
     const {h, svg} = P.sh, screen = P.screen;
-    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, base: "", source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: "", gen: genState()};
+    const S = {name: "", kind: "person", trigger: "", triggerEdited: false, family: "sdxl", bases: null, basesFailed: false, baseSeq: 0, baseTouched: false, advOpen: false, base: BASE_CARDS[0].base, source: "", datasets: null, dataset: "", file: null, busy: false, error: "", status: "", gen: genState()};
     const page = P, root = P.root;
     const slugTrigger = name => { const t = name.replace(/[^A-Za-z0-9]/g, "").toLowerCase().replace(/^[0-9]+/, "").slice(0, 36); return t ? `${t}xp` : ""; };
     const nameBad = () => !S.name.trim() ? "Type a name." : S.name.trim().length > 80 ? "Use up to 80 characters." : "";
@@ -706,12 +770,35 @@
     const mount = h("div", {class: "lw-new"});
     fill(root, crumb("New LoRA"), h("header", {class: "lw-newhead"}, h("h1", {text: "New LoRA"}), h("p", {class: "lp-sub", text: "Three questions. Then you land on its page, one stage at a time."})), mount);
 
+    // A card sets the base model and the look of the takes together. The look decides which models the first build needs.
+    function setBase(id) {
+      S.base = id;
+      const card = BASE_CARDS.find(c => c.base === id);
+      if (card && S.gen.style !== card.style) { S.gen.style = card.style; if (S.source === "generate") loadPreflight(S.gen, page, draw); }
+    }
+    function defaultChoice(bases) {
+      if (S.family !== "sdxl") return (defaultBase(bases) || {}).id || "";
+      const has = (c, installed) => bases.some(b => b.id === c.base && (!installed || b.installed));
+      const card = BASE_CARDS.find(c => has(c, true));
+      if (card) return card.base;
+      const other = bases.find(b => b.installed);
+      if (other) return other.id;
+      return (BASE_CARDS.find(c => has(c, false)) || {}).base || (defaultBase(bases) || {}).id || "";
+    }
+    // The cards are SDXL only. Another family has no card: no SDXL model id and no hidden Illustration style goes with it.
+    function setFamily(family) {
+      S.family = family; S.baseTouched = false;
+      setBase(family === "sdxl" ? BASE_CARDS[0].base : "");
+      if (family !== "sdxl" && S.gen.style !== "photo") { S.gen.style = "photo"; if (S.source === "generate") loadPreflight(S.gen, page, draw); }
+    }
     async function loadBases() {
-      S.bases = null; draw();
+      const seq = ++S.baseSeq;
+      S.bases = null; S.basesFailed = false; draw();
       const bases = await getBases(screen, S.family);
-      if (!screen.active) return;
-      S.bases = bases || [];
-      S.base = (defaultBase(S.bases) || {}).id || "";
+      // A late answer for an older family never replaces a newer read. It never overwrites a model the user chose.
+      if (!screen.active || seq !== S.baseSeq) return;
+      S.basesFailed = bases == null; S.bases = bases || [];
+      if (!S.basesFailed && (!S.baseTouched || (S.base && !S.bases.some(b => b.id === S.base)))) setBase(defaultChoice(S.bases));
       draw();
     }
     async function loadDatasets() {
@@ -784,16 +871,34 @@
         h("button", {type: "button", class: "btn lp-quiet", id: "lw-zip-link", text: "I have a ZIP instead", on: {click: () => { S.source = "upload"; draw(); }}})) : S.source === "upload" ? (() => {
         const file = h("input", {type: "file", accept: ".zip,application/zip", hidden: true, on: {change: event => { S.file = event.target.files[0] || null; draw(); }}});
         return h("div", {class: "lw-fileline"}, file, h("button", {type: "button", class: "btn", text: S.file ? "Choose another ZIP" : "Choose a ZIP", on: {click: () => file.click()}}), h("span", {class: "lp-note", text: S.file ? S.file.name : "Images, and optional .txt captions with the same names."}), h("button", {type: "button", class: "btn lp-quiet", text: "Use my photos instead", on: {click: () => { S.source = "photos"; S.file = null; draw(); }}}));
-      })() : S.source === "generate" ? genFields(S.gen, "lw-ngen", draw) : null;
+      })() : S.source === "generate" ? genFields(S.gen, "lw-ngen", draw, {noStyle: true}) : null;
       return h("div", {}, h("div", {class: "lw-cards lw-cards-3", role: "radiogroup", "aria-label": "Where do the images come from?"}, opt("generate", "Generate from a description", "We make them. About 4 min each."), opt("photos", "My photos", "Upload what you have."), opt("existing", "An existing dataset", "Reuse one from your library.")), detail ? h("div", {class: "lw-source-detail"}, detail) : null,
         !S.source ? h("p", {class: "lw-faint", text: "Not sure yet? Skip this. You choose the images on the next screen."}) : null);
     }
     function baseBlock() {
-      const famSel = h("select", {class: "lw-select", id: "lw-family", "aria-label": "Model family", on: {change: () => { S.family = famSel.value; loadBases(); }}}, F().FAMILIES.map(([id, label]) => h("option", {value: id, text: label})));
+      const famSel = h("select", {class: "lw-select", id: "lw-family", "aria-label": "Model family", on: {change: () => { setFamily(famSel.value); loadBases(); }}}, F().FAMILIES.map(([id, label]) => h("option", {value: id, text: label})));
       famSel.value = S.family;
-      return h("div", {}, h("div", {class: "lw-field lw-field-s"}, h("label", {class: "lw-label", for: "lw-family", text: "Model family"}), famSel),
-        S.bases == null ? h("p", {class: "lp-note", text: "Loading base models…"}) : !S.bases.length ? h("p", {class: "lp-note", text: "This family has no base model in the catalog yet."})
-          : h("div", {class: "lw-cards", role: "radiogroup", "aria-label": "Base model"}, S.bases.map(b => h("button", {type: "button", role: "radio", class: `lw-opt${S.base === b.id ? " is-on" : ""}`, "aria-checked": String(S.base === b.id), "data-base": b.id, on: {click: () => { S.base = b.id; draw(); }}}, h("strong", {text: b.label}), h("small", {text: b.installed ? `Installed${b.size_bytes ? ` · ${window.formatBytes(b.size_bytes)}` : ""}` : "Not installed. Download it in Models."})))));
+      const known = id => (S.bases || []).find(b => b.id === id);
+      const cards = S.family !== "sdxl" ? null : h("div", {class: "lw-cards lw-cards-2", role: "radiogroup", "aria-label": "Base model"}, BASE_CARDS.map(c => {
+        const b = known(c.base), off = !S.basesFailed && S.bases != null && !b, on = S.base === c.base;
+        return h("button", {type: "button", role: "radio", class: `lw-opt${on ? " is-on" : ""}`, "aria-checked": String(on), "data-base-card": c.id, id: `lw-base-${c.id}`, disabled: off, on: {click: () => { S.baseTouched = true; setBase(c.base); draw(); }}},
+          h("strong", {text: c.title}), h("small", {text: c.text}), h("small", {text: off ? "Not in the catalog." : b ? (b.installed ? "Installed" : "Will download") : ""}));
+      }));
+      const sel = h("select", {class: "lw-select", id: "lw-model", "aria-label": "Model", on: {change: () => { S.baseTouched = true; setBase(sel.value); draw(); }}},
+        (S.bases || []).some(b => b.id === S.base) ? null : h("option", {value: S.base, text: S.base ? S.base : "Choose a model…"}),
+        (S.bases || []).map(b => h("option", {value: b.id, text: `${b.label}${b.installed ? "" : " (not installed)"}${b.size_bytes ? ` · ${window.formatBytes(b.size_bytes)}` : ""}`})));
+      sel.value = S.base;
+      const odd = S.base && !BASE_CARDS.some(c => c.base === S.base);
+      const trigger = h("input", {type: "text", class: "lw-input mono", id: "lw-trigger", maxlength: "40", placeholder: "e.g. mayaxp", autocomplete: "off", spellcheck: "false", "aria-label": "Trigger word", on: {input: () => { S.trigger = trigger.value.trim(); S.triggerEdited = true; refreshSide(); }}});
+      trigger.value = S.trigger;
+      const fold = h("details", {class: "lw-fold", open: S.advOpen || odd || S.family !== "sdxl" || !!triggerBad(), on: {toggle: () => { S.advOpen = !!fold.open; }}},
+        h("summary", {text: "Advanced"}),
+        h("div", {class: "lw-fold-in"},
+          h("div", {class: "lw-field lw-field-s"}, h("label", {class: "lw-label", for: "lw-family", text: "Model family"}), famSel),
+          S.bases == null ? h("p", {class: "lp-note", text: "Loading base models…"}) : S.basesFailed ? h("div", {}, h("p", {class: "lp-note", role: "status", text: "The model list did not load. ControlPilot checks the model when you create."}), h("button", {type: "button", class: "btn", id: "lw-bases-retry", text: "Try again", on: {click: () => { loadBases(); }}}))
+            : !S.bases.length ? h("p", {class: "lp-note", text: "This family has no base model in the catalog yet."}) : h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: "lw-model", text: "Model"}), sel),
+          h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: "lw-trigger", text: "Trigger word"}), trigger, h("small", {class: triggerBad() ? "lp-err" : "lw-faint", text: triggerBad() || "A rare word that calls your LoRA in a prompt. We suggest one."}))));
+      return h("div", {}, cards, S.basesFailed && S.family === "sdxl" ? h("p", {class: "lp-note", role: "status", text: "The model list did not load. Photo and Illustration still work."}) : null, fold);
     }
     function preflight() {
       const base = baseOf();
@@ -801,10 +906,10 @@
       const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "photos" ? "Your photos, added on the next screen" : S.source === "generate" ? `${S.gen.count || "?"} images, made for you` : "";
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
-          S.bases == null ? line("wait", "Checking base models…", "") : !base ? line("warn", "No base model", "Install one in Models before you train.")
+          S.bases == null ? line("wait", "Checking base models…", "") : S.basesFailed ? line("wait", "Base model", "The model list did not load. ControlPilot checks it when you create.") : !base ? line("warn", "No base model", "Install one in Models before you train.")
             : base.installed ? line("ok", "Base model is installed", base.label) : line("warn", "Base model is not installed", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}. Download it in Models before you train.`),
           ds ? line("ok", "Images", ds) : line("wait", "Images", "Choose them on the next screen."),
-          S.trigger && !triggerBad() ? line("ok", "Trigger word", S.trigger) : line("wait", "Trigger word", "Optional. You can set it later.")),
+          triggerBad() ? line("warn", "Trigger word", triggerBad()) : S.trigger ? line("ok", "Trigger word", S.trigger) : line("wait", "Trigger word", "Optional. You can set it later.")),
         base && !base.installed ? h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Open Models"}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
@@ -814,11 +919,8 @@
       const active = document.activeElement, id = active?.id, pos = active?.selectionStart;
       const name = h("input", {type: "text", class: "lw-input", id: "lw-name", maxlength: "80", placeholder: "e.g. Maya portrait", autocomplete: "off", "aria-label": "Name", on: {input: () => { S.name = name.value; if (!S.triggerEdited) { S.trigger = slugTrigger(S.name); const t = document.getElementById("lw-trigger"); if (t) t.value = S.trigger; } refreshSide(); }}});
       name.value = S.name;
-      const trigger = h("input", {type: "text", class: "lw-input mono", id: "lw-trigger", maxlength: "40", placeholder: "e.g. mayaxp", autocomplete: "off", spellcheck: "false", "aria-label": "Trigger word", on: {input: () => { S.trigger = trigger.value.trim(); S.triggerEdited = true; refreshSide(); }}});
-      trigger.value = S.trigger;
       const form = h("div", {class: "lw-card lw-formcard"},
-        h("section", {class: "lw-q"}, h("h2", {}, h("span", {class: "lw-n", text: "1"}), "What are you making?"), name, kindCards(),
-          h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: "lw-trigger", text: "Trigger word"}), trigger, h("small", {class: triggerBad() ? "lp-err" : "lw-faint", text: triggerBad() || "A rare word that calls your LoRA in a prompt. We suggest one."}))),
+        h("section", {class: "lw-q"}, h("h2", {}, h("span", {class: "lw-n", text: "1"}), "What are you making?"), name, kindCards()),
         h("section", {class: "lw-q"}, h("h2", {}, h("span", {class: "lw-n", text: "2"}), "Where do the images come from?"), sourceCards()),
         h("section", {class: "lw-q"}, h("h2", {}, h("span", {class: "lw-n", text: "3"}), "Base model"), baseBlock()));
       fill(mount, form, h("div", {class: "lw-sidewrap"}, preflight()));

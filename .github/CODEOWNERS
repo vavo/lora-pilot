@@ -1,0 +1,14 @@
+# Either maintainer can review changes to these shared security and runtime boundaries.
+/.github/                              @vavo @marospekarik
+/SECURITY.md                           @vavo @marospekarik
+/Dockerfile                            @vavo @marospekarik
+/Makefile                              @vavo @marospekarik
+/build.env.example                     @vavo @marospekarik
+/docker-compose*.yml                   @vavo @marospekarik
+/scripts/                              @vavo @marospekarik
+/supervisor/                           @vavo @marospekarik
+/config/models.manifest*               @vavo @marospekarik
+/apps/Portal/app.py                    @vavo @marospekarik
+/apps/Portal/services/                 @vavo @marospekarik
+/apps/Portal/mcp_server/               @vavo @marospekarik
+/apps/CopilotSidecar/                  @vavo @marospekarik

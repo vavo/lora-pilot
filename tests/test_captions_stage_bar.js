@@ -45,3 +45,12 @@ test('"still has no caption" after Continue to Runs goes away when a later read 
   await again; await settle();
   assert.equal(bar(B).hidden, true, 'no stale "Runs are locked" once every image has a caption');
 });
+
+test('the captioner download status stays visible alongside the editor', async () => {
+  const B = await openCaptions('c'.repeat(32));
+  answer(pending(B.calls, '/api/tagpilot/captioner')[0], {downloading: true, text: 'The captioner is still downloading.'});
+  await settle();
+  assert.equal(bar(B).hidden, false);
+  assert.match(bar(B).textContent, /still downloading/);
+  assert.equal(B.mounts.at(-1).next, 'Continue to Runs');
+});

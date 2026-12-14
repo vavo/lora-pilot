@@ -114,6 +114,22 @@ class LoraRecords:
                     log.warning('Skipping unreadable LoRA record %s', path.name)
         return records
 
+    def names(self):
+        """(by run id, by output name, by LoRA id) -> shown LoRA name, for the jobs feed and usage text.
+
+        It takes no lock: records are written atomically, so a held lock (sync, a ComfyUI read) cannot stall a feed.
+        """
+        by_run, by_output, by_id = {}, {}, {}
+        for record in self._load().values():
+            name = record.get('name')
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = name.strip()
+            by_id[record['id']] = name
+            by_run.update({run: name for run in record.get('runs') or []})
+            by_output.update({output: name for output in record.get('output_names') or []})
+        return by_run, by_output, by_id
+
     # Scanning
 
     def _library_files(self):

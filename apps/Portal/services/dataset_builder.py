@@ -157,6 +157,9 @@ class DatasetBuilder:
         if data['status'] in ACTIVE and self.active_id != job_id:
             data['status'] = 'paused'
             data['message'] = 'Interrupted by a restart. Resume to recover the saved work.'
+            for row in data.get('setup') or []:
+                if isinstance(row, dict) and row.get('state') == 'running':
+                    row['state'] = 'waiting'  # No download runs for it after a restart.
             data.pop('busy_slot', None)
             if data.pop('finish_requested', False):
                 data.pop('finish_slots', None)
@@ -249,6 +252,14 @@ class DatasetBuilder:
             self.loras().apply_job_dataset(lora_id, job['id'], job['dataset'])
         except Exception:
             log.exception('Could not set the dataset of LoRA %s after building it', lora_id)
+
+    def setup_row(self, name):
+        """The setup row of a model that the running build still has to download, or None."""
+        with self.lock:
+            job = self.active_job
+            if not job or job.get('phase') != 'setup' or not (self.thread and self.thread.is_alive()):
+                return None
+            return next((dict(row) for row in job.get('setup') or [] if row.get('id') == name and row.get('state') in ('waiting', 'running')), None)
 
     def save(self, job):
         with self.lock:
@@ -553,18 +564,38 @@ class DatasetBuilder:
                 source = job['spec']['source']
                 style = job['spec'].get('style', 'photo')
                 missing = self.missing_models(source, style)
-                for index, name in enumerate(missing, 1):
+                # One row per model for the page: name, size and state. A resume starts a new list from what is still missing.
+                job['setup'] = [dict(id=name, name=MODEL_INFO[name][0], bytes=MODEL_SIZES[name], state='waiting', pct=0) for name in missing]
+                job.pop('setup_rate', None)
+                started, fetched = time.monotonic(), 0
+                for index, (name, row) in enumerate(zip(missing, job['setup']), 1):
                     if self.stop.is_set():
                         raise RuntimeError('Setup paused. Resume when you are ready.')
-                    job['message'] = f'Downloading model {index} of {len(missing)}. You can leave this page.'
+                    job['message'] = f'Downloading {row["name"]} ({index} of {len(missing)}). You can leave this page.'
+                    row['state'] = 'running'
                     self.save(job)
                     pull = self.downloads.start(name, name)
+                    # A download that ran on in the background after a pause is not this setup's speed.
+                    base = pull.get('progress_pct') if isinstance(pull.get('progress_pct'), int) else 0
+                    fetched -= row['bytes'] * max(0, min(100, base)) / 100
                     while pull['state'] in ('queued', 'running'):
                         if self.stop.wait(1):
+                            row['state'] = 'waiting'
                             raise RuntimeError('Setup paused. The current download can finish in the background.')
                         pull = self.downloads.status(name)
+                        pct = pull.get('progress_pct')
+                        if isinstance(pct, int) and 0 <= pct <= 100 and pct != row['pct']:
+                            row['pct'] = pct
+                            elapsed = time.monotonic() - started
+                            # The speed so far in this setup, for the time left. Too early a number is noise.
+                            if elapsed >= 10:
+                                job['setup_rate'] = round((fetched + row['bytes'] * pct / 100) / elapsed)
+                            self.save(job)
                     if pull['state'] != 'done':
-                        raise RuntimeError('A model download failed. Check free storage and your connection, then resume.')
+                        row['state'] = 'failed'
+                        raise RuntimeError(f'The download of {row["name"]} failed. Check free storage and your connection, then resume.')
+                    row.update(state='done', pct=100)
+                    fetched += row['bytes']
                 self.require_ready(source, style)
                 job.update(phase='reference', status='generating_reference', message='Creating reference candidates.')
                 self.save(job)

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/vavo/lora-pilot/security/advisories/new
+    about: Send security reports directly to the maintainers.
+  - name: Setup and training questions
+    url: https://github.com/vavo/lora-pilot/discussions/categories/q-a
+    about: Ask about GPUs, RunPod, model downloads, datasets and training.
+  - name: Discuss an idea
+    url: https://github.com/vavo/lora-pilot/discussions/categories/ideas
+    about: Explore a workflow or gather feedback before requesting a change.

@@ -28,7 +28,7 @@ window.loraBuildStage = function (core) {
     } catch (error) { if (cur() !== page || !page.screen.active || seq !== g.pfSeq) return; g.pfError = P.sh.errorText(error); }
     redraw();
   }
-  function genFields(g, ids, onChange) {
+  function genFields(g, ids, onChange, opts = {}) {
     const {h} = P.sh;
     const prompt = h("textarea", {class: "lw-input lw-prompt", id: `${ids}-prompt`, rows: "3", maxlength: "2000", placeholder: "A woman in her early 30s, dark wavy hair, natural light", "aria-label": "Describe your subject", on: {input: () => { g.prompt = prompt.value; onChange(); }}});
     prompt.value = g.prompt;
@@ -58,7 +58,7 @@ window.loraBuildStage = function (core) {
         h("small", {class: "lw-faint", text: "We make 4 takes of this look. You pick one, check 3 trial images, then we make the rest."})),
       h("div", {class: "lw-row2"},
         h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-count`, text: "How many images?"}), count, note),
-        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
+        opts.noStyle ? null : h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
       pf);
   }
   const genReady = g => !!g.prompt.trim() && !F().countProblem(g.count);
@@ -214,6 +214,26 @@ window.loraBuildStage = function (core) {
           h("div", {class: "lw-sgr", style: `flex:${Math.max(1, c.total - 3)}`}, h("small", {}, "\u00a0"), h("div", {class: "lw-sr", style: `grid-template-columns:repeat(${Math.max(1, c.total - 3)},1fr)`}, run(3, c.total)))),
         job.message && (running || view === "failed") ? h("p", {class: "lw-build-msg", role: "status", text: job.message}) : null);
     }
+    // v6 ds-setup: one row per model with its size and state, a total and the time left. The trial strip has nothing to show yet.
+    // A paused, pausing or failed setup keeps this card: the rows show what is done and which download stopped.
+    function setupCard(job, view) {
+      const d = F().setupView(job), old = stale(), live = view === "setup" && !old, bar = pct => h("div", {class: "lp-bar", "aria-hidden": "true"}, h("span", {style: `width:${Math.max(2, Math.min(100, pct))}%`}));
+      const intro = h("p", {class: "lp-note", text: "The first build downloads the models it needs. This happens once. Every LoRA after this reuses them."});
+      const pill = view === "pausing" ? h("span", {class: "lp-status run", text: "Pausing setup…"}) : view === "paused" ? h("span", {class: "lp-status"}, icon("pause"), h("span", {text: "Setup paused"})) : null;
+      const action = view === "pausing" ? btn("pause-resume", "", "Resume", resume, {icon: "play", off: true, title: "Setup stops in a moment. Then you can resume."}) : pauseButton(job, view);
+      const error = view === "failed" ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "Setup stopped."}), h("p", {text: job.message || "A model download failed."}), h("p", {class: "lw-faint", text: "Finished downloads are kept. Try again picks up where it stopped."})) : null;
+      const message = !d && job.message && view !== "failed" ? h("p", {class: "lw-build-msg", role: "status", text: job.message}) : null;
+      const card = h("div", {class: `lw-slot lw-dlset${old ? " is-stale" : ""}`, "data-k": "slots"},
+        h("div", {class: "lw-slot-top"}, h("b", {text: d ? d.title : "Getting the image models ready"}), pill,
+          live && d?.eta ? h("span", {class: "lw-eta"}, icon("clock"), h("span", {text: `${d.eta.text} left`}), tip("lw-dl-tip", `An estimate from ${d.eta.basis}.`)) : null,
+          h("span", {class: "lw-sp"}), live || view === "paused" && !old ? h("span", {class: "lw-safe", text: "● Safe to leave"}) : null, action),
+        d?.pct != null ? h("div", {class: "lw-dlbar", role: "progressbar", "aria-label": "Model downloads", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(d.pct))}, bar(d.pct)) : null,
+        d ? h("ul", {class: "lw-dlrows"}, d.rows.map(r => h("li", {class: `is-${r.state}`, "data-k": `dl:${r.id}`},
+          h("b", {text: r.name}), r.state === "done" ? h("span", {class: "lw-dlsize"}, r.bytes ? `${F().fmtBytes(r.bytes)} ` : "", h("span", {class: "lp-status ok", text: "Done"})) : h("span", {class: r.state === "failed" ? "lp-err" : "lw-dlsize", text: r.size}),
+          r.state === "running" ? bar(r.pct) : null))) : null,
+        message, intro);
+      return [error, card];
+    }
     function pauseButton(job, view) {
       if (view === "paused" || view === "failed") return btn("pause-resume", "primary", view === "failed" ? "Try again" : "Resume", resume, {icon: "play"});
       if (view === "pausing") return btn("pause-resume", "", "Resume", resume, {icon: "play", off: true, title: "It stops after this image. Then you can resume."});
@@ -280,8 +300,8 @@ window.loraBuildStage = function (core) {
 
     function body(job) {
       const view = F().buildView(job);
+      if (job.phase === "setup" && ["setup", "paused", "pausing", "failed"].includes(view)) return setupCard(job, view);
       switch (view) {
-        case "setup": return [slotCard(job, view, pauseButton(job, view)), h("div", {class: "lw-setup"}, h("h2", {text: "Getting the image models ready"}), h("p", {class: "lp-note", text: "The first build downloads the models it needs. This happens once. You can leave this page."}))];
         case "takes-run": return [slotCard(job, view, pauseButton(job, view)), ...takes(job, true)];
         case "takes": return [slotCard(job, view, null), ...takes(job, false)];
         case "failed": return [h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The images stopped."}), h("p", {text: job.message || "The build stopped with an error."}), h("p", {class: "lw-faint", text: "Your finished images are kept. Try again picks up where it stopped."})),

@@ -159,3 +159,19 @@ test('"Needed by" appears in the delete dialog and the Used by line', () => {
   assert.deepEqual(plan.users, ['Needed by FLUX.1 dev and Lumina 2']);
   assert.equal(logic.usedByLine({ users }), 'Needed by FLUX.1 dev and Lumina 2');
 });
+
+test('Add rows show names, say GB, and only the recommended model has a primary Get', () => {
+  assert.equal(logic.shown({ name: 'realvisxl-v5', label: 'RealVisXL v5' }), 'RealVisXL v5');
+  assert.equal(logic.shown({ name: 'my-own' }), 'my-own');
+  assert.equal(logic.addGetClass({ name: 'realvisxl-v5' }), 'btn primary');
+  assert.equal(logic.addGetClass({ name: 'sdxl-base' }), 'btn');
+  assert.equal(logic.modelBytes(6.9 * 1024 ** 3), '6.9 GB');
+  assert.equal(logic.modelBytes(3 * 1024 ** 2), '3.0 MB');
+  assert.doesNotMatch(read('js/models.js'), /GiB|MiB|KiB/);
+});
+test('a catalog name is searchable and the id still matches', () => {
+  const cap = m('dataset-local-captioner', 'text_encoder', { label: 'Qwen3-VL captioner' });
+  assert.equal(logic.filterModels([cap], { ...all, query: 'qwen3-vl' }).length, 1);
+  assert.equal(logic.filterModels([cap], { ...all, query: 'local-captioner' }).length, 1);
+  assert.equal(logic.filterModels([cap], { ...all, query: 'nothing' }).length, 0);
+});

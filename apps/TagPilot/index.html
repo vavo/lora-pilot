@@ -343,7 +343,7 @@ html.embed .draft-recovery.quiet { display: none; }
     </script>
 </head>
 <body>
-    <main id="workspace" class="workspace">
+    <main id="workspace" class="workspace" inert>
         <section class="embed-only" aria-label="Captions">
             <div class="embed-head">
                 <div class="embed-head-left"><h2>Captions</h2><span id="embed-count" class="embed-pill" hidden></span></div>
@@ -1629,7 +1629,16 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 $('embed-trigger-toggle').disabled = !labeled || batchBusy;
                 $('embed-trigger-undo').hidden = !this.triggerUndo;
                 const visible = visibleItems();
-                const selected = dataset.filter(item => this.selected.has(item.id)).length;
+                if (this.selected.size && this.filter !== 'all') {
+                    const ids = new Set(visible.map(item => item.id));
+                    for (const id of this.selected) {
+                        if (!ids.has(id)) {
+                            this.selected.delete(id);
+                            updateCardState(id);
+                        }
+                    }
+                }
+                const selected = this.selected.size;
                 const clear = selected > 0 && visible.every(item => this.selected.has(item.id));
                 $('embed-select-all').textContent = clear ? 'Clear selection' : 'Select all';
                 $('embed-select-all').disabled = !visible.length && !selected;
@@ -1768,7 +1777,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             const extra = document.getElementById('embed-append').value.trim();
             if (kind === 'replace' ? !find : !extra) return;
             let changed = 0;
-            dataset.forEach(item => {
+            visibleItems().forEach(item => {
                 if (!hostAdapter.selected.has(item.id) || isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
                 const text = item.tags.trim();
                 if (kind === 'append' && (text === extra || text.endsWith(`, ${extra}`))) return;
@@ -2061,6 +2070,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             localStorage.setItem('wdCharThresh', wdCharThresh.value);
             updateSettingsFields();
             closeSettings();
+            hostAdapter.refresh();
             showNotification('Settings saved');
         }
 
@@ -2549,6 +2559,13 @@ Limit the caption to ${maxWords} words or fewer.`;
             return ensureDatasetItemId({ file, tags, type });
         }
 
+        function checkDatasetPath(name) {
+            if (!name || /[\\:\x00-\x1f\x7f]/.test(name) ||
+                name.split('/').some(part => !part || part === '.' || part === '..')) {
+                throw new Error(`Unsafe dataset path: ${name}`);
+            }
+        }
+
         function findDatasetItemIndexById(itemId) {
             return dataset.findIndex(item => item.id === itemId);
         }
@@ -2591,7 +2608,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         function isBlankOrTriggerOnly(text, triggerWord) {
             const tags = parseTags(text);
-            return tags.length === 0 || (Boolean(triggerWord) && tags.length === 1 && tags[0] === triggerWord);
+            return tags.length === 0 || (Boolean(triggerWord) && formatTags(tags) === formatTags(parseTags(triggerWord)));
         }
 
         function revokeObjectUrl(url) {
@@ -2693,24 +2710,18 @@ Limit the caption to ${maxWords} words or fewer.`;
             showLoader(`Loading dataset ${dsName}...`);
             const request = ++loadRequest;
             try {
-                const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}`);
+                const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}&limit=0`);
                 if (!response.ok) {
                     throw new Error(await parseResponseError(response));
                 }
                 const data = await response.json();
-                if (!Array.isArray(data?.files)) throw new Error('LoRA Pilot sent an incomplete dataset answer.');
-                if (request !== loadRequest) return false; // A newer load was asked for while this one ran.
-                clearFileObjectUrls();
-                onLoaded?.();
-                const files = data.files;
-                generationRecord = data.generation || null;
-                if (generationRecord?.spec?.trigger) {
-                    currentTriggerWord = generationRecord.preparation?.trigger ?? generationRecord.spec.trigger;
-                    triggerWordInput.value = currentTriggerWord;
-                    sessionTagModel = sessionCaptionModel = 'local';
-                    tagDefaultModel.value = captionDefaultModel.value = 'local';
+                if (request !== loadRequest) return false;
+                if (!Array.isArray(data?.files) || (data.offset ?? 0) !== 0 ||
+                    (data.total ?? data.files.length) !== data.files.length ||
+                    (data.returned ?? data.files.length) !== data.files.length) {
+                    throw new Error('LoRA Pilot sent an incomplete dataset answer.');
                 }
-
+                const files = data.files;
                 const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'];
                 const imageFiles = [];
                 const textFiles = new Map();
@@ -2728,26 +2739,29 @@ Limit the caption to ${maxWords} words or fewer.`;
                         return;
                     }
                     if (imageExtensions.some(ext => lower.endsWith(ext))) {
-                        imageFiles.push(file);
+                        if (!file.b64) throw new Error(`Missing image data for ${name}`);
+                        imageFiles.push(base64ToFile(file.b64, name, file.mime || 'application/octet-stream'));
                     }
                 });
 
+                clearFileObjectUrls();
+                onLoaded?.();
+                generationRecord = data.generation || null;
+                if (generationRecord?.spec?.trigger) {
+                    currentTriggerWord = generationRecord.preparation?.trigger ?? generationRecord.spec.trigger;
+                    triggerWordInput.value = currentTriggerWord;
+                    sessionTagModel = sessionCaptionModel = 'local';
+                    tagDefaultModel.value = captionDefaultModel.value = 'local';
+                }
+
                 nextDatasetItemId = 1;
-                dataset = [];
-                imageFiles.forEach(file => {
-                    try {
-                        const name = String(file?.name || '').trim();
-                        if (!name) return;
-                        const baseName = name.replace(/\.[^/.]+$/, '');
-                        const b64 = String(file?.b64 || '');
-                        const mimeType = String(file?.mime || 'application/octet-stream');
-                        const imageFile = base64ToFile(b64, name, mimeType);
-                        const tags = (textFiles.get(baseName) || currentTriggerWord || '').trim();
-                        const format = generationRecord?.preparation?.formats?.[name];
-                        dataset.push(createDatasetItem(imageFile, tags, format === 'tags' ? 'tags' : generationRecord ? 'caption' : 'tags'));
-                    } catch (error) {
-                        console.error('Failed to load item', file?.name, error);
-                    }
+                batchDraft = null;
+                dataset = imageFiles.map(imageFile => {
+                    const name = imageFile.name;
+                    const baseName = name.replace(/\.[^/.]+$/, '');
+                    const tags = (textFiles.get(baseName) || currentTriggerWord || '').trim();
+                    const format = generationRecord?.preparation?.formats?.[name];
+                    return createDatasetItem(imageFile, tags, format === 'tags' ? 'tags' : generationRecord ? 'caption' : 'tags');
                 });
 
                 datasetNameInput.value = dsName;
@@ -2755,15 +2769,15 @@ Limit the caption to ${maxWords} words or fewer.`;
                 showNotification(`Loaded dataset ${dsName}`);
                 return true;
             } catch (error) {
+                if (request !== loadRequest) return false;
                 console.error(error);
                 errorBox.textContent = `Could not load dataset ${dsName}: ${error?.message || 'unknown error'}`;
                 errorBox.hidden = false;
-                if (request !== loadRequest) return false;
                 showNotification("Failed to load dataset");
                 hostAdapter.refresh();
                 return false;
             } finally {
-                hideLoader();
+                if (request === loadRequest) hideLoader();
             }
         }
 
@@ -2820,19 +2834,23 @@ Limit the caption to ${maxWords} words or fewer.`;
                 const jszip = new JSZip();
                 const zip = await jszip.loadAsync(zipFile);
                 
-                const imageFiles = {};
-                const textFiles = {};
+                const imageFiles = Object.create(null);
+                const textFiles = Object.create(null);
                 const imageExtensions = ['.jpg', '.jpeg', '.png', '.webp'];
 
                 for (const filename in zip.files) {
-                    if (zip.files[filename].dir) continue;
+                    const entry = zip.files[filename];
+                    if (entry.dir) continue;
+                    checkDatasetPath(entry.unsafeOriginalName ?? filename);
+                    checkDatasetPath(filename);
                     const lowerFilename = filename.toLowerCase();
                     if (imageExtensions.some(ext => lowerFilename.endsWith(ext))) {
                         const baseName = filename.substring(0, filename.lastIndexOf('.'));
-                        imageFiles[baseName] = { file: zip.files[filename], originalName: filename };
+                        if (imageFiles[baseName]) throw new Error(`Two images share the same caption: ${baseName}.txt`);
+                        imageFiles[baseName] = { file: entry, originalName: filename };
                     } else if (lowerFilename.endsWith('.txt')) {
                         const baseName = filename.substring(0, filename.lastIndexOf('.'));
-                        textFiles[baseName] = zip.files[filename];
+                        textFiles[baseName] = entry;
                     }
                 }
 
@@ -2877,7 +2895,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
             } catch (error) {
                 console.error("Error processing ZIP file:", error);
-                showNotification("Error processing ZIP. See console for details.");
+                showNotification('ZIP import failed: ' + error.message);
             } finally {
                 hideLoader();
             }
@@ -2914,12 +2932,16 @@ Limit the caption to ${maxWords} words or fewer.`;
             showNotification("Cleared all tags.");
         }
 
-        async function datasetArchive() {
+        async function datasetArchive(forWorkspace = false) {
             const zip = new JSZip();
+            const sidecars = new Set();
             dataset.forEach(item => {
-                zip.file(item.file.name, item.file);
+                checkDatasetPath(item.file.name);
                 const txtName = item.file.name.replace(/\.[^/.]+$/, ".txt");
-                if (!isBlankOrTriggerOnly(item.tags, currentTriggerWord)) zip.file(txtName, item.tags);
+                if (sidecars.has(txtName)) throw new Error(`Two images share the same caption: ${txtName}`);
+                sidecars.add(txtName);
+                zip.file(item.file.name, item.file);
+                if (!forWorkspace || !isBlankOrTriggerOnly(item.tags, currentTriggerWord)) zip.file(txtName, item.tags);
             });
             if (generationRecord) zip.file('generation.json', JSON.stringify({...generationRecord,
                 preparation: {trigger: currentTriggerWord, formats: Object.fromEntries(dataset.map(item => [item.file.name, item.type]))}}, null, 2));
@@ -2928,7 +2950,12 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         async function handleExport() {
             if (dataset.length === 0) return showNotification("No images to export");
-            const blob = await datasetArchive();
+            let blob;
+            try {
+                blob = await datasetArchive();
+            } catch (error) {
+                return showNotification('ZIP export failed: ' + error.message);
+            }
             const url = createTransientObjectUrl(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -2951,7 +2978,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
             try {
                 const form = new FormData();
-                form.append('file', await datasetArchive(), 'dataset.zip');
+                form.append('file', await datasetArchive(true), 'dataset.zip');
                 const response = await fetchWithTimeout(`/api/tagpilot/save?name=${encodeURIComponent(name)}`, {method: 'POST', body: form});
                 if (!response.ok) throw new Error(await parseResponseError(response));
                 const saved = await response.json();
@@ -2971,7 +2998,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         function handleTriggerWordChange(e) {
             const newTrigger = e.target.value.trim();
             dataset.forEach(item => {
-                const text = withoutTriggerWord(item.tags, currentTriggerWord);
+                const text = placeTrigger(item.tags, false);
                 item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(text, newTrigger) : text;
             });
             currentTriggerWord = newTrigger;
@@ -3050,13 +3077,16 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         function showDraftStatus() {
+            for (const section of document.getElementById('workspace').children) {
+                if (section.id !== 'draft-recovery') section.inert = Boolean(savedDraft);
+            }
             document.getElementById('draft-recovery').classList.toggle('quiet', hostAdapter.embed && !savedDraft && !draftError && !draftBypass && !batchDraft?.pending.length);
             document.getElementById('draft-restore').hidden = !savedDraft;
             document.getElementById('draft-discard').hidden = !savedDraft;
             document.getElementById('draft-resume').hidden = !batchDraft || batchBusy || batchDraft.pending.length === 0;
             document.getElementById('draft-without').hidden = !draftError || draftBypass || batchBusy;
             document.getElementById('draft-status').textContent = draftBypass ? 'Recovery is off. Keep this page open and save or export before leaving.' : draftError || (savedDraft
-                ? `A draft of ${savedDraft.name || 'Untitled dataset'} is available. Restore it to recover edits and unfinished captions.`
+                ? `A draft of ${savedDraft.name || 'Untitled dataset'} is available. Restore or discard it before editing.`
                 : draftWrites ? 'Saving browser draft…' : batchDraft?.pending.length
                     ? `${isBatchProcessing ? 'Captioning' : 'Paused'} · ${batchDraft.pending.length} images unfinished. ${batchDraft.error || ''}`
                     : 'Browser draft saved. Review your captions, then export or save.');
@@ -3147,12 +3177,12 @@ Limit the caption to ${maxWords} words or fewer.`;
                 hostAdapter.progress(succeeded, total, errors.length);
             }
 
-            renderTagViewer();
             isBatchProcessing = false;
             batchBusy = false;
+            renderTagViewer();
             closeModal();
             showDraftStatus();
-            hostAdapter.finish(errors.length ? (succeeded ? 'succeeded' : 'failed') : batch.pending.length ? 'stopped' : 'succeeded', succeeded, total, errors.length);
+            hostAdapter.finish(errors.length ? 'failed' : batch.pending.length ? 'stopped' : 'succeeded', succeeded, total, errors.length);
             showNotification(errors.length ? `Paused: ${errors[0]}` : batch.pending.length ? 'Paused. Completed captions are kept; resume when ready.' : completeMessage, errors.length ? 12000 : 3000);
         }
 
@@ -3565,13 +3595,14 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         const tagpilotStarted = (async function initFromQuery() {
-            await hostAdapter.start();
             try {
                 savedDraft = await draftStore.open();
                 if (!savedDraft?.items.length) savedDraft = null;
                 draftReady = !savedDraft;
             } catch (error) { draftError = error.message + ' Draft recovery is unavailable; keep this page open.'; }
+            await hostAdapter.start();
             showDraftStatus();
+            document.getElementById('workspace').inert = false;
             const params = new URLSearchParams(window.location.search);
             const datasetName = params.get('dataset');
             if (hostAdapter.active && isValidDatasetName(datasetName)) {
