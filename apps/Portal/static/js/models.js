@@ -52,7 +52,7 @@
     return parts.some(p => !p || p === "." || p === "..") || parts[0] === "training_adapters" ? null : rel;
   }
   const fileLoraName = file => typeof file.path === "string" && file.path.startsWith("loras/") ? loraName(file.path.slice(6)) : null;
-  const modelLoraName = (model, root) => root && typeof model.primary_path === "string" && model.primary_path.startsWith(`${root}/loras/`) ? loraName(model.primary_path.slice(root.length + 7)) : null;
+  const modelLoraName = (model, root) => (root = typeof root === "string" ? root.replace(/\/+$/, "") : "") && typeof model.primary_path === "string" && model.primary_path.startsWith(`${root}/loras/`) ? loraName(model.primary_path.slice(root.length + 7)) : null;
   const isLoraFile = file => { const dir = typeof file.directory === "string" ? file.directory : String(file.path).split("/")[0]; return dir === "loras" || dir.startsWith("loras/"); };
   function groupInstalled(list, files, root = "") {
     const group = { base: [], lora: [], helper: [], other: [] };
@@ -75,7 +75,8 @@
       return { text: typeof model.style === "string" && model.style ? model.style : typeLabel(model) };
     }
     if (!isLoraFile(entry.file) || !Array.isArray(entry.file.users)) return isLoraFile(entry.file) ? null : { text: fileType(entry.file) };
-    return { text: entry.file.users.some(u => u?.kind === "training_run") ? "Trained here" : "Downloaded" };
+    const made = [...entry.file.users, ...(Array.isArray(entry.file.blockers) ? entry.file.blockers : [])].some(u => u?.kind === "training_run" || u?.kind === "active_run");
+    return { text: made ? "Trained here" : "Downloaded" };
   }
   const LINES = { vae: f => `Turns the model's result into a picture you can see. For ${f}.`, text_encoder: f => `Reads your prompt for ${f}.`,
     controlnet: () => "Lets a reference image steer the pose, outline or depth.", upscaler: () => "Makes a finished image bigger and sharper.", lora: f => `A small add-on for ${f} models.` };
@@ -295,7 +296,9 @@
   }
   const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
   const DIR_TYPE = { checkpoints: "Base model", diffusion_models: "Base model", loras: "LoRA", vae: "VAE", text_encoders: "Text encoder", controlnet: "ControlNet", upscale_models: "Upscaler" };
-  const installedCount = () => models.filter(m => m.installed).length + (usage?.files || []).length;
+  // The same files groupInstalled lists, so the count and the rows agree.
+  const usageFiles = () => (Array.isArray(usage?.files) ? usage.files : []).filter(file => file && typeof file.path === "string");
+  const installedCount = () => models.filter(m => m.installed).length + usageFiles().length;
   const pill = (label, className = "") => element("span", `pill ${className}`.trim(), label);
   function iconButton(label, action, value) {
     const node = button("", action, value, "models-icon-button");
@@ -345,7 +348,7 @@
     const head = element("div", "models-group-head"), heading = element("h2", "", title);
     heading.append(tip(`models-tip-${id}`, title, tipText));
     const hintNode = element("span", "models-group-hint", hintLink ? `${entries.length} file${entries.length === 1 ? "" : "s"} · ${hint} ` : `${hint} · ${entries.length}`);
-    if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; hintNode.append(a); }
+    if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; a.dataset.openSection = "loras"; hintNode.append(a); }
     head.append(heading, hintNode);
     const list = element("ul", "models-rows");
     entries.forEach(entry => list.append(installedRow(entry)));
@@ -398,7 +401,7 @@
   }
   function renderInstalled(container) {
     renderDisk(container);
-    const files = usage?.files || [];
+    const files = usageFiles();
     const groups = groupInstalled(models, files, modelsRoot());
     const none = !installedCount();
     if (none && !visibleJobs().length) {

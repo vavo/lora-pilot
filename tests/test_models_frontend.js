@@ -236,3 +236,9 @@ test('Generate sets pendingGenerateLora and opens Generate', () => {
   const src = read('js/models.js');
   assert.match(src, /case "generate": \{[^}]*window\.pendingGenerateLora = name;\s*window\.loadSection\("generate"\)/s);
 });
+test('review: a LoRA an active run is making is Trained here, and a root with a slash still hands off', () => {
+  const making = { path: 'loras/ControlPilot/r/new.safetensors', name: 'new.safetensors', directory: 'loras/ControlPilot/r', users: [], blockers: [{ kind: 'active_run', label: 'A run is making it' }] };
+  assert.equal(logic.chipOf({ file: making }).text, 'Trained here');
+  const lora = m('flux2-turbo-lora', 'lora', { installed: true, size_bytes: 1, primary_path: `${ROOT}/loras/Flux2Turbo.safetensors` });
+  assert.equal(js(logic.groupInstalled([lora], [], `${ROOT}/`)).lora[0].generate, 'Flux2Turbo.safetensors');
+});
