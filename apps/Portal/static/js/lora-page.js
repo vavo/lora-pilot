@@ -10,6 +10,8 @@
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   // lora-build-stage.js holds the generate form and the build view. It reads the page through this getter, never a copy.
   const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage({get P() { return P; }, send, fill, dsLabel, setItem, refresh, F});
+  // lora-runs-done.js holds the finished view of the Runs stage: checkpoint samples and the compare grid.
+  const {controller: runsDone} = window.loraRunsDone({get P() { return P; }, send, F});
   const previewUrl = (dataset, file) => `/api/datasets/${encodeURIComponent(dataset)}/preview?file=${encodeURIComponent(file)}`;
   // lora-photos-stage.js holds the photo grid of the Dataset stage and the "My photos" dataset.
   const {photosView, makeOwnDataset} = window.loraPhotosStage({get P() { return P; }, send, fill, dsLabel, previewUrl, refresh, F});
@@ -395,6 +397,8 @@
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
+    const done = runsDone({page, redraw: () => drawAll(), pick: (run, art) => pick(run, art), testIt: (run, art) => testIt(run, art)});
+    const finishedRun = () => F().finishedRun(S.runs, item());
     const item = () => P.item;
     const family = () => item().family || "sdxl";
     const hardware = () => F().hardwareBody(family(), S.hw);
@@ -485,6 +489,7 @@
         const failed = S.runs.find(r => r.status === "failed" && !r.error);
         for (const run of [failed, act, open && S.open[open.id] !== false ? open : null, ...S.runs.filter(r => S.open[r.id])]) if (run && (run === act || !S.details[run.id])) await loadDetail(run.id);
       } catch (error) { if (P !== page || !page.screen.active) return; S.runsError = P.sh.errorText(error); if (!S.runs) S.runs = []; }
+      if (P !== page || !page.screen.active) return;
       drawAll();
     }
     async function loadDetail(id) {
@@ -516,6 +521,10 @@
       const it = item();
       if (!F().captionsDone(it) && !F().hasCheckpoint(it)) { startEl.replaceChildren(); return; }
       if (activeRun() || F().runActive(it)) { startEl.replaceChildren(); return; }
+      if (finishedRun() && !S.showStart) {
+        fill(startEl, h("div", {class: "lw-sechead"}, h("h2", {text: "Start another run"}), h("button", {type: "button", class: "btn", id: "lw-start-another", text: "Start another run", on: {click: () => { S.showStart = true; drawStart(); document.getElementById("lw-start")?.focus(); }}})));
+        return;
+      }
       const state = estState();
       const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
       const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
@@ -555,7 +564,7 @@
     }
     async function pick(run, art) {
       S.msg = ""; S.error = "";
-      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art.name)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
+      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
       catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
       drawAll();
     }
@@ -569,7 +578,8 @@
       const detail = S.details[run.id], it = item();
       const active = ["queued", "running", "stopping"].includes(run.status);
       const arts = F().sortCheckpoints(detail?.artifacts || []);
-      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded"));
+      // The finished view shows the newest run's checkpoints already: its row stays closed until opened.
+      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded") && run !== finishedRun());
       const head = h("div", {class: "lw-run-h"},
         h("span", {class: `lp-status ${F().runTone(run)}`, text: F().runStatusText(run)}),
         h("div", {class: "lw-run-t"}, h("strong", {text: `Run ${run.number} · ${F().profileLabel(run.spec?.profile)}`}),
@@ -590,9 +600,9 @@
         else body.push(h("ul", {class: "lw-cps"}, arts.map(art => {
           const chosen = it.checkpoint?.chosen && it.checkpoint.run_id === run.id && it.checkpoint.name === art.name;
           return h("li", {class: `lw-cp${chosen ? " is-chosen" : ""}`, "data-checkpoint": art.name},
-            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art.name)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
-            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
-              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
+            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
+            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
+              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
         })));
       }
       return h("div", {class: "lw-run", "data-run": run.id}, head, body);
@@ -607,11 +617,23 @@
         done && !item().checkpoint?.chosen ? h("p", {class: "lp-note", text: "Pick the checkpoint you like best. Test it first if you are not sure."}) : null);
     }
     function drawAll() {
-      const act = activeRun();
-      activeEl.replaceChildren();
-      drawStart(); drawRuns();
+      if (P !== page || !page.screen.active) return;
+      const focus = document.activeElement, spot = el.contains(focus) ? [focus.id, focus.getAttribute?.("data-focus")] : [];
+      const wrap = el.querySelector?.(".lw-cmpwrap"), scroll = wrap ? wrap.scrollLeft : 0;
+      const fin = finishedRun(), detail = fin && S.details[fin.id];
+      done.setRun(fin);
+      // A failed "Use this checkpoint" shows here: the start form, when open, shows its own S.error.
+      const err = S.error && !S.showStart ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null;
+      const body = !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : null;
+      if (!fin) { fill(el, activeEl, startEl, runsEl); activeEl.replaceChildren(); drawStart(); drawRuns(); }
+      else if (P.route.sub === "compare") { fill(el, activeEl); fill(activeEl, err, body || done.compare(fin, detail)); }
+      else { fill(el, activeEl, runsEl, startEl); fill(activeEl, err, body || done.finished(fin, detail)); drawStart(); drawRuns(); }
+      const again = (spot[0] && document.getElementById(spot[0])) || (spot[1] && el.querySelector?.(`[data-focus="${spot[1]}"]`));
+      if (again && again !== document.activeElement) again.focus({preventScroll: true});
+      const fresh = el.querySelector?.(".lw-cmpwrap");
+      if (fresh && scroll) fresh.scrollLeft = scroll;
     }
-    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); }, update: it => {
+    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
       // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.
@@ -716,7 +738,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a) === "Final" ? "Last" : F().checkpointLabel(a).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),
