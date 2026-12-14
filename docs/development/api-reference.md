@@ -327,6 +327,9 @@ The guided interface uses `/api/training`. These routes follow ControlPilot auth
 | `POST` | `/api/training/runs/{id}/comparison` | Prepares and submits the baseline plus requested checkpoints to ComfyUI. |
 | `GET` | `/api/training/runs/{id}/comparison` | Returns persisted comparison state and result image URLs. |
 | `POST` | `/api/training/runs/{id}/comparison/reset` | Explicitly resets comparison tracking only when the ComfyUI queue is empty. |
+| `POST` | `/api/training/runs/{id}/samples` | Makes one ComfyUI job with 1–3 `prompts` (1–2000 characters each), `seed` (0–4294967295, default 31337) and `strength` (0–2, default 0.9) for the newest 16 checkpoints of a successful run. It limits the graph to 512 nodes. State is in `samples.json`, apart from `comparison.json`. An active or unconfirmed job gives HTTP 409. |
+| `GET` | `/api/training/runs/{id}/samples` | Returns `{status, request, images: [{checkpoint, prompt_index, url}], error?}`. Status is `none`, `submitting`, `queued`, `running`, `succeeded`, `failed`, `unknown` or `unavailable`. |
+| `POST` | `/api/training/runs/{id}/samples/reset` | Resets sample tracking only when the ComfyUI queue is empty. |
 
 The run listing accepts `search` (LoRA or dataset name, up to 200 characters), `family`, `status`, `offset`, and `limit` (default 50, maximum 100). Filtering happens before pagination. `total` counts matching records, while `queued_count` counts all queued runs independently of the filters. Run detail includes `timing.stage`, `elapsed_seconds`, and `remaining_seconds`; unavailable durations are null.
 

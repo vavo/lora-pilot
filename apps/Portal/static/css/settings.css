@@ -65,7 +65,9 @@
 .set-page .svc-switch:checked::before { transform:translateX(18px); }
 .set-page .svc-autostart { display:flex; gap:12px; align-items:center; font-size:14px; font-weight:600; }
 @media (prefers-reduced-motion:reduce) { .set-page .svc-switch::before { transition:none; } }
-.settings-savebar { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:4px 2px; }
+.settings-autosave { padding:4px 2px; }
+.settings-dollar { color:var(--muted); }
+#settings-reminder-usd { flex:0 0 96px; width:96px; }
 
 /* API key rows */
 .settings-keyrows { display:flex; flex-direction:column; }
@@ -85,10 +87,18 @@
 
 /* Storage tab */
 #storage-page .storage-capacity-summary { max-width:none; }
-#storage-page .storage-categories { margin:0; }
-#storage-page .storage-categories > div { padding:12px 14px; margin:0; background:var(--soft2); border:1px solid var(--line); border-radius:var(--r); }
-#storage-page .storage-categories strong { font-size:13px; }
-#storage-page .storage-categories p { font-size:18px; font-weight:650; margin:4px 0 0; }
+#storage-page .storage-rows { display:flex; flex-direction:column; }
+#storage-page .storage-row { display:grid; grid-template-columns:1fr auto 160px; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+#storage-page .storage-row:first-child { border-top:0; padding-top:0; }
+#storage-page .storage-row .btn { justify-self:end; display:inline-flex; align-items:center; height:30px; white-space:nowrap; text-decoration:none; }
+#storage-page .storage-size { font-weight:650; font-variant-numeric:tabular-nums; }
+#storage-page .storage-fold { gap:0; }
+#storage-page .storage-fold > summary { display:flex; justify-content:space-between; align-items:center; gap:12px; cursor:pointer; list-style:none; }
+#storage-page .storage-fold > summary::-webkit-details-marker { display:none; }
+#storage-page .storage-fold > summary > span { display:flex; flex-direction:column; gap:2px; }
+#storage-page .storage-fold > summary::after { content:"Show"; color:var(--accent); font-size:13px; font-weight:600; }
+#storage-page .storage-fold[open] > summary::after { content:"Hide"; }
+#storage-page .storage-fold-body { display:flex; flex-direction:column; gap:14px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
 #storage-page .storage-meter { background:var(--pill); }
 #storage-page .storage-item { border-bottom:1px solid var(--line); }
 #storage-page .storage-actions { justify-content:space-between; }
@@ -114,7 +124,8 @@
   .settings-kv { grid-template-columns:1fr; gap:2px; }
   .settings-kv dd { margin-bottom:8px; }
   .settings-card { padding:16px; }
-  .settings-savebar { flex-wrap:wrap; }
-  .settings-savebar .btn { width:100%; }
+  #storage-page .storage-row { grid-template-columns:1fr auto; }
+  #storage-page .storage-row .btn { grid-column:1 / -1; justify-self:start; }
   .settings-head-row { flex-wrap:wrap; }
 }
+#statusbar-cost.is-over b { color:var(--warn); }  /* the spending reminder: a quiet note in the status bar */

@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -65,20 +66,34 @@ class RunpodTests(unittest.TestCase):
         self.assertNotIn('private', json.dumps(data))
         self.assertNotIn('env', data)
         self.assertNotIn('registry', data)
-        self.assertEqual(len(self.seen), 3)
+        self.assertEqual(len(self.seen), 4)
         runpod.summary('/workspace')
-        self.assertEqual(len(self.seen), 3)  # Cached across browsers and telemetry.
+        self.assertEqual(len(self.seen), 4)  # Cached across browsers and telemetry.
+
+    def test_billing_week_starts_six_days_before_today_and_keeps_its_own_answer(self):
+        data = runpod.summary('/workspace')
+        self.assertEqual(data['billing_week']['total_usd'], 3)
+        starts = sorted(request.url.params['startTime'] for request in self.seen if request.url.path == '/v2/billing/pods')
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        self.assertEqual(starts, [(today - timedelta(days=6)).isoformat(), today.isoformat()])
+        self.assertEqual(data['billing_week']['date_utc'], (today - timedelta(days=6)).date().isoformat())
+
+    def test_billing_week_is_unavailable_not_zero_when_totals_are_bad(self):
+        self.billing_status = 429
+        data = runpod.summary('/workspace')
+        self.assertFalse(data['billing_week']['available'])
+        self.assertNotIn('total_usd', data['billing_week'])
 
     def test_optional_permissions_do_not_break_pod_information(self):
         self.volume_status = self.billing_status = 403
         data = runpod.summary('/workspace')
         self.assertTrue(data['available'])
         self.assertEqual(data['hourly_usd'], 2)
-        for field in ['storage', 'billing']:
+        for field in ['storage', 'billing', 'billing_week']:
             self.assertFalse(data[field]['available'])
             self.assertEqual(data[field]['reason'], 'forbidden')
         runpod.summary('/workspace')
-        self.assertEqual(len(self.seen), 3)
+        self.assertEqual(len(self.seen), 4)
 
     def test_persistent_allocation_does_not_need_volume_permissions(self):
         self.pod['mounts'] = {'persistent': {'size': 50, 'path': '/workspace'}}
