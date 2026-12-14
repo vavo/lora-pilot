@@ -246,9 +246,11 @@
   function friendlyWarning(text) {
     const w = String(text || "");
     if (w.startsWith("Identity uncertain:")) return "The subject could not be matched with confidence. Compare it with your take before you keep it.";
-    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The subject may look different from your take. Check its defining features.";
+    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The check thinks this may be someone else. It is often wrong: compare it with your take and decide.";
     return w;
   }
+  // The check said "different": a strong note on a kept image. The check is often wrong, so it never unticks.
+  const checkSaysDifferent = x => x?.review?.identity === "different";
   const shotLabel = shot => { const t = String(shot || "").split(", ")[0].trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
 
   // A job answer counts only for the job and the LoRA it was asked for.
@@ -290,6 +292,24 @@
   function buildEta(images, pace) {
     const p = imagePace(pace);
     return {text: images > 0 ? `~${formatDuration(images * p.seconds)}` : "", basis: p.basis, seconds: images * p.seconds};
+  }
+  // The local check of the trial images runs on the CPU: 23 s per image on a pod check (AMD EPYC, fp32). A slower CPU gets margin.
+  const TYPICAL_CHECK_SECONDS = 60;
+  const checkPace = job => {
+    const s = job?.check?.seconds_per_image;
+    return Number.isFinite(s) && s > 0 ? {seconds: s, basis: "the trial images checked so far"} : {seconds: TYPICAL_CHECK_SECONDS, basis: "a typical 1 min per image on a pod CPU"};
+  };
+  // "~13 min" for the checks still to run, while the job is checking. null when the answer has no usable count.
+  function checkEta(job) {
+    const c = job?.check;
+    if (job?.status !== "checking" || !isObj(c) || !Number.isInteger(c.total) || !Number.isInteger(c.done) || c.total < 1 || c.done < 0) return null;
+    const left = Math.max(0, c.total - c.done), p = checkPace(job);
+    return {done: Math.min(c.done, c.total), total: c.total, text: left ? `~${formatDuration(left * p.seconds)}` : "", basis: p.basis};
+  }
+  // Redo of trial images: make them again, then check them again.
+  function trialRedoEta(images, pace, job) {
+    const make = buildEta(images, pace), check = checkPace(job);
+    return {text: images > 0 ? `~${formatDuration(make.seconds + images * check.seconds)}` : "", basis: `${make.basis}, and ${check.basis} for the check`};
   }
   const staleText = (okAt, now) => okAt ? `Last update ${formatDuration((now - okAt) / 1000)} ago.` : "No update yet.";
 
@@ -506,7 +526,7 @@
   }
 
   window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
-    newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
+    newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,

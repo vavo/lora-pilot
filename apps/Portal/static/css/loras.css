@@ -395,6 +395,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-root .btn[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
 .lw-warn { margin:0; padding:0 8px 6px; font-size:11.5px; line-height:1.4; color:var(--warn-ink); font-weight:600; cursor:help; }
 :root[data-theme="dark"] .lw-warn { color:var(--warn); }
+.lw-note { margin:0; padding:0 8px 6px; font-size:11.5px; line-height:1.4; color:var(--muted); cursor:help; }
 .lw-tile.live { border-color:var(--tint2); box-shadow:0 0 0 3px var(--tint); }
 .lw-tile.live .lw-im { background:linear-gradient(110deg,var(--soft),var(--hover),var(--soft)); background-size:200% 100%; animation:lw-sh 1.6s linear infinite; }
 .lw-tile.live .badge2 { position:absolute; top:6px; left:6px; background:var(--card); color:var(--accent); border-radius:99px; font-size:11px; font-weight:650; padding:2px 8px 2px 6px; display:flex; gap:4px; align-items:center; }
