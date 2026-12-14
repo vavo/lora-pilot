@@ -88,9 +88,9 @@
 /* Storage tab */
 #storage-page .storage-capacity-summary { max-width:none; }
 #storage-page .storage-rows { display:flex; flex-direction:column; }
-#storage-page .storage-row { display:grid; grid-template-columns:1fr auto 150px; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+#storage-page .storage-row { display:grid; grid-template-columns:1fr auto 160px; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
 #storage-page .storage-row:first-child { border-top:0; padding-top:0; }
-#storage-page .storage-row .btn { justify-self:end; height:30px; line-height:28px; text-decoration:none; }
+#storage-page .storage-row .btn { justify-self:end; display:inline-flex; align-items:center; height:30px; white-space:nowrap; text-decoration:none; }
 #storage-page .storage-size { font-weight:650; font-variant-numeric:tabular-nums; }
 #storage-page .storage-fold { gap:0; }
 #storage-page .storage-fold > summary { display:flex; justify-content:space-between; align-items:center; gap:12px; cursor:pointer; list-style:none; }
