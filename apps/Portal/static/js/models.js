@@ -4,6 +4,7 @@
   const selectedWorkflows = new Map();
   let reviewPlan = null, reviewOptional = [], installing = false;
   let tab = "installed", task = "all", query = "", familyFilter = "all", typeFilter = "all", sort = "rec", familyId = null, selectedKey = null, visible = PAGE;
+  let storage;  // undefined while loading, null when it could not be read
   let modelScreen = null, statusUnavailable = false, deleting = null;
   let requires = {};  // base model name -> required file names; a name that is missing means unknown
   const basePick = new Map(), gettingMissing = new Set(), missingErrors = new Map();
@@ -153,7 +154,20 @@
     if (returning) return { tab: prev.tab, familyId: prev.familyId, selectedKey: prev.selectedKey, keep: true };
     return { tab: /^#models\/add\b/.test(hash) ? "add" : "installed", familyId: null, selectedKey: null, keep: false };
   }
-  window.modelsLogic = { fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  // The Disk card from GET /api/storage. null means "not checked": a failed read, or a missing total or free number. Never 0 GB.
+  function diskView(storage) {
+    const d = storage?.disk, num = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+    const total = num(d?.total), free = num(d?.free);
+    if (!total || free == null || free > total || !Array.isArray(storage.categories)) return null;
+    const parts = storage.categories.filter(c => c && ["Models", "Datasets", "Outputs"].includes(c.name));
+    if (parts.length !== 3 || parts.some(c => num(c.size_bytes) == null)) return null;  // a part not read: no wrong split
+    const sum = names => parts.filter(c => names.includes(c.name)).reduce((n, c) => n + c.size_bytes, 0);
+    const used = total - free, models = Math.min(sum(["Models"]), used), mine = Math.min(sum(["Datasets", "Outputs"]), used - models);
+    const pct = n => Math.round(1000 * n / total) / 10;
+    const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
+    return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
+  }
+  window.modelsLogic = { diskView, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!bytes) return "0 B";
@@ -323,7 +337,28 @@
     });
     container.append(card);
   }
+  function renderDisk(container) {
+    const view = storage === undefined ? undefined : diskView(storage);
+    if (view === undefined) return;
+    const card = element("section", "card models-disk");
+    const head = element("div", "models-disk-head");
+    head.append(element("strong", "", "Disk"), element("span", "models-note", view ? `${view.estimated ? "~" : ""}${modelBytes(view.free)} free of ${view.estimated ? "~" : ""}${modelBytes(view.total)}` : "Disk not checked"));
+    card.append(head);
+    if (view) {
+      const bar = element("div", "models-disk-bar");
+      bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Disk use");
+      for (const key of ["models", "mine", "system"]) { const part = element("i", `models-disk-${key}`); part.style.width = `${view.pct[key]}%`; bar.append(part); }
+      const legend = element("div", "models-disk-legend");
+      [["models", "Models", view.models], ["mine", "Your files (datasets, outputs)", view.mine], ["system", "System and other", view.system]].forEach(([key, label, bytes]) => {
+        const item = element("span", "", ""); item.append(element("i", `models-disk-${key}`), `${label} ${modelBytes(bytes)}`); legend.append(item);
+      });
+      card.append(bar, legend);
+      if (view.note) card.append(element("p", "models-note", view.note));
+    }
+    container.append(card);
+  }
   function renderInstalled(container) {
+    renderDisk(container);
     const files = usage?.files || [];
     const groups = groupInstalled(models, files);
     const none = !installedCount();
@@ -757,6 +792,10 @@
       // Usage is a second read: a 404 or a failure means "unknown", not a broken page.
       await loadUsage(modelScreen);
       if (screen.active && $("models-page")) render();
+      // The disk scan is slow and optional: it runs on its own, so download polls never wait for it. A failure shows "Disk not checked".
+      const read = modelScreen.latest("storage");
+      read.json("/api/storage").then(next => { if (read.active) storage = next; }, () => { if (read.active) storage = null; })
+        .then(() => { if (screen.active && read.active && $("models-page")) render(); });
     } catch (error) { if (!screen.active) return; message(`Could not load models: ${error.message || error}`, true); }
   }
   async function poll(screen) {
@@ -859,7 +898,7 @@
   window.stopModels = function () { modelScreen?.dispose(); $("models-install-dialog")?.close(); closeDelete(); };
   window.initModels = async function (screen = window.createScreenLifecycle()) {
     modelScreen = screen;
-    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; statusUnavailable = false;
+    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
     tab = start.tab; familyId = start.familyId; selectedKey = start.selectedKey;

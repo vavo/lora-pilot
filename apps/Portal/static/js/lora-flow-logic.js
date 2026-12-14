@@ -110,7 +110,21 @@
   }
 
   // Run progress for a list row: a 0-100 number, or null when the run has no number yet.
-  const rowProgress = item => runActive(item) ? (item.latest_run?.progress ?? null) : undefined;
+  // A percent from the run, 0..100. An odd value counts as no percent yet.
+  const rowProgress = item => { if (!runActive(item)) return undefined; const p = item.latest_run?.progress; return typeof p === "number" && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : null; };
+
+  // LoRAs that show on top of the list: a run that works, or images that are made. A bad answer pins nothing.
+  const pinned = list => (Array.isArray(list) ? list : []).filter(i => i && i.source === "trained" && i.status !== "deleting" && (rowProgress(i) !== undefined || !!rowBuild(i)));
+  // What a pinned card says. eta is "~12 min" only when the run gives remaining_seconds; nothing is invented.
+  function pinInfo(item) {
+    const percent = rowProgress(item);
+    if (percent !== undefined) {
+      const left = item.latest_run?.remaining_seconds;
+      return {stage: percent == null ? "Starting training" : "Training", percent, eta: Number.isFinite(left) && left >= 1 ? `~${formatDuration(left)}` : ""};
+    }
+    const b = rowBuild(item);
+    return {stage: b.text, percent: b.percent, eta: ""};
+  }
 
   // ---- Checkpoint names ----
   // Guided training saves "name-step00000200.safetensors" every 200 steps; other trainers save
@@ -525,7 +539,7 @@
     return out;
   }
 
-  window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+  window.loraFlowLogic = {pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
     newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,

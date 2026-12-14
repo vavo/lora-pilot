@@ -27,6 +27,10 @@
         <input id="settings-sidebar-compact" class="svc-switch" type="checkbox" role="switch" />
       </div>
       <div class="settings-toggle-row">
+        <div class="settings-toggle-copy"><label for="settings-start-model">Starting base model</label><span class="tipw"><button type="button" class="tip" aria-label="About Starting base model" aria-describedby="tip-start-model"></button><span class="tipp" id="tip-start-model" role="tooltip">The model Generate picks for you the first time. You can still change it in Generate under Advanced.</span></span><p id="settings-start-model-note">Used when you open Generate and haven't chosen another.</p></div>
+        <select id="settings-start-model" class="select"><option value="">Automatic</option></select>
+      </div>
+      <div class="settings-toggle-row">
         <div class="settings-toggle-copy"><label for="settings-notifications-bubble">Job notices in the status bar</label><span class="tipw"><button type="button" class="tip" aria-label="About job notices" aria-describedby="tip-notices"></button><span class="tipp" id="tip-notices" role="tooltip">A short note appears in the status bar when a job ends. The jobs tray keeps every notice.</span></span><p>Show a short notice when a job finishes.</p></div>
         <input id="settings-notifications-bubble" class="svc-switch" type="checkbox" role="switch" checked />
       </div>

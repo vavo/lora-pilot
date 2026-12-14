@@ -178,6 +178,15 @@
 .lp-bar span { display:block; height:100%; background:var(--primary); border-radius:inherit; transition:width .4s; }
 .lp-run-t { font-size:12.5px; color:var(--muted); white-space:nowrap; }
 .lp-next { min-width:120px; }
+.lp-pins { display:grid; gap:12px; margin-bottom:18px; }
+.lp-pin { padding:14px; border-color:var(--tint2); background:var(--tint); }
+.lp-pin.is-stale { opacity:.8; }
+.lp-pin-head { display:flex; align-items:center; gap:14px; }
+.lp-pin-head .lp-main { flex:1 1 auto; min-width:0; }
+.lp-pin-title { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.lp-pill { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--tint2); }
+.lp-safe { margin-left:auto; font-size:12.5px; color:var(--ok); white-space:nowrap; }
+@media (max-width:640px) { .lp-pin-head { flex-wrap:wrap; } .lp-run { flex-wrap:wrap; } .lp-safe { margin-left:0; } }
 
 /* LoRA page header */
 .lw-head { display:flex; align-items:center; gap:16px; margin-bottom:14px; }

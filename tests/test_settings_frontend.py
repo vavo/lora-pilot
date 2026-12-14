@@ -23,6 +23,7 @@ class Element {
   setAttribute(name, value) { this.attributes[name] = value; }
   getAttribute(name) { return this.attributes[name]; }
   focus() { this.focused = true; }
+  replaceChildren(...options) { this.options = options; }
 }
 (async () => {
   for (const failure of [null, '/api/settings/ui', '/api/settings/copilot-defaults']) {
@@ -53,10 +54,11 @@ class Element {
             ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1]))
             : tabs,
       },
-      AbortController, URL, location: { origin: 'http://localhost', hash: '#settings/access' },
+      AbortController, URL, Option: class { constructor(text, value) { this.text = text; this.value = value; } }, location: { origin: 'http://localhost', hash: '#settings/access' },
       fetchJson: async (url, options) => {
         if (!options?.method) return url === '/api/tagpilot/providers' ? {providers: [{id: 'openai', configured: true}, {id: 'gemini', configured: false}]}
-          : url === '/api/settings' ? {theme: 'light', comfy_access: {}} : {set: true};
+          : url === '/api/settings' ? {theme: 'light', comfy_access: {}, starting_base_model: 'gone-model'}
+          : url === '/api/generate/options' ? (failure ? {} : {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]}]}) : {set: true};
         requests.push([url, JSON.parse(options.body)]);
         if (url === failure) throw new Error('{"detail":"Service unavailable"}');
         return JSON.parse(options.body);
@@ -66,6 +68,9 @@ class Element {
     vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/screen-lifecycle.js', 'utf8'), context);
     vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/settings.js', 'utf8'), context);
     await context.window.initSettings();
+    await new Promise(resolve => setImmediate(resolve));  // the model list fills on its own
+    // A list read that fails or misses its families keeps the select off; Save then leaves the saved model alone.
+    assert.equal(get('settings-start-model').disabled, !!failure);
     // A pending tab from another page wins over the hash, and the hash follows the tab.
     assert.equal(get('settings-panel-keys').hidden, false);
     assert.equal(get('settings-panel-general').hidden, true);
@@ -104,7 +109,7 @@ class Element {
     get('settings-panel-general').events.change();
     assert.equal(get('settings-ui-status').textContent, 'Unsaved changes.');
     await get('settings-ui-save').events.click();
-    assert.deepEqual(requests[0], ['/api/settings/ui', {theme:'dark', sidebar_compact:true, notifications_bubble:false, copilot_bubble:true}]);
+    assert.deepEqual(requests[0], ['/api/settings/ui', {theme:'dark', sidebar_compact:true, ...(failure ? {} : {starting_base_model:'gone-model'}), notifications_bubble:false, copilot_bubble:true}]);
     assert.equal(get('settings-ui-save').disabled, false);
     const status = get('settings-ui-status').textContent;
     if (failure === '/api/settings/ui') {

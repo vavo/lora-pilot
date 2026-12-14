@@ -58,7 +58,7 @@ const job = (extra = {}) => ({id: A, status: 'running', created_at: 't', finishe
 
 async function mount(overrides = {}, crypto = undefined) {
   const doc = fakeDom();
-  const calls = [], answers = {jobs: [], comfy: {status: 'running'}, activity: {items: []}, options: structuredClone(OPTIONS), loras: {loras: LORAS}, ...overrides};
+  const calls = [], answers = {jobs: [], comfy: {status: 'running'}, activity: {items: []}, options: structuredClone(OPTIONS), loras: {loras: LORAS}, '/api/settings:GET': {}, ...overrides};
   const state = {failJobs: false};
   const fetchJson = async (url, opts = {}) => {
     const method = opts.method || 'GET';
