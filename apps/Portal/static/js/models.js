@@ -45,14 +45,44 @@
     else out.sort((a, b) => rank(a) - rank(b) || (typeKey(b) === "base") - (typeKey(a) === "base"));
     return out;
   }
-  function groupInstalled(list, files) {
+  // The name Generate takes for a LoRA file: its path under the loras folder. Anything else (a ".." part, an absolute path, a training adapter) gives null.
+  function loraName(rel) {
+    if (typeof rel !== "string" || !/\.safetensors$/.test(rel) || rel.includes("\\") || rel.startsWith("/")) return null;
+    const parts = rel.split("/");
+    return parts.some(p => !p || p === "." || p === "..") || parts[0] === "training_adapters" ? null : rel;
+  }
+  const fileLoraName = file => typeof file.path === "string" && file.path.startsWith("loras/") ? loraName(file.path.slice(6)) : null;
+  const modelLoraName = (model, root) => root && typeof model.primary_path === "string" && model.primary_path.startsWith(`${root}/loras/`) ? loraName(model.primary_path.slice(root.length + 7)) : null;
+  const isLoraFile = file => { const dir = typeof file.directory === "string" ? file.directory : String(file.path).split("/")[0]; return dir === "loras" || dir.startsWith("loras/"); };
+  function groupInstalled(list, files, root = "") {
     const group = { base: [], lora: [], helper: [], other: [] };
-    list.filter(m => m.installed).sort((a, b) => shown(a).localeCompare(shown(b))).forEach(m => {
+    (Array.isArray(list) ? list : []).filter(m => m && m.installed).sort((a, b) => shown(a).localeCompare(shown(b))).forEach(m => {
       const type = typeKey(m);
-      group[type === "base" ? "base" : type === "lora" ? "lora" : "helper"].push({ model: m });
+      group[type === "base" ? "base" : type === "lora" ? "lora" : "helper"].push(type === "lora" ? { model: m, generate: modelLoraName(m, root) } : { model: m });
     });
-    (files || []).forEach(file => group.other.push({ file }));
+    (Array.isArray(files) ? files : []).filter(file => file && typeof file.path === "string").forEach(file =>
+      isLoraFile(file) && !/^loras\/training_adapters\//.test(file.path) ? group.lora.push({ file, generate: fileLoraName(file) }) : group.other.push({ file }));
     return group;
+  }
+  // The chip after a name: a base model shows its look ("Recommended" for the first choice), a LoRA shows where it came from.
+  // A LoRA file with no readable usage gets no chip, so nothing is called "Downloaded" by guess.
+  function chipOf(entry) {
+    const model = entry.model;
+    if (model) {
+      if (typeKey(model) === "lora") return { text: "Downloaded" };
+      if (typeKey(model) !== "base") return { text: typeLabel(model) };
+      if (model.name === RECOMMENDED) return { text: "Recommended", accent: true };
+      return { text: typeof model.style === "string" && model.style ? model.style : typeLabel(model) };
+    }
+    if (!isLoraFile(entry.file) || !Array.isArray(entry.file.users)) return isLoraFile(entry.file) ? null : { text: fileType(entry.file) };
+    return { text: entry.file.users.some(u => u?.kind === "training_run") ? "Trained here" : "Downloaded" };
+  }
+  const LINES = { vae: f => `Turns the model's result into a picture you can see. For ${f}.`, text_encoder: f => `Reads your prompt for ${f}.`,
+    controlnet: () => "Lets a reference image steer the pose, outline or depth.", upscaler: () => "Makes a finished image bigger and sharper.", lora: f => `A small add-on for ${f} models.` };
+  function describe(model) {
+    if (typeof model.description === "string" && model.description) return model.description;
+    const family = window.modelFamilyFor(model).title;
+    return LINES[typeKey(model)]?.(family) || family;
   }
   const andList = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] || "";
   const lower = text => text.charAt(0).toLowerCase() + text.slice(1);
@@ -71,7 +101,7 @@
   }
   function usedByLine(item) {
     if (!item) return "Not used by anything we know of";
-    const { used, extra, needed } = splitUsers(item.users || []);
+    const { used, extra, needed } = splitUsers(Array.isArray(item.users) ? item.users : []);
     const shown = used.length > 3 ? [...used.slice(0, 3), `${used.length - 3} more`] : used;
     const parts = [...(shown.length ? [`Used by ${andList(shown)}`] : []), ...(needed.length ? [`Needed by ${andList(needed)}`] : []), ...extra];
     return parts.join(". ") || "Not used by anything we know of";
@@ -170,7 +200,7 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
-  window.modelsLogic = { diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!(bytes >= 1)) return "0 B";
@@ -290,11 +320,13 @@
     const row = element("li", "models-row");
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
     const key = model ? model.name : file.path;
-    title.append(element("strong", "", model ? shown(model) : file.name), pill(model ? typeLabel(model) : fileType(file)));
+    const chip = chipOf(entry);
+    title.append(element("strong", "", model ? shown(model) : file.name));
+    if (chip) title.append(pill(chip.text, chip.accent ? "models-pill-accent" : ""));
     const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
     if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
-    if (model) facts.push(model.description || window.modelFamilyFor(model).title);
+    if (model) facts.push(describe(model));
     else facts.push(file.path);
     facts.push(modelBytes(model ? model.size_bytes : file.size_bytes));
     if (file?.modified) facts.push(`Added ${new Date(file.modified * 1000).toLocaleDateString()}`);
@@ -303,15 +335,18 @@
     info.append(title, element("div", "models-row-facts", facts.join(" · ")), used);
     const actions = element("div", "models-row-actions");
     if (model) { const d = detailsAction(model), details = button("Details", "details", d.value, "models-link"); details.dataset.modelFamily = d.family; actions.append(details); }
+    if (entry.generate) { const gen = button("Generate", "generate", entry.generate, "btn"); gen.setAttribute("aria-label", `Generate with ${shown(model || file)}`); actions.append(gen); }
     actions.append(button("Copy path", "copy", key, "models-link"), iconButton(`Delete ${model ? shown(model) : file.name}`, model ? "delete" : "delete-file", key));
     row.append(info, actions);
     return row;
   }
-  function group(title, hint, tipText, entries, id, note = "") {
+  function group(title, hint, tipText, entries, id, note = "", hintLink = null) {
     const section = element("section", "models-group");
     const head = element("div", "models-group-head"), heading = element("h2", "", title);
     heading.append(tip(`models-tip-${id}`, title, tipText));
-    head.append(heading, element("span", "models-group-hint", `${hint} · ${entries.length}`));
+    const hintNode = element("span", "models-group-hint", hintLink ? `${entries.length} file${entries.length === 1 ? "" : "s"} · ${hint} ` : `${hint} · ${entries.length}`);
+    if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; hintNode.append(a); }
+    head.append(heading, hintNode);
     const list = element("ul", "models-rows");
     entries.forEach(entry => list.append(installedRow(entry)));
     section.append(head, list);
@@ -364,7 +399,7 @@
   function renderInstalled(container) {
     renderDisk(container);
     const files = usage?.files || [];
-    const groups = groupInstalled(models, files);
+    const groups = groupInstalled(models, files, modelsRoot());
     const none = !installedCount();
     if (none && !visibleJobs().length) {
       const target = models.find(m => m.name === RECOMMENDED);
@@ -392,7 +427,7 @@
       }
     }
     if (groups.base.length) container.append(group("Base models", "What draws the picture", "A base model is what draws the picture. A LoRA only works with base models of the same family.", groups.base, "base"));
-    if (groups.lora.length) container.append(group("LoRAs", "Add-ons for one subject or look", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora"));
+    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "LoRAs"));
     if (groups.helper.length) container.append(group("Helper files and add-ons", "VAEs, text encoders, ControlNets and upscalers", "Helper files are parts that a base model or a workflow needs. Delete one only if you do not use the models that need it.", groups.helper, "helper"));
     if (groups.other.length) container.append(group("Other files", "Not in the catalog", "These files are on the disk but no catalog entry owns them. Nothing here is downloaded again for you.", groups.other, "other", otherNote(usage)));
     const cta = element("section", "models-cta card");
@@ -871,6 +906,13 @@
         window.settingsReturnSection = "models";
         window.loadSection("settings");
         break;
+      case "generate": {
+        const name = loraName(value);
+        if (!name) break;
+        window.pendingGenerateLora = name;
+        window.loadSection("generate");
+        break;
+      }
       case "download": await download(value); break;
       case "get-missing": if (control.getAttribute("aria-disabled") !== "true") await getMissing(value); break;
       case "missing": {

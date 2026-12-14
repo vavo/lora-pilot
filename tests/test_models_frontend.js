@@ -175,3 +175,64 @@ test('a catalog name is searchable and the id still matches', () => {
   assert.equal(logic.filterModels([cap], { ...all, query: 'local-captioner' }).length, 1);
   assert.equal(logic.filterModels([cap], { ...all, query: 'nothing' }).length, 0);
 });
+
+// ---- v6 rows: kind chips, plain descriptions, LoRAs with Generate ----
+const lf = (path, users, extra = {}) => ({ path, name: path.split('/').pop(), directory: path.split('/')[0], size_bytes: 5, ...(users ? { users } : {}), ...extra });
+const ROOT = '/ws/models';
+test('LoRA files move from Other files into LoRAs with their own Generate name', () => {
+  const files = [lf('loras/ControlPilot/a/red_robot.safetensors', [{ kind: 'training_run', label: 'Made by training run a' }]),
+    lf('loras/ControlPilot/b/red_robot.safetensors', []), lf('loras/training_adapters/x.safetensors', []), lf('checkpoints/my.safetensors', [])];
+  const g = js(logic.groupInstalled(catalog, files, ROOT));
+  const mine = g.lora.filter(e => e.file);
+  assert.deepEqual(mine.map(e => e.generate), ['ControlPilot/a/red_robot.safetensors', 'ControlPilot/b/red_robot.safetensors']);
+  assert.deepEqual(g.other.map(e => e.file.path), ['loras/training_adapters/x.safetensors', 'checkpoints/my.safetensors']);
+  assert.deepEqual(mine.map(e => logic.chipOf(e).text), ['Trained here', 'Downloaded']);
+});
+test('a catalog LoRA hands off its path under the loras folder', () => {
+  const lora = m('flux2-turbo-lora', 'lora', { installed: true, size_bytes: 1, primary_path: `${ROOT}/loras/Flux2Turbo.safetensors` });
+  const adapter = m('ad', 'lora', { installed: true, primary_path: `${ROOT}/loras/training_adapters/ad.safetensors` });
+  const g = js(logic.groupInstalled([lora, adapter], [], ROOT));
+  assert.deepEqual(g.lora.map(e => e.generate), [null, 'Flux2Turbo.safetensors']);
+  assert.equal(logic.chipOf(g.lora[1]).text, 'Downloaded');
+});
+test('a path with .., an absolute path or a wrong type is never handed off', () => {
+  ['../x.safetensors', 'a/../../x.safetensors', '/etc/x.safetensors', 'a//x.safetensors', 'a\\x.safetensors', 'x.txt', '', null, 5, 'training_adapters/x.safetensors']
+    .forEach(p => assert.equal(logic.loraName(p), null, String(p)));
+  assert.equal(logic.loraName('ControlPilot/r/x.safetensors'), 'ControlPilot/r/x.safetensors');
+  const g = js(logic.groupInstalled([], [lf('loras/../evil.safetensors', [])], ROOT));
+  assert.equal(g.lora[0].generate, null);
+});
+test('unreadable or missing usage never says Downloaded', () => {
+  const g = js(logic.groupInstalled([], [lf('loras/a.safetensors', null)], ROOT));
+  assert.equal(logic.chipOf(g.lora[0]), null);
+  assert.equal(logic.chipOf({ file: lf('loras/a.safetensors', 'bad') }), null);
+  assert.equal(logic.chipOf({ file: lf('loras/a.safetensors', []) }).text, 'Downloaded');
+});
+test('malformed answers do not crash grouping, chips or lines', () => {
+  assert.doesNotThrow(() => logic.groupInstalled(null, null, ROOT));
+  assert.doesNotThrow(() => logic.groupInstalled([null, m('x', 'lora', { installed: true, primary_path: 5 })], [null, {}, { path: 5 }], ROOT));
+  assert.equal(js(logic.groupInstalled([m('x', 'lora', { installed: true })], [], ROOT)).lora[0].generate, null);
+  assert.equal(logic.usedByLine({ users: 'oops' }), 'Not used by anything we know of');
+  const bad = m('realvisxl-v4', 'checkpoint', { style: 7, description: 9 });
+  assert.equal(logic.chipOf({ model: bad }).text, 'Base model');
+  assert.ok(logic.describe(bad));
+});
+test('base rows show Recommended or their style, other rows keep their type', () => {
+  const chip = x => js(logic.chipOf({ model: x }));
+  assert.deepEqual(chip(m('realvisxl-v5', 'checkpoint', { style: 'Photo' })), { text: 'Recommended', accent: true });
+  assert.equal(chip(m('pony-xl', 'checkpoint', { style: 'Characters' })).text, 'Characters');
+  assert.equal(chip(m('flux1-dev', 'checkpoint', { style: null })).text, 'Base model');
+  assert.equal(chip(m('sdxl-vae', 'vae')).text, 'VAE');
+});
+test('every installed row gets a plain line by type', () => {
+  assert.equal(logic.describe(m('a', 'vae', { category: 'SDXL' })), "Turns the model's result into a picture you can see. For SDXL.");
+  assert.equal(logic.describe(m('sd3-clip-g', 'text_encoder')), 'Reads your prompt for Components.'.replace('Components', js(context.modelFamilyFor(m('sd3-clip-g', 'text_encoder')).title)));
+  assert.match(logic.describe(m('c', 'controlnet')), /steer the pose/);
+  assert.match(logic.describe(m('u', 'upscale')), /bigger and sharper/);
+  assert.match(logic.describe(m('l', 'lora')), /^A small add-on for .* models\.$/);
+  assert.equal(logic.describe(m('d', 'text_encoder', { description: 'Writes captions on your box, so no API key is needed.' })), 'Writes captions on your box, so no API key is needed.');
+});
+test('Generate sets pendingGenerateLora and opens Generate', () => {
+  const src = read('js/models.js');
+  assert.match(src, /case "generate": \{[^}]*window\.pendingGenerateLora = name;\s*window\.loadSection\("generate"\)/s);
+});
