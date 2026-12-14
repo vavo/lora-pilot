@@ -49,7 +49,7 @@ test('login loads saved settings before unlocking and opening a screen',async()=
 });
 
 test('saving a credential or shutdown defaults preserves edits in other settings groups',async()=>{
-  const {node,document}=dom();const themes=[{value:'dark',checked:false},{value:'light',checked:true}];const query=document.querySelectorAll;document.querySelectorAll=s=>s.includes('settings-theme')?themes:query(s);
+  const {node,document}=dom();const themes=[{value:'dark',checked:false,addEventListener(){}},{value:'light',checked:true,addEventListener(){}}];const query=document.querySelectorAll;document.querySelectorAll=s=>s.includes('settings-theme')?themes:query(s);
   const page=vm.createContext({window:{refreshControlPilotSettings(){throw Error('Must not reset appearance');}},document,URL,location:{origin:'http://localhost'},
     fetchJson:async path=>path==='/api/settings'?{theme:'light',shutdown_default_hours:0,comfy_access:{}}:{set:true}});
   lifecycle(page);

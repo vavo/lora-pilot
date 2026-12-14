@@ -6,7 +6,7 @@ import re
 import threading
 import time
 import tomllib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -177,12 +177,10 @@ def workspace_allocation(workspace, pod=None):
         return unavailable(RunpodError('invalid_response', 'RunPod returned incomplete feature information.'))
 
 
-def billing_today(identifier):
-    now = datetime.now(timezone.utc)
-    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+def billing_since(identifier, start, ttl=300):
     try:
         data = client.request('GET', '/billing/pods', params={'podId': resource_id(identifier),
-                              'startTime': start.isoformat(), 'bucketSize': 'hour'}, ttl=300)
+                              'startTime': start.isoformat(), 'bucketSize': 'hour'}, ttl=ttl)
         totals = (data.get('metadata') or {}).get('totals') or {}
         values = {key: amount(totals.get(field)) for key, field in
                   [('total_usd', 'totalAmount'), ('gpu_usd', 'gpuAmount'), ('cpu_usd', 'cpuAmount'), ('disk_usd', 'diskAmount')]}
@@ -193,6 +191,16 @@ def billing_today(identifier):
         return unavailable(error)
     except (AttributeError, TypeError, ValueError, OverflowError):
         return unavailable(RunpodError('invalid_response', 'RunPod returned incomplete feature information.'))
+
+
+def billing_today(identifier):
+    return billing_since(identifier, datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0))
+
+
+def billing_week(identifier):
+    """Total since 00:00 UTC six days ago: the last seven UTC days with today."""
+    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    return billing_since(identifier, today - timedelta(days=6))
 
 
 def summary(workspace):
@@ -211,7 +219,7 @@ def summary(workspace):
     return {'enabled': True, 'available': True, 'pod_id': identifier,
             'status': status if isinstance(status, str) and status in {'RUNNING', 'EXITED', 'ERROR', 'TERMINATED', 'PROVISIONING', 'STARTING'} else 'UNKNOWN',
             'hourly_usd': rate, 'session_estimate_usd': estimate,
-            'storage': workspace_allocation(workspace, pod), 'billing': billing_today(identifier)}
+            'storage': workspace_allocation(workspace, pod), 'billing': billing_today(identifier), 'billing_week': billing_week(identifier)}
 
 
 def create_router(workspace):

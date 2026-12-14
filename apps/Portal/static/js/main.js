@@ -26,7 +26,7 @@ const viewMap = {
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
   dpipe: { view: "/views/dpipe.html?v=20261208x", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },
-  settings: { view: "/views/settings.html?v=20261205e", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
+  settings: { view: "/views/settings.html?v=20261214c", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
   support: { view: "/views/support.html", init: screen => window.initSupport && window.initSupport(screen) },
 };
 
@@ -126,8 +126,9 @@ window.applyControlPilotUiSettings = function (settings = {}) {
       ...settings,
     };
   }
-  setTheme(settings && settings.theme);
-  if (typeof settings.sidebar_compact === "boolean" && isDesktopLayout()) {
+  // A partial update (only the sidebar) leaves the theme as it is.
+  if (!settings || typeof settings !== "object" || "theme" in settings) setTheme(settings && settings.theme);
+  if (typeof settings?.sidebar_compact === "boolean" && isDesktopLayout()) {
     setSidebarCompact(!!settings.sidebar_compact);
   }
   setCopilotSectionVisibility(currentSection);
