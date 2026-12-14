@@ -371,9 +371,12 @@ def create_training_config(
     cfg = _clean_toml_dict(cfg)
     config_dir.mkdir(parents=True, exist_ok=True)
     out = config_dir / "training_config.toml"
-    out = _resolve_under_root(str(out), root=CONFIG_DIR, field="training config path")
+    resolved = os.path.realpath(str(out))
+    if not resolved.startswith(os.path.join(os.path.realpath(CONFIG_DIR), "")) or resolved != str(out):
+        raise HTTPException(status_code=400, detail="Invalid training config destination")
     content = toml.dumps(cfg).encode("utf-8")
-    out.write_bytes(content)
+    with open(resolved, "wb") as f:
+        f.write(content)
     return out, content
 
 

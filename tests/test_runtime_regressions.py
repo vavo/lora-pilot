@@ -100,6 +100,17 @@ class DiffusionPipeRunTests(unittest.TestCase):
                 self.assertFalse((self.root / "missing").exists())
                 target.unlink()
 
+    def test_saved_config_cannot_redirect_to_another_config(self):
+        other = dpipe.CONFIG_DIR / "other.toml"
+        other.write_text("unchanged")
+        (dpipe.CONFIG_DIR / "training_config.toml").symlink_to(other)
+        with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+            with self.assertRaises(dpipe.HTTPException) as error:
+                dpipe.start_training(self.request)
+        self.assertEqual(error.exception.status_code, 400)
+        self.spawn.assert_not_called()
+        self.assertEqual(other.read_text(), "unchanged")
+
     def test_launch_uses_generated_config_even_if_saved_file_changes(self):
         create = dpipe.create_training_config
         generated = []
@@ -114,7 +125,9 @@ class DiffusionPipeRunTests(unittest.TestCase):
         with patch.object(dpipe, "create_training_config", side_effect=change_saved_config), \
                 patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
             response = dpipe.start_training(self.request)
-        self.assertEqual(Path(response["config"]).read_bytes(), b"changed = true")
+        saved = dpipe.CONFIG_DIR / "training_config.toml"
+        self.assertEqual(response["config"], str(saved.resolve()))
+        self.assertEqual(saved.read_bytes(), b"changed = true")
         self.assertEqual((dpipe.OUTPUT_DIR / "lp_training_config.toml").read_bytes(), generated[0])
 
     def test_launch_config_replaces_only_its_own_entry(self):
