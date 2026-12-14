@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- Updated FastAPI to 0.139.2. In 0.139.0, a request that arrived while another thread built the routes could get 404 "Not Found". This made `test_d2_breaking` fail now and then in CI. `tests/test_route_threads.py` sends parallel first requests and checks that each one finds its route.
+
 - Models, Installed tab, now reads like the v6 design. A base model shows a chip for its look after its name: "Photo", "All-round", "Cinematic", "Characters", "Fast", "Small", "Film", "Art" or "Cartoon". RealVisXL v5 shows "Recommended". Every other row has a plain one-line description, for example "Reads your prompt for FLUX." for a text encoder. The LoRAs group now lists every LoRA file, also the files that no catalog entry owns. Each has a "Trained here" or "Downloaded" chip, a "Generate" button and Delete. "Generate" opens Generate with that LoRA in the chain. When Models cannot read what uses a file, the row shows no chip. Training adapters stay under Other files, with no Generate. `GET /api/models` adds `style` to each entry, `null` when it has none.
 
 - The Captions stage now supports filtering, bulk edits, individual retries and undoing trigger changes. TagPilot shows "Continue to Runs" once every image has a caption. The status bar reports captioner downloads and any issues blocking Runs. The bundled TagPilot also preserves nested ZIP folders and rejects unsafe paths.

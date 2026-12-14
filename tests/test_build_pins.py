@@ -286,7 +286,7 @@ class BuildPinTests(unittest.TestCase):
 
     def test_runtime_service_dependencies_are_pinned(self):
         expected = {
-            "FASTAPI_VERSION": "0.139.0",
+            "FASTAPI_VERSION": "0.139.2",
             "UVICORN_VERSION": "0.50.0",
             "PYDANTIC_VERSION": "2.13.4",
             "PYTHON_MULTIPART_VERSION": "0.0.32",
@@ -335,7 +335,7 @@ class BuildPinTests(unittest.TestCase):
                 "ACCELERATE_VERSION": "1.14.0",
                 "HF_HUB_VERSION": "1.19.0",
                 "HF_TRANSFER_VERSION": "0.1.9",
-                "FASTAPI_VERSION": "0.139.0",
+                "FASTAPI_VERSION": "0.139.2",
                 "UVICORN_VERSION": "0.50.0",
                 "PYDANTIC_VERSION": "2.13.4",
                 "PYTHON_MULTIPART_VERSION": "0.0.32",
