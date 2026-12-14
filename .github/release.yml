@@ -1,0 +1,12 @@
+changelog:
+  categories:
+    - title: Bug fixes
+      labels: [bug]
+    - title: Features and improvements
+      labels: [enhancement]
+    - title: Documentation
+      labels: [documentation]
+    - title: Maintenance
+      labels: [maintenance, "area: github"]
+    - title: Other changes
+      labels: ["*"]

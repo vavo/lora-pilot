@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a specific improvement to an existing workflow or describe a new use case.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For early ideas, start in [Discussions](https://github.com/vavo/lora-pilot/discussions/categories/ideas).
+        Check the [roadmap](https://github.com/vavo/lora-pilot/wiki/Roadmap) and existing requests before submitting.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the workflow and where it gets difficult.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would a successful result look like?
+      description: Give an example that someone could use to check the change.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Workarounds and related discussions
+      description: Include any current workaround and links to relevant public discussions.
