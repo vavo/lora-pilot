@@ -6,6 +6,7 @@ import hmac
 import importlib.util
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -331,6 +332,8 @@ class ControlPilotUiSettingsRequest(BaseModel):
     copilot_bubble: Optional[bool] = None
     # A model id (string) or null. Any other type is a 400.
     starting_base_model: Any = None
+    # A positive number of dollars or null (off). Any other type is a 400.
+    spending_reminder_usd: Any = None
 
 
 class ControlPilotShutdownDefaultsRequest(BaseModel):
@@ -413,7 +416,13 @@ def _default_controlpilot_settings() -> dict:
         "shutdown_default_mins": 1,
         "shutdown_default_secs": 0,
         "copilot_allow_all_urls": False,
+        "spending_reminder_usd": None,
     }
+
+
+def _valid_spending_reminder(value) -> bool:
+    # The range check comes first: math.isfinite cannot convert a huge int and raises OverflowError.
+    return type(value) in (int, float) and 0 < value <= 1_000_000 and math.isfinite(value)
 
 
 def _read_controlpilot_settings() -> dict:
@@ -446,6 +455,8 @@ def _read_controlpilot_settings() -> dict:
                         pass
                 if isinstance(data.get("copilot_allow_all_urls"), bool):
                     settings["copilot_allow_all_urls"] = data["copilot_allow_all_urls"]
+                if _valid_spending_reminder(data.get("spending_reminder_usd")):
+                    settings["spending_reminder_usd"] = data["spending_reminder_usd"]
         except Exception:
             pass
     return settings
@@ -498,6 +509,8 @@ def _write_controlpilot_settings(settings: dict) -> None:
     payload["shutdown_default_mins"] = max(0, int(settings.get("shutdown_default_mins", 1) or 0))
     payload["shutdown_default_secs"] = max(0, int(settings.get("shutdown_default_secs", 0) or 0))
     payload["copilot_allow_all_urls"] = bool(settings.get("copilot_allow_all_urls", False))
+    reminder = settings.get("spending_reminder_usd")
+    payload["spending_reminder_usd"] = reminder if _valid_spending_reminder(reminder) else None
     _write_private_text(CONTROLPILOT_SETTINGS_PATH, json.dumps(payload, indent=2) + "\n")
 
 
@@ -2094,6 +2107,7 @@ def get_controlpilot_settings(request: Request):
         "shutdown_default_mins": int(settings.get("shutdown_default_mins", 1) or 0),
         "shutdown_default_secs": int(settings.get("shutdown_default_secs", 0) or 0),
         "copilot_allow_all_urls": bool(settings.get("copilot_allow_all_urls", False)),
+        "spending_reminder_usd": settings.get("spending_reminder_usd"),
         "jupyter_token_set": bool(_read_secret_env_var("JUPYTER_TOKEN")),
         "jupyter_allow_origin_pat": _read_secret_env_var("JUPYTER_ALLOW_ORIGIN_PAT"),
     }
@@ -2227,9 +2241,14 @@ def set_controlpilot_ui_settings(payload: ControlPilotUiSettingsRequest):
         if start is not None and not (isinstance(start, str) and len(start.strip()) <= 200):
             raise HTTPException(status_code=400, detail="starting_base_model must be a model id or null")
         updates["starting_base_model"] = start.strip() or None if isinstance(start, str) else None
+    if "spending_reminder_usd" in payload.model_fields_set:
+        reminder = payload.spending_reminder_usd
+        if reminder is not None and not _valid_spending_reminder(reminder):
+            raise HTTPException(status_code=400, detail="spending_reminder_usd must be a positive number or null")
+        updates["spending_reminder_usd"] = reminder
     settings = _merge_controlpilot_settings(updates)
     return {"status": "ok", **{key: settings[key] for key in (
-        "theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble")}}
+        "theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble", "spending_reminder_usd")}}
 
 
 @app.post("/api/settings/shutdown-defaults")

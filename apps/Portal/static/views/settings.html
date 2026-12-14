@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="/css/settings.css?v=20261205b" />
+<link rel="stylesheet" href="/css/settings.css?v=20261214b" />
 <div class="set-page">
   <a id="settings-back-models" class="journey-link settings-return" href="#models" hidden>Back to Models</a>
   <header class="set-ph"><h1>Settings</h1><p>Only what you might need to change.</p></header>
@@ -43,7 +43,10 @@
         <input id="settings-copilot-allow-urls" class="svc-switch" type="checkbox" role="switch" />
       </div>
     </section>
-    <div class="settings-savebar"><span id="settings-ui-status" class="settings-status" role="status">Changes apply when you save.</span><button id="settings-ui-save" class="btn primary" type="button">Save preferences</button></div>
+    <section class="settings-card">
+      <div class="settings-head"><h2>Help icons<span class="tipw"><button type="button" class="tip" aria-label="About Help icons" aria-describedby="tip-help-icons"></button><span class="tipp" id="tip-help-icons" role="tooltip">The small (i) icons next to settings and tools. Hover, focus or tap one to read a short explanation.</span></span></h2><p>Every setting and tool has a small (i) icon. Hover it, or tap it on a phone.</p></div>
+    </section>
+    <p id="settings-ui-status" class="settings-status settings-autosave" role="status">Changes save as you make them.</p>
   </section>
 
   <section id="settings-panel-storage" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-storage" hidden>
@@ -52,16 +55,22 @@
         <div class="settings-head settings-head-row"><div><h2>Storage<span class="tipw"><button type="button" class="tip" aria-label="About Storage" aria-describedby="tip-storage"></button><span class="tipp" id="tip-storage" role="tooltip">Everything you make lives in /workspace. On a RunPod pod, that folder is the persistent volume and it survives a restart.</span></span></h2><p>See what uses your workspace.</p></div><button id="storage-scan" type="button" class="btn secondary">Refresh storage</button></div>
         <div class="storage-capacity-summary"><span id="storage-disk" class="settings-note"></span><div id="storage-capacity-meter" class="storage-meter" data-state="unknown" role="img" aria-label="Storage usage unavailable"><i></i></div></div>
         <p id="storage-status" class="settings-status" role="status"></p><div id="storage-error"></div>
-        <div id="storage-categories" class="storage-categories"></div>
-        <p class="settings-note">Category totals are file sizes, excluding symbolic links and duplicate hard links. Allocation comes from RunPod when available, with measured workspace usage and unknown whole-volume free space. A manually configured allocation estimates remaining space; shared filesystem totals stay hidden. Model storage may use another mount.</p>
+        <details class="settings-details"><summary>How this is measured</summary><p class="settings-note">Category totals are file sizes, excluding symbolic links and duplicate hard links. Allocation comes from RunPod when available, with measured workspace usage and unknown whole-volume free space. A manually configured allocation estimates remaining space; shared filesystem totals stay hidden. Model storage may use another mount.</p></details>
       </section>
       <section class="settings-card">
+        <div class="settings-head"><h2>Where the space goes</h2></div>
+        <div id="storage-categories" class="storage-rows"></div>
+      </section>
+      <details class="settings-card storage-fold" id="storage-fold">
+        <summary><span><strong>Free up space</strong><span class="settings-note">Review private copies and checkpoints from finished runs.</span></span></summary>
+        <div class="storage-fold-body">
         <div class="settings-head"><h2>Review cleanup<span class="tipw"><button type="button" class="tip" aria-label="About cleanup" aria-describedby="tip-cleanup"></button><span class="tipp" id="tip-cleanup" role="tooltip">Nothing is selected for you. Cleanup removes only private copies and checkpoints from finished guided runs. Your original datasets stay.</span></span></h2><p>Choose individual checkpoints or the private dataset copies and training caches from finished runs. Nothing is selected automatically. Deleted checkpoints will no longer be available to download or compare from that run.</p></div>
         <p class="settings-note">Original datasets, shared models, general application caches and run history stay protected here. Manage other outputs in <a href="#gallery" data-open-section="gallery">Gallery</a> and installed models in <a href="#models" data-open-section="models">Models</a>. Stop other workloads before cleanup.</p>
         <div class="settings-row"><div class="field"><label for="storage-search">Find cleanup items</label><input id="storage-search" type="search" class="input" placeholder="Run or checkpoint name" /></div><div class="field"><label for="storage-filter">Type</label><select id="storage-filter" class="select"><option value="">All types</option><option>Checkpoint</option><option>Dataset snapshot</option><option>Training caches</option></select></div></div>
         <p id="storage-count" class="settings-note"></p><div id="storage-items"></div>
         <div class="settings-row storage-actions"><span id="storage-selected" class="settings-note">No files selected.</span><button id="storage-review" class="btn primary" type="button" disabled>Review selected cleanup</button></div>
-      </section>
+        </div>
+      </details>
       <dialog id="storage-review-dialog" class="workspace-diagnostics" aria-labelledby="storage-review-title">
         <h2 id="storage-review-title">Confirm cleanup</h2><p id="storage-review-total"></p><div id="storage-review-items"></div>
         <p>Removal is permanent. The list above was checked against current files and workloads. ControlPilot checks it again before removing anything. Empty folders may remain.</p>
@@ -143,8 +152,17 @@
         <dt>Hourly rate</dt><dd id="settings-spend-rate">–</dd>
         <dt>This session</dt><dd id="settings-spend-session">–</dd>
         <dt>Billed today</dt><dd id="settings-spend-today">–</dd>
+        <dt>Last 7 days</dt><dd id="settings-spend-week">–</dd>
       </dl>
       <p id="settings-spend-status" class="settings-status" role="status">Loading…</p>
+    </section>
+    <section class="settings-card">
+      <div class="settings-head"><h2>Spending reminder<span class="tipw"><button type="button" class="tip" aria-label="About the spending reminder" aria-describedby="tip-reminder"></button><span class="tipp" id="tip-reminder" role="tooltip">Shows a note in the bar at the top when this session costs more than this. It never stops anything.</span></span></h2><p>A note in the status bar when a session passes this amount. Nothing is stopped.</p></div>
+      <div class="settings-row">
+        <label class="svc-autostart"><input id="settings-reminder-on" class="svc-switch" type="checkbox" role="switch" /><span>Remind me</span></label>
+        <span class="settings-dollar">$</span><input id="settings-reminder-usd" class="input" type="number" min="0.01" step="any" value="5" aria-label="Reminder amount in dollars" /><span class="settings-note">per session</span>
+      </div>
+      <p id="settings-reminder-status" class="settings-status" role="status"></p>
     </section>
     <section class="settings-card">
       <div class="settings-head"><h2>Shutdown defaults</h2><p>These values prefill the Dashboard shutdown scheduler. Saving them does not start a shutdown.</p></div>

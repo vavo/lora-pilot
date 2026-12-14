@@ -71,5 +71,5 @@ test('a stale pinned card drops "Safe to leave"; a saved starting model that is 
   const loras = read('loras'), settings = read('settings');
   assert.match(loras, /L\.error \? null : h\("span", \{class: "lp-safe"/);
   assert.match(settings, /\(not installed; Generate uses Automatic\)/);
-  assert.match(settings, /els\.startModel\.value = typeof saved === "string" && saved \? saved : ""/);
+  assert.match(settings, /els\.startModel\.value = typeof current === "string" && current \? current : ""/);
 });
