@@ -100,15 +100,29 @@ class DiffusionPipeRunTests(unittest.TestCase):
                 self.assertFalse((self.root / "missing").exists())
                 target.unlink()
 
+    def test_launch_uses_generated_config_even_if_saved_file_changes(self):
+        create = dpipe.create_training_config
+        generated = []
+
+        def change_saved_config(**kwargs):
+            result = create(**kwargs)
+            saved = dpipe.CONFIG_DIR / "training_config.toml"
+            generated.append(saved.read_bytes())
+            saved.write_bytes(b"changed = true")
+            return result
+
+        with patch.object(dpipe, "create_training_config", side_effect=change_saved_config), \
+                patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+            response = dpipe.start_training(self.request)
+        self.assertEqual(Path(response["config"]).read_bytes(), b"changed = true")
+        self.assertEqual((dpipe.OUTPUT_DIR / "lp_training_config.toml").read_bytes(), generated[0])
+
     def test_launch_config_replaces_only_its_own_entry(self):
-        source = dpipe.CONFIG_DIR / "training_config.toml"
-        source.write_text("steps = 10")
         target = dpipe.OUTPUT_DIR / "lp_training_config.toml"
-        self.assertEqual(dpipe._materialize_training_config(source), target.resolve())
+        self.assertEqual(dpipe._materialize_training_config(b"steps = 10"), target.resolve())
         other = self.root / "previous"
         other.hardlink_to(target)
-        source.write_text("steps = 20")
-        dpipe._materialize_training_config(source)
+        dpipe._materialize_training_config(b"steps = 20")
         self.assertEqual(target.read_text(), "steps = 20")
         self.assertEqual(other.read_text(), "steps = 10")
 

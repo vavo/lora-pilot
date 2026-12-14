@@ -211,7 +211,7 @@ def _resolve_training_model_path(raw_value: str, *, field: str) -> Path:
     return _resolve_local_path(raw_value, field=field)
 
 
-def _materialize_training_config(training_cfg: Path) -> Path:
+def _materialize_training_config(content: bytes) -> Path:
     safe_cfg = OUTPUT_DIR.resolve() / "lp_training_config.toml"
     if safe_cfg.is_symlink():
         raise HTTPException(status_code=409, detail="Training config destination cannot be a symbolic link")
@@ -219,7 +219,7 @@ def _materialize_training_config(training_cfg: Path) -> Path:
     tmp = tempfile.NamedTemporaryFile(dir=safe_cfg.parent, delete=False)
     try:
         with tmp:
-            tmp.write(training_cfg.read_bytes())
+            tmp.write(content)
         os.replace(tmp.name, safe_cfg)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -304,7 +304,7 @@ def create_training_config(
     wandb_run_name: Optional[str],
     wandb_tracker_name: Optional[str],
     wandb_api_key: Optional[str],
-) -> Path:
+) -> tuple[Path, bytes]:
     output_dir = _resolve_under_root(str(output_dir), root=OUTPUT_DIR, field="output_dir")
     config_dir = _resolve_under_root(str(config_dir), root=CONFIG_DIR, field="config_dir")
     dataset_config_path = _resolve_under_root(str(dataset_config_path), root=CONFIG_DIR, field="dataset config path")
@@ -372,9 +372,9 @@ def create_training_config(
     config_dir.mkdir(parents=True, exist_ok=True)
     out = config_dir / "training_config.toml"
     out = _resolve_under_root(str(out), root=CONFIG_DIR, field="training config path")
-    with out.open("w") as f:
-        toml.dump(cfg, f)
-    return out
+    content = toml.dumps(cfg).encode("utf-8")
+    out.write_bytes(content)
+    return out, content
 
 
 class TrainRequest(BaseModel):
@@ -558,7 +558,7 @@ def _start_training(req: TrainRequest):
         frame_buckets=frames,
         ar_buckets=arb,
     )
-    training_cfg = create_training_config(
+    training_cfg, training_content = create_training_config(
         output_dir=out_dir,
         config_dir=cfg_dir,
         dataset_config_path=dataset_cfg,
@@ -615,7 +615,7 @@ def _start_training(req: TrainRequest):
     if not alias.is_symlink():
         alias.symlink_to(out_dir, target_is_directory=True)
 
-    safe_training_cfg = _materialize_training_config(training_cfg)
+    safe_training_cfg = _materialize_training_config(training_content)
     cmd = [
         str(deepspeed_bin),
         f"--num_gpus={NUM_GPUS}",
