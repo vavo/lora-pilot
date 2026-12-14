@@ -16,12 +16,12 @@ const img = (checkpoint, prompt_index) => ({checkpoint, prompt_index, url: `/pro
 const text = B => B.root.textContent;
 const samples = (B, id = RUN) => pending(B.calls, `/api/training/runs/${id}/samples`);
 
-async function open(B, sub, {runs = [run(RUN)], detail = {artifacts: arts(3), timing: {elapsed_seconds: 720}}, chosen = false} = {}) {
+async function open(B, sub, {runs = [run(RUN)], detail = {artifacts: arts(3), timing: {elapsed_seconds: 720}}, chosen = false, extra = {}} = {}) {
   const route = {view: 'item', id: A, stage: 'train', ...(sub ? {sub} : {})};
   const shown = B.page.show(route, {screen: B.screen, shared: B.shared, go() {}});
   await settle();
   const ck = chosen ? {chosen: true, run_id: RUN, name: 'maya-000002.safetensors', file: 'x'} : {chosen: false, run_id: RUN, name: 'maya.safetensors'};
-  answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {status: 'ready', checkpoint: ck, checkpoint_count: 4, run_count: runs.length, latest_run: runs[0]}));
+  answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {status: 'ready', checkpoint: ck, checkpoint_count: 4, run_count: runs.length, latest_run: runs[0], ...extra}));
   await settle();
   answer(pending(B.calls, '/api/training/base-models')[0], {models: bases});
   await shown; await settle();
@@ -176,4 +176,26 @@ test('a make answer that arrives after leaving the page writes nothing', async (
   answer(post, state('queued', []));
   await settle();
   assert.equal(B.root.findAll(n => n.tagName === 'IMG').length, 0);
+});
+
+// vavo's review of #64: output_name robot-1, 18 numbered checkpoints and robot-1.safetensors.
+// The server marks the final file (final: true), samples it plus the newest 15, and the page must show the same 16.
+test('a final file with a numeric suffix is Final, and the grid shows the same 16 checkpoints as the server', async () => {
+  const B = boot();
+  const nums = Array.from({length: 18}, (_, i) => ({name: `robot-1-${String(i + 1).padStart(6, '0')}.safetensors`, size_bytes: 10, final: false}));
+  const artifacts = [...nums, {name: 'robot-1.safetensors', size_bytes: 10, final: true}];
+  const runs = [run(RUN, {spec: {output_name: 'robot-1', profile: 'regular', family: 'sdxl'}})];
+  await open(B, 'compare', {runs, detail: {artifacts, timing: {elapsed_seconds: 720}}, extra: {output_names: ['robot-1']}});
+  const served = ['robot-1.safetensors', ...nums.slice(3).map(a => a.name)];  // the server's 16: epochs 4-18 and the final file
+  answer(samples(B)[0], state('succeeded', served.flatMap(n => [0, 1, 2].map(i => img(n, i))), {request: {prompts: ['a', 'b', 'c']}}));
+  await settle();
+  const F = B.ctx.loraFlowLogic;
+  assert.equal(JSON.stringify(F.sampleCheckpoints(artifacts).map(a => a.name).sort()), JSON.stringify([...served].sort()));
+  assert.equal(F.checkpointLabel(artifacts[18]), 'Final');
+  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'col').map(n => n.textContent);
+  assert.equal(heads.length, 16);
+  assert.match(heads[0], /^Epoch 4/);
+  assert.match(heads[heads.length - 1], /^Final/);
+  assert.ok(!heads.some(h => /^Epoch (1|2|3)\b/.test(h)), heads.join('|'));
+  assert.equal(B.root.findAll(n => n.tagName === 'IMG').length, 48);
 });

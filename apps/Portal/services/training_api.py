@@ -79,8 +79,9 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
     def artifacts(run):
         paths = artifact_paths(run)
         final_names = {run['spec']['output_name'] + '.safetensors', Path(run['output_dir']).name + '.safetensors'}
+        # final marks the run's own output file, so a name like robot-1.safetensors is never read as epoch 1.
         return [dict(name=name, size_bytes=paths[name].stat().st_size,
-                     in_output=paths[name].parent == Path(run['output_dir']))
+                     in_output=paths[name].parent == Path(run['output_dir']), final=name in final_names)
                 for name in sorted(paths, key=lambda name: (name in final_names, checkpoint_order(name)))]
 
     def public(run, detail=False):

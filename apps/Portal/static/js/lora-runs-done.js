@@ -104,7 +104,7 @@ window.loraRunsDone = function (core) {
       const chosen = !!it.checkpoint?.chosen, cmp = F().routeHash(it.id, "train", "compare");
       const gated = gate(detail);
       const cards = gated ? null : h("div", {class: "lw-cks"}, arts.slice(0, F().CARD_MAX).map(art => {
-        const on = chosenName(run, it) === art.name, label = F().checkpointLabel(art.name);
+        const on = chosenName(run, it) === art.name, label = F().checkpointLabel(art);
         return h("div", {class: `lw-ck${on ? " is-chosen" : ""}`, "data-checkpoint": art.name},
           h("div", {class: "lw-ck-h"}, h("strong", {text: label}), on ? h("span", {class: "lp-status ok", text: "Chosen"}) : null),
           h("div", {class: "lw-ck-ims"}, F().sampleImages(C.state, art.name).map((m, i) => m
@@ -135,18 +135,18 @@ window.loraRunsDone = function (core) {
       let table = null;
       if (!gated) {
         const on = a => chosen === a.name ? "is-chosen" : "";
-        const head = h("tr", {}, h("td", {}), cks.map(a => h("th", {scope: "col", class: on(a)}, label(a.name), chosen === a.name ? [" ", h("span", {class: "lp-status ok", text: "Chosen"})] : null)));
+        const head = h("tr", {}, h("td", {}), cks.map(a => h("th", {scope: "col", class: on(a)}, label(a), chosen === a.name ? [" ", h("span", {class: "lp-status ok", text: "Chosen"})] : null)));
         const rows = prompts.map((text, pi) => h("tr", {}, h("th", {scope: "row", class: "lw-cmp-pr"}, h("span", {class: "mono", text})),
           cks.map(a => { const m = F().sampleImages(C.state, a.name, prompts.length)[pi]; return h("td", {class: on(a)}, m
-            ? h("a", {href: m.url, target: "_blank", rel: "noopener"}, h("img", {src: m.url, alt: `${label(a.name)}, prompt ${pi + 1}`, loading: "lazy"}))
+            ? h("a", {href: m.url, target: "_blank", rel: "noopener"}, h("img", {src: m.url, alt: `${label(a)}, prompt ${pi + 1}`, loading: "lazy"}))
             : miss("lw-cmp-im")); })));
-        const foot = h("tr", {}, h("td", {}), cks.map(a => h("td", {class: on(a)}, h("button", {type: "button", class: "btn", "data-focus": `use-${a.name}`, disabled: chosen === a.name, text: chosen === a.name ? "Chosen" : "Use this checkpoint", "aria-label": `Use ${label(a.name)}`, on: {click: () => opts.pick(run, a)}}))));
+        const foot = h("tr", {}, h("td", {}), cks.map(a => h("td", {class: on(a)}, h("button", {type: "button", class: "btn", "data-focus": `use-${a.name}`, disabled: chosen === a.name, text: chosen === a.name ? "Chosen" : "Use this checkpoint", "aria-label": `Use ${label(a)}`, on: {click: () => opts.pick(run, a)}}))));
         table = h("div", {class: "lw-cmpwrap", "data-focus": "cmpwrap"}, h("table", {class: "lw-cmp"}, h("thead", {}, head), h("tbody", {}, rows), h("tfoot", {}, foot)));
       }
       return [
         h("nav", {class: "lw-crumb", "aria-label": "Back"}, h("a", {href: F().routeHash(it.id, "train"), text: "‹ Back to the run"})),
         h("div", {class: "lw-sechead"}, h("h2", {text: "Compare checkpoints"}),
-          chosen ? h("a", {class: "btn primary", href: F().routeHash(it.id, "test"), text: `Test ${label(chosen)}`}) : null),
+          chosen ? h("a", {class: "btn primary", href: F().routeHash(it.id, "test"), text: `Test ${label((detail.artifacts || []).find(a => a && a.name === chosen) || chosen)}`}) : null),
         h("p", {class: "lw-lead", text: `Same 3 prompts and seeds on each checkpoint. Early ones are loose; later ones follow your subject more tightly but can overcook. Pick where it looks like ${it.kind === "style" ? "the style" : "your subject"} without losing variety.`}),
         C.msg && !gated ? h("p", {class: "lp-err", role: "alert", text: C.msg}) : null,
         gated, table];

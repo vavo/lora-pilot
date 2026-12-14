@@ -117,13 +117,17 @@
   // Guided training saves "name-step00000200.safetensors" every 200 steps; other trainers save
   // "name-000008.safetensors" per epoch. "name.safetensors" is the final file.
   const CHECKPOINT = /-(step)?(\d+)\.safetensors$/;
-  function checkpointLabel(name) {
-    const m = String(name).match(CHECKPOINT);
+  // A checkpoint is an artifact {name, final} or a bare file name. The server marks the run's own output file
+  // final: true, so "robot-1.safetensors" is the final file, not epoch 1. A bare name falls back to the name pattern.
+  const ckName = a => String(typeof a === "object" && a !== null ? a.name : a);
+  const isFinal = a => typeof a === "object" && a !== null && typeof a.final === "boolean" ? a.final : !CHECKPOINT.test(ckName(a));
+  function checkpointLabel(a) {
+    const m = isFinal(a) ? null : ckName(a).match(CHECKPOINT);
     return m ? `${m[1] ? "Step" : "Epoch"} ${Number(m[2])}` : "Final";
   }
-  // Newest first, the final file on top.
+  // Newest first, the final file on top: the same order as the server, which samples the last 16 of it reversed.
   function sortCheckpoints(artifacts) {
-    const rank = a => { const m = String(a.name).match(CHECKPOINT); return m ? Number(m[2]) : Infinity; };
+    const rank = a => { const m = isFinal(a) ? null : ckName(a).match(CHECKPOINT); return m ? Number(m[2]) : Infinity; };
     return [...artifacts].sort((a, b) => rank(b) - rank(a) || String(a.name).localeCompare(String(b.name)));
   }
   // Runs of this LoRA, oldest first, numbered from 1.

@@ -68,6 +68,25 @@ class RunsFinishedTests(unittest.TestCase):
         with patch('apps.Portal.services.training_api.comfy', return_value={'queue_running': [], 'queue_pending': []}):
             self.assertEqual(self.client.post(self.prefix + '/samples/reset').status_code, 200)
 
+    def test_final_file_with_a_numeric_suffix_is_marked_and_sampled_with_the_newest_15(self):
+        """vavo's review of #64: output_name robot-1 makes robot-1.safetensors look like epoch 1 by its name."""
+        self.run['spec']['output_name'] = 'robot-1'
+        self.queue.save(self.run)
+        for name in self.names:
+            self.artifact.with_name(name).unlink()
+        self.artifact.unlink()
+        names = [f'robot-1-{n:06d}.safetensors' for n in range(1, 19)] + ['robot-1.safetensors']
+        for name in names:
+            self.artifact.with_name(name).write_bytes(name.encode())
+        self.registry['LoraLoader']['input']['required']['lora_name'] = [[f'ControlPilot/{self.run["id"]}/{n}' for n in names]]
+        detail = self.client.get(self.prefix).json()['artifacts']
+        self.assertEqual([a['name'] for a in detail if a['final']], ['robot-1.safetensors'])
+        self.assertEqual(detail[-1]['name'], 'robot-1.safetensors')
+        self.assertEqual(self.post().status_code, 200)
+        state = json.loads((self.queue.directory(self.run['id']) / 'samples.json').read_text())
+        sampled = sorted({o['checkpoint'] for o in state['outputs']})
+        self.assertEqual(sampled, sorted(names[3:]))
+
     def test_history_without_outputs_fails_with_a_message(self):
         self.post()
         with patch('apps.Portal.services.training_api.comfy', return_value={'job': {'status': {'completed': True}}}):

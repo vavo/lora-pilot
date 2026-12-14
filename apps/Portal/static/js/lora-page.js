@@ -541,7 +541,7 @@
     }
     async function pick(run, art) {
       S.msg = ""; S.error = "";
-      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art.name)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
+      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
       catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
       drawAll();
     }
@@ -577,9 +577,9 @@
         else body.push(h("ul", {class: "lw-cps"}, arts.map(art => {
           const chosen = it.checkpoint?.chosen && it.checkpoint.run_id === run.id && it.checkpoint.name === art.name;
           return h("li", {class: `lw-cp${chosen ? " is-chosen" : ""}`, "data-checkpoint": art.name},
-            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art.name)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
-            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
-              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
+            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
+            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
+              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
         })));
       }
       return h("div", {class: "lw-run", "data-run": run.id}, head, body);
@@ -683,7 +683,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a) === "Final" ? "Last" : F().checkpointLabel(a).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),
