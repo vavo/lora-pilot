@@ -12,10 +12,15 @@ window.loraBuildStage = function (core) {
 
   // The generate form: a description, a count and a style. g is the form state; the caller owns where it shows.
   // It works out what the first build needs from /preflight. A warning there never stops Start: the server downloads missing models itself.
-  function genState(extra = {}) { return {prompt: "", count: "30", style: "photo", pf: null, pfError: "", pfSeq: 0, ...extra}; }
+  function genState(extra = {}) { return {prompt: "", count: "30", style: "photo", pf: null, hourly: null, pfError: "", pfSeq: 0, ...extra}; }
   async function loadPreflight(g, page, redraw) {
     const seq = ++g.pfSeq, style = g.style;
-    g.pf = null; g.pfError = ""; redraw();
+    g.pf = null; g.hourly = null; g.pfError = ""; redraw();
+    // The pod price is optional: off RunPod, or when the read fails, the cost row is left out.
+    page.screen.json("/api/runpod/status").then(r => r?.hourly_usd, () => null).then(hourly => {
+      if (cur() !== page || !page.screen.active || seq !== g.pfSeq) return;
+      g.hourly = hourly; redraw();
+    });
     try {
       const pf = await page.screen.json(`/api/dataset-builder/preflight?source=prompt&style=${encodeURIComponent(style)}`);
       if (cur() !== page || !page.screen.active || seq !== g.pfSeq) return;
@@ -39,12 +44,15 @@ window.loraBuildStage = function (core) {
     }
     paint();
     let pf = null;
-    const missing = Array.isArray(g.pf?.missing) ? g.pf.missing.filter(m => typeof m === "string") : [], problems = Array.isArray(g.pf?.problems) ? g.pf.problems.filter(m => typeof m === "string") : [];
+    const problems = Array.isArray(g.pf?.problems) ? g.pf.problems.filter(m => typeof m === "string") : [];
+    const view = g.pf ? F().preflightView(g.pf, {count: F().countProblem(g.count) ? 0 : Number(g.count), hourly_usd: g.hourly}) : null;
     if (g.pfError) pf = h("p", {class: "lp-note", role: "status", text: `Could not check what is needed. ${g.pfError} You can still start.`});
     else if (!g.pf) pf = h("p", {class: "lp-note", role: "status", text: "Checking what is needed…"});
-    else if (missing.length) pf = h("p", {class: "lp-note", role: "status", text: `${P.sh.plural(missing.length, "model is", "models are")} missing: ${missing.join(", ")}. They download first when you start. That adds time, once.`});
+    else if (view.kind === "download") pf = h("div", {class: "lw-dl", role: "status"}, h("strong", {text: view.title}), h("small", {class: "lw-faint", text: view.sub}),
+      h("ul", {class: "lw-dl-rows"}, view.rows.map(r => h("li", {}, h("span", {}, h("b", {text: r.name}), r.why ? h("small", {class: "lw-faint", text: r.why}) : null), h("span", {class: "lw-dl-size", text: r.size})))),
+      h("dl", {class: "lw-dl-lines"}, view.lines.flatMap(l => [h("dt", {text: l.label}), h("dd", {class: l.tone === "bad" ? "lp-err" : "", text: l.text})])));
     else if (problems.length) pf = h("p", {class: "lp-note", role: "status", text: `${problems.join(" ")} Start may fail until this is fixed.`});
-    else pf = h("p", {class: "lp-note", role: "status", text: "The models for this are installed."});
+    else pf = h("div", {class: "lw-dl", role: "status"}, h("p", {class: "lp-note", text: view.text}), view.lines.length ? h("dl", {class: "lw-dl-lines"}, view.lines.flatMap(l => [h("dt", {text: l.label}), h("dd", {text: l.text})])) : null);
     return h("div", {class: "lw-gen"},
       h("div", {class: "lw-field lw-field-first"}, h("label", {class: "lw-label", for: `${ids}-prompt`, text: "Describe your subject"}), prompt,
         h("small", {class: "lw-faint", text: "We make 4 takes of this look. You pick one, check 3 trial images, then we make the rest."})),

@@ -693,6 +693,24 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertIn('Start ComfyUI in Services', result['problems'])
         self.assertEqual(set(self.builder.missing_models('photo')), set(result['missing']) - {'realvisxl-v5'})
 
+    def test_preflight_lists_downloads_with_size_and_disk(self):
+        self.missing.stop()
+        with patch.object(self.builder, 'request', return_value={}), \
+             patch('apps.Portal.services.dataset_builder.validate_graph'):
+            result = self.builder.preflight('prompt')
+            self.assertTrue(result['missing'])
+            self.assertEqual([d['id'] for d in result['downloads']], result['missing'])
+            for d in result['downloads']:
+                self.assertTrue(d['name'] and d['why'])
+                self.assertEqual(d['bytes'], MODEL_SIZES[d['id']])
+            self.assertEqual(result['download_bytes'], sum(d['bytes'] for d in result['downloads']))
+            self.assertIsInstance(result['free_bytes'], int)
+            self.assertIsNone(result['free_error'])
+            with patch('apps.Portal.services.dataset_builder.shutil.disk_usage', side_effect=OSError(5, 'Input/output error')):
+                result = self.builder.preflight('prompt')
+        self.assertIsNone(result['free_bytes'])
+        self.assertIn('Input/output error', result['free_error'])
+
 
 class LoraLinkTests(unittest.TestCase):
     """A build started for a LoRA belongs to that LoRA on the server."""
