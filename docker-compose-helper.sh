@@ -49,200 +49,68 @@ check_workspace() {
     fi
 }
 
-# Function to show available services
+compose() {
+    if docker compose version >/dev/null 2>&1; then
+        docker compose -f "$COMPOSE_FILE" "$@"
+    else
+        docker-compose -f "$COMPOSE_FILE" "$@"
+    fi
+}
+
 show_services() {
-    print_header "Available Services"
-    echo "ControlPilot (Main UI): http://localhost:7878"
-    echo "JupyterLab:          http://localhost:8888"
-    echo "VS Code Server:      http://localhost:8443"
-    echo "ComfyUI:             http://localhost:5555"
-    echo "Kohya SS:            http://localhost:6666"
-    echo "InvokeAI:            http://localhost:9090"
-    echo "Diffusion Pipe:       http://localhost:4444"
-    echo ""
+    print_header "Published services"
+    compose ps
+    command -v python3 >/dev/null || return 0
+    local container
+    container=$(compose ps -q lora-pilot)
+    if [ -z "$container" ]; then return; fi
+
+    # Use the actual published bindings, including custom ports and the CPU subset.
+    docker inspect "$container" | python3 -c '
+import json, sys
+container = json.load(sys.stdin)[0]
+env = dict(entry.split("=", 1) for entry in container["Config"]["Env"] if "=" in entry)
+ports = container["NetworkSettings"]["Ports"] or {}
+services = {
+    "PORTAL": "ControlPilot", "JUPYTER": "JupyterLab", "AI_TOOLKIT": "AI Toolkit",
+    "CODE_SERVER": "VS Code Server", "COMFY": "ComfyUI", "KOHYA": "Kohya",
+    "INVOKE": "InvokeAI", "DIFFPIPE": "TensorBoard",
+}
+for key, name in services.items():
+    port = env.get(key + "_PORT")
+    for binding in ports.get(f"{port}/tcp") or []:
+        host = binding["HostIp"]
+        if host in ("0.0.0.0", "::"):
+            host = "localhost"
+        elif ":" in host:
+            host = f"[{host}]"
+        print(name, "http://" + host + ":" + binding["HostPort"])
+'
 }
 
-# Function to get container status
-get_status() {
-    print_header "Container Status"
-    if [ -f ".env" ]; then
-        source .env
-    fi
-    
-    COMPOSE_FILE="docker-compose.yml"
-    if [ "$1" = "dev" ]; then
-        COMPOSE_FILE="docker-compose.dev.yml"
-    elif [ "$1" = "cpu" ]; then
-        COMPOSE_FILE="docker-compose.cpu.yml"
-    fi
-    
-    local is_running=false
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        if docker compose -f "$COMPOSE_FILE" ps | grep -q "Up"; then
-            is_running=true
-        fi
-    else
-        if docker-compose -f "$COMPOSE_FILE" ps | grep -q "Up"; then
-            is_running=true
-        fi
-    fi
-
-    if [ "$is_running" = true ]; then
-        print_status "LoRA Pilot is running"
-        show_services
-    else
-        print_warning "LoRA Pilot is not running"
-    fi
-    
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose -f "$COMPOSE_FILE" ps
-    else
-        docker-compose -f "$COMPOSE_FILE" ps
-    fi
-}
-
-# Function to start services
 start_services() {
-    local mode=${1:-"standard"}
-    
-    print_header "Starting LoRA Pilot ($mode mode)"
     check_docker
     check_workspace
-    
-    case $mode in
-        "dev"|"development")
-            COMPOSE_FILE="docker-compose.dev.yml"
-            ;;
-        "cpu"|"minimal")
-            COMPOSE_FILE="docker-compose.cpu.yml"
-            ;;
-        *)
-            COMPOSE_FILE="docker-compose.yml"
-            ;;
-    esac
-    
-    print_status "Using compose file: $COMPOSE_FILE"
-    
-    # Load environment variables if .env exists
-    if [ -f ".env" ]; then
-        export $(cat .env | grep -v '^#' | xargs)
-        print_status "Environment variables loaded from .env"
-    fi
-    
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose -f "$COMPOSE_FILE" up -d
-    else
-        docker-compose -f "$COMPOSE_FILE" up -d
-    fi
-    
-    if [ $? -eq 0 ]; then
-        print_status "LoRA Pilot started successfully!"
-        show_services
-        print_status "Use './docker-compose-helper.sh logs' to view logs"
-    else
-        print_error "Failed to start LoRA Pilot"
-        exit 1
-    fi
+    compose up -d
+    show_services
+    print_status "Use './docker-compose-helper.sh logs $MODE' to view logs"
 }
 
-# Function to stop services
 stop_services() {
-    local mode=${1:-"standard"}
-    
-    print_header "Stopping LoRA Pilot"
-    
-    case $mode in
-        "dev"|"development")
-            COMPOSE_FILE="docker-compose.dev.yml"
-            ;;
-        "cpu"|"minimal")
-            COMPOSE_FILE="docker-compose.cpu.yml"
-            ;;
-        *)
-            COMPOSE_FILE="docker-compose.yml"
-            ;;
-    esac
-    
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose -f "$COMPOSE_FILE" down
-    else
-        docker-compose -f "$COMPOSE_FILE" down
-    fi
-    
-    if [ $? -eq 0 ]; then
-        print_status "LoRA Pilot stopped successfully!"
-    else
-        print_error "Failed to stop LoRA Pilot"
-        exit 1
-    fi
+    compose down
 }
 
-# Function to show logs
 show_logs() {
-    local mode=${1:-"standard"}
-    
-    case $mode in
-        "dev"|"development")
-            COMPOSE_FILE="docker-compose.dev.yml"
-            ;;
-        "cpu"|"minimal")
-            COMPOSE_FILE="docker-compose.cpu.yml"
-            ;;
-        *)
-            COMPOSE_FILE="docker-compose.yml"
-            ;;
-    esac
-    
-    print_header "Showing LoRA Pilot Logs"
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose -f "$COMPOSE_FILE" logs -f
-    else
-        docker-compose -f "$COMPOSE_FILE" logs -f
-    fi
+    compose logs -f
 }
 
-# Function to access container shell
 access_shell() {
-    local mode=${1:-"standard"}
-    
-    case $mode in
-        "dev"|"development")
-            COMPOSE_FILE="docker-compose.dev.yml"
-            SERVICE_NAME="lora-pilot"  # Use service name, not container name
-            ;;
-        "cpu"|"minimal")
-            COMPOSE_FILE="docker-compose.cpu.yml"
-            SERVICE_NAME="lora-pilot"  # Use service name, not container name
-            ;;
-        *)
-            COMPOSE_FILE="docker-compose.yml"
-            SERVICE_NAME="lora-pilot"  # Use service name, not container name
-            ;;
-    esac
-    
-    print_header "Accessing Container Shell"
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose -f "$COMPOSE_FILE" exec "$SERVICE_NAME" bash
-    else
-        docker-compose -f "$COMPOSE_FILE" exec "$SERVICE_NAME" bash
-    fi
+    compose exec lora-pilot bash
 }
 
-# Function to update image
 update_image() {
-    print_header "Updating LoRA Pilot Image"
-    # Use docker compose (space) instead of docker-compose (dash) for modern Docker
-    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
-        docker compose pull lora-pilot
-    else
-        docker-compose pull lora-pilot
-    fi
-    print_status "Image updated. Restart with './docker-compose-helper.sh start'"
+    compose pull lora-pilot
+    print_status "Apply the image with './docker-compose-helper.sh start $MODE'"
 }
 
 # Function to setup workspace
@@ -277,14 +145,14 @@ show_help() {
     echo "  status [mode]    Show container status (modes: standard, dev, cpu)"
     echo "  logs [mode]      Show container logs (modes: standard, dev, cpu)"
     echo "  shell [mode]     Access container shell (modes: standard, dev, cpu)"
-    echo "  update           Update LoRA Pilot image"
+    echo "  update [mode]    Pull the selected image"
     echo "  setup            Setup workspace directory"
     echo "  help             Show this help message"
     echo ""
     echo "Modes:"
     echo "  standard         Full GPU setup with all services (default)"
     echo "  dev, development Development setup with source code mounting"
-    echo "  cpu, minimal    CPU-only setup with resource limits"
+    echo "  cpu, minimal    CPU-only setup for UI and debugging"
     echo ""
     echo "Examples:"
     echo "  $0 start                    # Start standard GPU setup"
@@ -295,27 +163,34 @@ show_help() {
     echo ""
 }
 
-# Main script logic
+MODE=${2:-standard}
+case "$MODE" in
+    standard) COMPOSE_FILE=docker-compose.yml ;;
+    dev|development) COMPOSE_FILE=docker-compose.dev.yml ;;
+    cpu|minimal) COMPOSE_FILE=docker-compose.cpu.yml ;;
+    *) print_error "Unknown mode: $MODE"; exit 1 ;;
+esac
+
 case "${1:-}" in
     "start")
-        start_services "${2:-standard}"
+        start_services
         ;;
     "stop")
-        stop_services "${2:-standard}"
+        stop_services
         ;;
     "restart")
-        stop_services "${2:-standard}"
+        stop_services
         sleep 2
-        start_services "${2:-standard}"
+        start_services
         ;;
     "status")
-        get_status "${2:-standard}"
+        show_services
         ;;
     "logs")
-        show_logs "${2:-standard}"
+        show_logs
         ;;
     "shell")
-        access_shell "${2:-standard}"
+        access_shell
         ;;
     "update")
         update_image

@@ -85,13 +85,16 @@ Nice quality-of-life bits:
 
 ### Option 2: Local Docker (Compose)
 ```bash
-cp .env.example .env
+test -f .env || cp .env.example .env
+docker compose -f docker-compose.yml config --quiet
 docker compose -f docker-compose.yml up -d
 ```
 
-More setup docs:
-- Linux/macOS/local compose: `DOCKER_COMPOSE.md`
-- Full compose guide: `docker-compose/README.md`
+This setup requires the NVIDIA runtime and binds services to the Docker host by default. For LAN access, set `LORA_PILOT_BIND_IP` to the host’s LAN IP before starting.
+
+- [Compose quick start and CPU option](docker-compose/README.md)
+- [Full Compose guide](docs/configuration/docker-compose.md)
+- [Helper commands](DOCKER_COMPOSE.md)
 - Windows guide: `docs/WINDOWS_INSTALLATION.md`
 
 ---

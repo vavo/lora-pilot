@@ -1,159 +1,22 @@
-# Docker Compose files for local LoRA Pilot deployment
+# LoRA Pilot Compose helper
 
-## 📁 Files Created
+Follow the [host setup instructions](docker-compose/README.md), then run these commands from the repository root. Choose one mode for the workspace. The default is `standard` for NVIDIA GPUs. Use `dev` for local source mounts or `cpu` for UI checks.
 
-### Core Files
-- **`docker-compose.yml`** - Standard GPU setup with all services
-- **`docker-compose.dev.yml`** - Development setup with source mounting
-- **`docker-compose.cpu.yml`** - CPU-only setup (limits via local Compose are not enforced)
-- **`.env.example`** - Environment variables template
-
-### Documentation & Tools
-- **`docker-compose/README.md`** - Comprehensive setup guide
-- **`docker-compose-helper.sh`** - Easy management script
-
-## 🚀 Quick Start
-
-### 1. Basic Setup
 ```bash
-# Clone and navigate to lora-pilot directory
-cd lora-pilot
-
-# Setup workspace and environment
 ./docker-compose-helper.sh setup
-
-# Start with GPU support
-./docker-compose-helper.sh start
-
-# Or start CPU-only
-./docker-compose-helper.sh start cpu
+./docker-compose-helper.sh start standard
+./docker-compose-helper.sh status standard
 ```
 
-### 2. Access Services
-- **ControlPilot**: http://localhost:7878
-- **JupyterLab**: http://localhost:8888
-- **VS Code Server**: http://localhost:8443
-- **ComfyUI**: http://localhost:5555
-- **Kohya SS**: http://localhost:6666
-- **InvokeAI**: http://localhost:9090
-- **Diffusion Pipe**: http://localhost:4444
-- **AI Toolkit**: http://localhost:8675
+Setup preserves an existing `.env`. Status shows published ports and, with Python 3 on the host, named service URLs. Open [ControlPilot](http://127.0.0.1:7878) with the default settings.
 
-## 🛠️ Management Commands
+| Command | Action |
+|---|---|
+| `./docker-compose-helper.sh logs dev` | Follow development logs |
+| `./docker-compose-helper.sh shell dev` | Open a shell in the development container |
+| `./docker-compose-helper.sh update dev` | Pull the configured development image |
+| `./docker-compose-helper.sh start dev` | Apply the pulled image or configuration changes |
+| `./docker-compose-helper.sh restart dev` | Stop and recreate the development container |
+| `./docker-compose-helper.sh stop dev` | Remove the container and keep the workspace |
 
-```bash
-# Start services
-./docker-compose-helper.sh start [standard|dev|cpu]
-
-# Stop services  
-./docker-compose-helper.sh stop [standard|dev|cpu]
-
-# View logs
-./docker-compose-helper.sh logs [standard|dev|cpu]
-
-# Access container shell
-./docker-compose-helper.sh shell [standard|dev|cpu]
-
-# Check status
-./docker-compose-helper.sh status [standard|dev|cpu]
-
-# Update image
-./docker-compose-helper.sh update
-
-# Setup workspace
-./docker-compose-helper.sh setup
-```
-
-## ⚙️ Configuration Options
-
-### Environment Variables (.env)
-```bash
-# Timezone
-TZ=America/New_York
-
-# Hugging Face token
-HF_TOKEN=your_token_here
-
-# Custom ports
-JUPYTER_PORT=8888
-COMFY_PORT=5555
-COMFY_MANAGER_LEGACY_UI=0
-AI_TOOLKIT_PORT=8675
-# ... etc
-```
-
-### Volume Mounting
-```yaml
-volumes:
-  # Main workspace
-  - ./workspace:/workspace
-  
-  # Custom models
-  - ./my-models:/workspace/models
-  
-  # Custom datasets
-  - ./my-datasets:/workspace/datasets
-```
-
-## 🎯 Use Cases
-
-### Standard Setup (`docker-compose.yml`)
-- ✅ Full GPU support
-- ✅ All services exposed
-- ✅ Health checks
-- ✅ Production-ready
-
-### Development Setup (`docker-compose.dev.yml`)
-- ✅ Source code mounting
-- ✅ Debug mode enabled
-- ✅ Interactive shell access
-- ✅ Live reloading
-
-### CPU-Only Setup (`docker-compose.cpu.yml`)
-- ✅ No GPU requirements
-- ✅ Minimal ports
-- ✅ Optimized for CPU inference
-- ⚠️ Resource limits are not enforced by local Docker Compose (use Docker runtime limits if needed)
-
-## 🐛 Troubleshooting
-
-### Common Issues
-1. **GPU not detected**: Check NVIDIA Docker installation
-2. **Port conflicts**: Change ports in compose file
-3. **Permission errors**: Fix workspace permissions
-4. **Memory issues**: Use Docker runtime limits (`--memory`, `--cpus`) or Docker Desktop settings
-
-### Debug Commands
-```bash
-# Check container status
-docker-compose ps
-
-# View logs
-./docker-compose-helper.sh logs
-
-# Access shell
-./docker-compose-helper.sh shell
-
-# Check GPU access
-docker run --rm --gpus all nvidia/cuda:13.0.2-runtime-ubuntu22.04 nvidia-smi
-```
-
-## 📚 Documentation
-
-See `docker-compose/README.md` for comprehensive documentation including:
-- Prerequisites and installation
-- Customization options
-- Troubleshooting guide
-- Production tips
-- Additional resources
-
-## 🎉 Benefits
-
-- **Easy Setup**: One-command deployment
-- **Multiple Configurations**: GPU, CPU, Development modes
-- **Persistent Storage**: Workspace data preserved
-- **Health Monitoring**: Built-in health checks
-- **Resource Management**: Use Docker runtime limits if needed
-- **Development Friendly**: Source mounting and debug mode
-
-**Users can now easily run LoRA Pilot locally with professional Docker Compose setup!** 🚀✨
+Replace `dev` with your active mode. Finish running jobs before recreating or stopping a container. See the [Compose guide](docs/configuration/docker-compose.md) for LAN access, image overrides, MCP and troubleshooting.
