@@ -417,8 +417,9 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
           try {
             const res = await screen.json(group.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(group.body(snap)) });
             for (const key of group.keys) if (key in snap) saved[key] = snap[key];
-            // An answer for an older state never replaces a newer choice.
-            if (!dirty) group.apply(res);
+            // An answer for an older state never replaces a newer choice of this group's controls.
+            const now = readControls();
+            if (group.keys.every(key => !(key in snap) || now[key] === snap[key])) group.apply(res);
             if (!failed.has(status)) status.textContent = "Saved.";
           } catch (error) {
             if (!screen.active) return;

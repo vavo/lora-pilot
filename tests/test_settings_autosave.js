@@ -232,3 +232,35 @@ test('status bar: no reminder from old numbers after a failed poll, and none whe
   assert.equal(unknown.get('statusbar-cost').classes.has('is-over'), false);
   assert.equal(unknown.get('statusbar-cost').hidden, true);
 });
+
+test('review: a failed sidebar save puts back only the sidebar, never the theme', async () => {
+  const page = await open({settings: {...base, theme: 'dark'}, answer: () => { throw new Error('{"detail":"Disk full"}'); }});
+  await page.change('settings-sidebar-compact', el => { el.checked = true; });
+  const revert = page.applied.at(-1);
+  assert.equal(revert.sidebar_compact, false);
+  assert.equal('theme' in revert, false);
+});
+
+test('review: a change in another group while a save runs still applies the first answer', async () => {
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const page = await open({settings: base, answer: async (url, body) => { if (url === '/api/settings/ui') await held; return body; }});
+  await page.change('settings-copilot-bubble', el => { el.checked = false; });
+  await page.change('settings-copilot-allow-urls', el => { el.checked = true; });
+  release(); await page.settle(); await page.settle(); await page.settle();
+  assert.equal(page.applied.some(value => value.copilot_bubble === false), true);
+  assert.equal(page.applied.some(value => value.allow_all_urls === true), true);
+});
+
+test('review: applyControlPilotUiSettings with only the sidebar keeps the theme (main.js)', () => {
+  const main = fs.readFileSync('apps/Portal/static/js/main.js', 'utf8');
+  const start = main.indexOf('window.applyControlPilotUiSettings = function');
+  const themes = [];
+  const ctx = vm.createContext({setTheme: value => themes.push(value), isDesktopLayout: () => false, setSidebarCompact() {}, setCopilotSectionVisibility() {}, currentSection: 'settings'});
+  ctx.window = ctx; ctx.window.workspaceStatus = {applySettings() {}};
+  vm.runInContext(main.slice(start, main.indexOf('\n};', start) + 3), ctx);
+  ctx.applyControlPilotUiSettings({sidebar_compact: true});
+  assert.deepEqual(themes, []);
+  ctx.applyControlPilotUiSettings({theme: 'dark'});
+  assert.deepEqual(themes, ['dark']);
+});

@@ -421,7 +421,8 @@ def _default_controlpilot_settings() -> dict:
 
 
 def _valid_spending_reminder(value) -> bool:
-    return type(value) in (int, float) and math.isfinite(value) and 0 < value <= 1_000_000
+    # The range check comes first: math.isfinite cannot convert a huge int and raises OverflowError.
+    return type(value) in (int, float) and 0 < value <= 1_000_000 and math.isfinite(value)
 
 
 def _read_controlpilot_settings() -> dict:
