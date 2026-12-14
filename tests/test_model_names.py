@@ -78,3 +78,17 @@ class FeedNameTests(unittest.TestCase):
     def test_failing_name_lookup_keeps_the_feed(self):
         self.records.names = Mock(side_effect=RuntimeError('boom'))
         self.assertEqual(self.feed()['training'], 'stage_trained')
+
+
+class StyleTests(unittest.TestCase):
+    def test_styles_only_name_catalog_bases_with_a_description(self):
+        ids = manifest_ids()
+        self.assertTrue(set(model_names.STYLES) <= set(ids))
+        self.assertTrue(set(model_names.STYLES) <= set(model_names.DESCRIPTIONS))
+        self.assertTrue(all(isinstance(v, str) and v for v in model_names.STYLES.values()))
+        self.assertEqual(model_names.STYLES['realvisxl-v5'], 'Photo')
+        self.assertEqual(model_names.STYLES['pony-xl'], 'Characters')
+
+    def test_helper_descriptions_exist(self):
+        self.assertEqual(model_names.DESCRIPTIONS['dataset-local-captioner'], 'Writes captions on your box, so no API key is needed.')
+        self.assertIn('qwen-image-edit-2511', model_names.DESCRIPTIONS)
