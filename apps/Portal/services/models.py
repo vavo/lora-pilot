@@ -13,12 +13,16 @@ from pydantic import BaseModel
 
 try:
     from .model_files import contained_path, file_paths, valid_file
+    from .model_names import DESCRIPTIONS, label as model_label
 except ImportError:
     from model_files import contained_path, file_paths, valid_file
+    from model_names import DESCRIPTIONS, label as model_label
 
 
 class ModelEntry(BaseModel):
     name: str
+    label: Optional[str] = None
+    description: Optional[str] = None
     kind: str
     source: str
     subdir: str
@@ -275,6 +279,8 @@ def parse_manifest(
             entries.append(
                 ModelEntry(
                     name=name,
+                    label=model_label(name),
+                    description=DESCRIPTIONS.get(name),
                     kind=kind,
                     source=source,
                     subdir=subdir,
