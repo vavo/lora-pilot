@@ -246,7 +246,7 @@ test('3: pf.missing that is a string does not throw', async () => {
   B.root.find(n => n.getAttribute && n.getAttribute('data-source') === 'generate').click(); await settle();
   for (const c of pending(B.calls, '/api/dataset-builder/preflight')) answer(c, {missing: 'oops', problems: 'bad'});
   await settle();
-  assert.match(text(B), /models for this are installed|Checking/);
+  assert.match(text(B), /Not checked/);
 });
 
 test('4: Redo uses only trial images with a try left, fits its label, and is disabled with none', async () => {

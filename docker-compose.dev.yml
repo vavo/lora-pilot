@@ -1,6 +1,6 @@
 services:
   lora-pilot:
-    image: ${LORA_PILOT_IMAGE:-notrius/lora-pilot:latest}
+    image: ${LORA_PILOT_IMAGE:-notrius/lora-pilot:dev}
     container_name: ${LORA_PILOT_CONTAINER_NAME:-lora-pilot-dev}
     restart: unless-stopped
     
@@ -23,9 +23,7 @@ services:
       
       # Development mode settings
       - PYTHONUNBUFFERED=${PYTHONUNBUFFERED:-1}
-      - FLASK_ENV=${FLASK_ENV:-development}
-      # Enable debug features
-      - DEBUG=${DEBUG:-1}
+      - PORTAL_RELOAD=${PORTAL_RELOAD:-0}
       - PORTAL_PORT=${PORTAL_PORT:-7878}
       - JUPYTER_PORT=${JUPYTER_PORT:-8888}
       - CODE_SERVER_PORT=${CODE_SERVER_PORT:-8443}
@@ -37,7 +35,7 @@ services:
       - AI_TOOLKIT_PORT=${AI_TOOLKIT_PORT:-8675}
       - AI_TOOLKIT_DB_PATH=${AI_TOOLKIT_DB_PATH:-/workspace/config/ai-toolkit/aitk_db.db}
       - COPILOT_SIDECAR_PORT=${COPILOT_SIDECAR_PORT:-7879}
-      - COPILOT_SIDECAR_URL=${COPILOT_SIDECAR_URL:-http://127.0.0.1:7879}
+      - COPILOT_SIDECAR_URL=${COPILOT_SIDECAR_URL:-http://127.0.0.1:${COPILOT_SIDECAR_PORT:-7879}}
       - COPILOT_GITHUB_TOKEN=${COPILOT_GITHUB_TOKEN:-}
       - COPILOT_HOME=${COPILOT_HOME:-/workspace/home/root}
       - COPILOT_XDG_CONFIG_HOME=${COPILOT_XDG_CONFIG_HOME:-/workspace/home/root/.config}
@@ -45,14 +43,14 @@ services:
       - COPILOT_TIMEOUT_SECONDS=${COPILOT_TIMEOUT_SECONDS:-1800}
     
     ports:
-      - "${PORTAL_PORT:-7878}:${PORTAL_PORT:-7878}"
-      - "${JUPYTER_PORT:-8888}:${JUPYTER_PORT:-8888}"
-      - "${CODE_SERVER_PORT:-8443}:${CODE_SERVER_PORT:-8443}"
-      - "${COMFY_PORT:-5555}:${COMFY_PORT:-5555}"
-      - "${KOHYA_PORT:-6666}:${KOHYA_PORT:-6666}"
-      - "${INVOKE_PORT:-9090}:${INVOKE_PORT:-9090}"
-      - "${DIFFPIPE_PORT:-4444}:${DIFFPIPE_PORT:-4444}"
-      - "${AI_TOOLKIT_PORT:-8675}:${AI_TOOLKIT_PORT:-8675}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${PORTAL_PORT:-7878}:${PORTAL_PORT:-7878}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${JUPYTER_PORT:-8888}:${JUPYTER_PORT:-8888}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${CODE_SERVER_PORT:-8443}:${CODE_SERVER_PORT:-8443}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${COMFY_PORT:-5555}:${COMFY_PORT:-5555}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${KOHYA_PORT:-6666}:${KOHYA_PORT:-6666}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${INVOKE_PORT:-9090}:${INVOKE_PORT:-9090}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${DIFFPIPE_PORT:-4444}:${DIFFPIPE_PORT:-4444}"
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${AI_TOOLKIT_PORT:-8675}:${AI_TOOLKIT_PORT:-8675}"
     
     volumes:
       # Development workspace
