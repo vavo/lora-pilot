@@ -1877,6 +1877,40 @@ def tagpilot_provider_key(provider: str, payload: TagPilotProviderKeyRequest):
     return {"status": "ok", "provider": provider_id, "configured": bool(api_key)}
 
 
+def _local_captioner_download():
+    """While a first run downloads the local captioner, the words that say so; None when it is installed or not downloading."""
+    try:
+        if tagpilot_ai_service.tagpilot_local.model_ready(tagpilot_ai_service.tagpilot_local.model_directory(os.environ)):
+            return None
+    except OSError as exc:  # An unreadable models folder is an error, never "installed" or "not downloading".
+        raise HTTPException(status_code=503, detail="The captioner files could not be read: " + (exc.strerror or exc.__class__.__name__)) from exc
+    pull = _model_downloads.status("dataset-local-captioner")
+    if pull.get("state") in ("queued", "running"):
+        pct = pull.get("progress_pct")
+        done = f" ({pct}% done)" if isinstance(pct, int) and 0 <= pct < 100 and pull.get("state") == "running" else ""
+    elif _dataset_builder.setup_row("dataset-local-captioner"):
+        done = " with the other image models"  # Queued in a build's setup, after the models before it.
+    else:
+        return None  # Not downloading: the worker says it is not installed.
+    return f"The captioner (Qwen3-VL) is still downloading{done}. Captions can start when it is ready. You can leave this page."
+
+
+def _local_captioner_waits(provider):
+    """A first run downloads the local captioner in setup. Until it is on disk, captions wait and say so."""
+    if (provider or "").strip().lower() != "local":
+        return
+    text = _local_captioner_download()
+    if text:
+        raise HTTPException(status_code=409, detail=text)
+
+
+@app.get("/api/tagpilot/captioner")
+def tagpilot_captioner():
+    """The Captions stage reads this before you caption: downloading (with words) or not."""
+    text = _local_captioner_download()
+    return {"downloading": bool(text), "text": text or ""}
+
+
 @app.post("/api/tagpilot/generate")
 async def tagpilot_generate(
     image: UploadFile = File(...),
@@ -1884,6 +1918,7 @@ async def tagpilot_generate(
     mode: str = Form("tags"),
     prompt: str = Form(""),
 ):
+    _local_captioner_waits(provider)
     try:
         image_bytes = await image.read()
         mime_type = tagpilot_ai_service.normalize_image_mime_type(
