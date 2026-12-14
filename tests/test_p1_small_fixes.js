@@ -40,7 +40,7 @@ async function mountGallery(answers, hash = '#gallery') {
     const path = url.split('?')[0];
     const key = path === '/api/gallery' ? 'list' : path === '/api/gallery/counts' ? 'counts' : path;
     if (!answers[key]) throw new Error('unexpected ' + key);
-    return answers[key]();
+    return answers[key](url);
   };
   const context = vm.createContext({document: doc, console, setTimeout, clearTimeout, queueMicrotask, AbortController, DOMException, URL, URLSearchParams, Intl, Number, Math, JSON, Date, Promise, RegExp, Set, Map,
     crypto: {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true, location: {hash}, history: {replaceState() {}}, localStorage: {getItem: () => null, setItem() {}},
@@ -87,6 +87,47 @@ test('F6: a filtered empty Gallery says "Nothing matches"', async () => {
   assert.match(textOf(t.state), /Nothing matches/);
   assert.match(textOf(t.state), /Clear filters/);
   assert.doesNotMatch(textOf(t.state), /No images yet/);
+});
+
+test('F6: deleting the last loaded match of a filtered page keeps Load more and the filter', async () => {
+  const urls = [];
+  let page = 0;
+  const t = await mountGallery({
+    list: url => { urls.push(url); return page++ ? {items: [{id: 2, name: 'b.png', kind: 'image'}], next_cursor: null, total: 5} : {items: [{id: 1, name: 'a.png', kind: 'image'}], next_cursor: 'c', total: 6}; },
+    counts: () => ({total: 9, sources: {}, collections: [], tags: [], loras: [], status: {}}),
+    '/api/gallery/delete': () => ({deleted: [1], failed: []})}, '#gallery?q=robot');
+  const G = t.context.galleryPage;
+  await G.deleteFiles([1]);
+  await G.refreshCounts(true);
+  assert.equal(G.state().total, 5);
+  assert.equal(G.state().next, 'c');
+  assert.match(textOf(t.state), /Load more/);
+  assert.doesNotMatch(textOf(t.state), /Nothing matches|No images yet/);
+  const button = findAll(t.state, n => n.tag === 'button' && /Load more/.test(textOf(n)))[0];
+  for (const fn of button.listeners.click) await fn({});
+  await new Promise(r => setTimeout(r, 0));
+  const last = new URL(urls.at(-1), 'http://x');
+  assert.equal(last.searchParams.get('q'), 'robot');
+  assert.equal(last.searchParams.get('cursor'), 'c');
+  assert.deepEqual(plain(G.state().items.map(i => i.id)), [2]);
+  assert.match(textOf(t.state), /^$/);
+});
+
+test('F6: an empty page with a cursor offers Load more with or without a filter; without a cursor it keeps its own card', async () => {
+  const counts = () => { throw new Error('offline'); };
+  const cases = [
+    ['#gallery', 'c', 4, /More files are on the next page.*Load more/, /No images yet|Nothing matches/],
+    ['#gallery?q=robot', 'c', 4, /More matches are on the next page.*Load more/, /No images yet|Nothing matches/],
+    ['#gallery', null, 0, /No images yet/, /Load more|Nothing matches/],
+    ['#gallery?q=robot', null, 0, /Nothing matches.*Clear filters/, /Load more|No images yet/],
+    ['#gallery?q=robot', null, 3, /Reload/, /Load more|No images yet|Nothing matches/],
+  ];
+  for (const [hash, next, total, yes, no] of cases) {
+    const t = await mountGallery({list: () => ({items: [], next_cursor: next, total}), counts}, hash);
+    assert.match(textOf(t.state), yes, `${hash} ${next}`);
+    assert.doesNotMatch(textOf(t.state), no, `${hash} ${next}`);
+    assert.equal(El.ids.get('gal-more').hidden, true, 'one Load more only');
+  }
 });
 
 const flowWindow = {};
