@@ -24,7 +24,7 @@ For a concrete starting point, use the [dataset preparation guide](../user-guide
 
 [ComfyUI](comfyui.md) gives you a graph of nodes for building and reusing generation workflows. Its default port is `5555`. [InvokeAI](invokeai.md) provides an image-generation interface on port `9090`. Both connect to shared model storage, though each still requires compatible assets and its own model setup.
 
-[MediaPilot](mediapilot.md), available through ControlPilot at `/mediapilot/`, helps you review supported generated images, keep favorites, and organize results. ComfyUI writes to `/workspace/outputs/comfy`, while the bundled InvokeAI integration uses `/workspace/outputs/invoke`. You can compare a training experiment's results without moving them into a separate gallery installation.
+The Gallery page of ControlPilot (`/#gallery`) helps you review supported generated images, keep favorites, and organize results. ComfyUI writes to `/workspace/outputs/comfy`, while the bundled InvokeAI integration uses `/workspace/outputs/invoke`. You can compare a training experiment's results without moving them into a separate gallery installation.
 
 The [inference guide](../user-guide/inference.md) connects those tools into a generation-and-review session. Use it to establish a baseline before you evaluate a new LoRA or a more elaborate workflow.
 

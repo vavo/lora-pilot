@@ -226,6 +226,19 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(self.client.get(done['image_url']).content, b'\x89PNG fixture')
         self.assertEqual(self.client.post(f'/api/generate/jobs/{job["id"]}/gallery').status_code, 409)
 
+    def test_gallery_retry_adopts_image_after_record_save_failed(self):
+        job = self.submit().json()
+        self.comfy.start(job['prompt_id'])
+        self.comfy.succeed(job['prompt_id'])
+        self.generator.refresh()
+        url = f'/api/generate/jobs/{job["id"]}/gallery'
+        with patch.object(self.generator, 'save', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                self.client.post(url)
+        saved = self.client.post(url)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(self.client.get(saved.json()['image_url']).content, b'\x89PNG fixture')
+
     def test_comfy_errors_and_someone_elses_stop_end_the_job(self):
         first, second = self.submit().json(), self.submit().json()
         self.comfy.start(first['prompt_id'])

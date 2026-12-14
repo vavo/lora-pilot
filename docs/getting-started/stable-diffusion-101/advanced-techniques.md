@@ -82,7 +82,7 @@ ComfyUI shines when a result needs stages. A production-style graph might load t
 
 Build that graph one branch at a time. Run after each branch. If you import a community workflow, get the smallest version working before you add custom models, LoRAs, and video nodes.
 
-ControlPilot helps start, stop, restart, and reach ComfyUI. MediaPilot helps review the outputs. The workflow itself still needs discipline. A graph with 80 nodes can be a production pipeline or a filing cabinet that learned to draw.
+ControlPilot helps start, stop, restart, and reach ComfyUI. The Gallery helps review the outputs. The workflow itself still needs discipline. A graph with 80 nodes can be a production pipeline or a filing cabinet that learned to draw.
 
 ## A Practical Learning Path
 

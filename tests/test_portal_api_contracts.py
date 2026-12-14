@@ -70,23 +70,6 @@ class PortalApiContractsTests(unittest.TestCase):
         self.assertNotIn("wandb_run_name", dumped)
         self.assertIn("enable_wandb = false", dumped)
 
-    def test_mediapilot_get_db_closes_connection(self):
-        import sys
-        import sqlite3
-        from unittest.mock import MagicMock
-
-        if "PIL" not in sys.modules:
-            sys.modules["PIL"] = MagicMock()
-            sys.modules["PIL.Image"] = MagicMock()
-
-        from apps.MediaPilot.main import get_db
-
-        with get_db() as conn:
-            conn.execute("SELECT 1")
-
-        with self.assertRaises(sqlite3.ProgrammingError):
-            conn.execute("SELECT 1")
-
 
 if __name__ == "__main__":
     unittest.main()

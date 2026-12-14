@@ -68,7 +68,7 @@ For most LoRA Pilot users, full fine-tuning belongs later. It is a production ch
 
 **Diffusion Pipe** is the experimental heavy-duty path. Use it when you know why you need it.
 
-Prepare the dataset in **TagPilot** first. Review outputs in **MediaPilot** after training. That loop matters more than picking the fanciest training method.
+Prepare the dataset in **TagPilot** first. Review outputs in the **Gallery** after training. That loop matters more than picking the fanciest training method.
 
 ## A Simple Rule
 

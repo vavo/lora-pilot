@@ -237,9 +237,9 @@ window.initDatasetBuilder = function (screen) {
   el('reviewed').onchange = controls;
   el('finish').onclick = () => action(async () => {
     selected = await post('finish', {files: selected.items.filter(x => x.file && x.accepted).map(x => x.file)});
-    if (selected.status === 'saved') openTagpilotDataset(selected.dataset);
+    if (selected.status === 'saved') openTagpilotDataset(selected.dataset, '', true);
   });
-  el('train').onclick = () => openTagpilotDataset(selected.dataset);
+  el('train').onclick = () => openTagpilotDataset(selected.dataset, '', true);
   el('compare-close').onclick = () => el('compare').close();
   function moveComparison(offset) {
     const images = selected?.items.filter(item => item.file) || [];
@@ -269,7 +269,7 @@ window.initDatasetBuilder = function (screen) {
       const keptFiles = job => job.items.filter(x => x.accepted).map(x => x.file).join('|');
       if (keptFiles(selected) !== keptFiles(updated)) el('reviewed').checked = false;
       render(updated);
-      if (saving && updated.status === 'saved') openTagpilotDataset(updated.dataset);
+      if (saving && updated.status === 'saved') openTagpilotDataset(updated.dataset, '', true);
     }
   }, 3000);
   if (window.pendingDatasetJob) el('open').click();

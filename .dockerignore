@@ -52,7 +52,6 @@ logs/
 # Runtime/work dir (local volume contents)
 workspace/
 .rcs/
-/apps/MediaPilot/data/
 
 # Local databases, including SQLite journals and WAL files
 **/*.db

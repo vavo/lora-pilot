@@ -4,7 +4,7 @@ _Last updated: 2026-09-10_
 
 You can explore a scene through dozens of small decisions: the subject's pose, the light across a face, the space around an object. Inference is the stage where you use a trained model to generate a result from those decisions. You can begin with a written prompt and, with a compatible workflow, add references or guide part of an existing image.
 
-LoRA Pilot brings ComfyUI and InvokeAI into the same workspace. You can choose the interface that suits the task, keep your model files in shared storage, and review supported outputs in MediaPilot. This gives you room to experiment without rebuilding your environment for each approach.
+LoRA Pilot brings ComfyUI and InvokeAI into the same workspace. You can choose the interface that suits the task, keep your model files in shared storage, and review supported outputs in the Gallery. This gives you room to experiment without rebuilding your environment for each approach.
 
 ## Choose the way you want to work
 
@@ -32,7 +32,7 @@ In ComfyUI, inspect the selected model files and the connections leading to the 
 
 ## Review the image beyond the preview
 
-ComfyUI writes generated files under `/workspace/outputs/comfy`. The bundled InvokeAI integration uses `/workspace/outputs/invoke`. Open MediaPilot to compare supported images, keep favorites, and organize useful results. You can also inspect the files from JupyterLab or VS Code.
+ComfyUI writes generated files under `/workspace/outputs/comfy`. The bundled InvokeAI integration uses `/workspace/outputs/invoke`. Open the Gallery to compare supported images, keep favorites, and organize useful results. You can also inspect the files from JupyterLab or VS Code.
 
 Return to your baseline after several variations. You may prefer the composition from an earlier attempt while keeping the lighting from a later one. Recording those choices gives you a concrete direction for the next run. If you use generated images in a future training dataset, review their defects and suitability with the same care you would apply to other source images.
 

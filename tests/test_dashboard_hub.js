@@ -88,11 +88,11 @@ test('the disk cell marks estimated free space with ~ and a tooltip', () => {
 
 test('card state lines use real numbers only', () => {
   const {context} = load();
-  const fresh = context.dashboardHub({models: [model('realvisxl-v5', 'checkpoint', 6938065488, false)], runs: runs(), gallery: {available: true}});
+  const fresh = context.dashboardHub({models: [model('realvisxl-v5', 'checkpoint', 6938065488, false)], runs: runs(), gallery: {total: 1234}});
   assert.equal(fresh.models.state, 'None yet · RealVisXL v5 is 6.9 GB');
-  assert.equal(fresh.gallery.state, 'Images and videos from this box');
-  assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: {available: false}}).models.state, 'None yet');
-  assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: {available: false}}).gallery.state, 'Gallery unavailable');
+  assert.equal(fresh.gallery.state, '1,234 files');
+  assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).models.state, 'None yet');
+  assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).gallery.state, 'Status unavailable');
   const ready = context.dashboardHub({models: [model('a', 'checkpoint', 2e9), model('b', 'lora', 5e8), model('c', 'vae', 1e9, false)], runs: runs()});
   assert.equal(ready.models.state, '2 models ready · 2.5 GB');
   const busy = context.dashboardHub({models: [], runs: runs(), jobs: [{kind: 'download', state: 'running', progress: 41.6}]});

@@ -14,7 +14,7 @@ The wrong model family can make every other setting look broken. A Flux LoRA wil
 
 > **Why does this work?** A checkpoint carries the visual habits, architecture, text encoders, VAE assumptions, LoRA compatibility, and preferred workflow shape. Settings tune a model. They do not convert one model family into another.
 
-> **Try this variation:** Pick one prompt and run it through one SDXL checkpoint and one Flux-family workflow. Keep the prompt idea similar, but use each model's recommended settings. Save the outputs in MediaPilot. The differences will explain "model personality" faster than a table can.
+> **Try this variation:** Pick one prompt and run it through one SDXL checkpoint and one Flux-family workflow. Keep the prompt idea similar, but use each model's recommended settings. Save the outputs in the Gallery. The differences will explain "model personality" faster than a table can.
 
 ## Image Model Families
 

@@ -75,7 +75,6 @@
 .settings-keyhead .pill { margin-left:auto; }
 .settings-keyhead label { font-size:14px; font-weight:600; }
 .settings-keyhead .pill.ok { background:var(--ok-bg); color:var(--ok-ink); }
-.settings-hf-state { white-space:nowrap; }
 #settings-hf-saved { white-space:nowrap; }
 
 .settings-details { border-top:1px solid var(--line); padding-top:12px; }

@@ -10,7 +10,6 @@ LoRA Pilot is a Dockerized AI runtime. The main product surfaces are:
 
 - `apps/Portal/`: ControlPilot FastAPI backend and static UI.
 - `apps/TrainPilot/`: guided Kohya/SDXL training flow.
-- `apps/MediaPilot/`: embedded output gallery.
 - `scripts/`: image-build and runtime entrypoints.
 - `config/`: build and model defaults.
 - `supervisor/`: managed services.

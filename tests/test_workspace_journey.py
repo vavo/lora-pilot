@@ -128,7 +128,7 @@ class WorkspaceJourneyTests(unittest.TestCase):
 class DashboardViewTests(unittest.TestCase):
     def test_four_workflow_cards_link_to_the_sections_the_shell_links(self):
         view = (Path(__file__).resolve().parents[1] / 'apps/Portal/static/views/dashboard.html').read_text(encoding='utf-8')
-        for name, section in (('generate', 'generate'), ('train', 'trainpilot'), ('gallery', 'mediapilot'), ('models', 'models')):
+        for name, section in (('generate', 'generate'), ('train', 'loras'), ('gallery', 'gallery'), ('models', 'models')):
             card = view[view.index(f'id="dash-card-{name}"'):]
             card = card[:card.index('</a>\n  </div>')]
             self.assertIn(f'<a class="btn" href="#{section}" data-open-section="{section}">', card)

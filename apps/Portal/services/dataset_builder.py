@@ -2,6 +2,7 @@
 import copy
 import io
 import json
+import logging
 import os
 import re
 import shutil
@@ -21,12 +22,13 @@ from PIL import Image, ImageFilter, ImageOps, ImageStat
 from pydantic import BaseModel, Field, ValidationError
 
 from .comfy_access import internal_headers
-from .dataset_generation import (CAPTION_MODEL, REFERENCE_MODELS, MODEL_FILES, MODEL_SIZES, RECIPE_VERSION,
+from .dataset_generation import (CAPTION_MODEL, REFERENCE_MODELS, MODEL_FILES, MODEL_INFO, MODEL_SIZES, RECIPE_VERSION,
                                  reference_graph, shot_plan, validate_graph, variation_graph)
 from .service_registry import local_url
 from .tagpilot_local import model_ready
 from .training_runs import now, write_json
 
+log = logging.getLogger(__name__)
 MAX_IMAGE = 32 * 1024 ** 2
 ACTIVE = {'preparing', 'generating_reference', 'generating', 'checking', 'pausing'}
 # Jobs-feed states: work runs, waits for the user, or is done.
@@ -45,6 +47,9 @@ class BuildSpec(BaseModel):
     vary_hair: bool = False
     subject: Literal['person', 'character'] = 'person'
     style: Literal['photo', 'illustration'] = 'photo'
+    lora_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')  # The LoRA this build belongs to.
+    # The exact folder to fill, <repeats>_<name>: an empty dataset made on its own page. Without it the build makes 1_<name>.
+    dataset: str | None = Field(default=None, pattern=r'^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
 
 
 class ReferenceChoice(BaseModel):
@@ -62,6 +67,11 @@ class ImageRevision(BaseModel):
 
 class FinishChoice(BaseModel):
     files: list[str] | None = Field(default=None, max_length=100)
+
+
+def destination(spec):
+    """The dataset folder a job saves into: its exact folder, or 1_<name> for a job that has none."""
+    return spec.get('dataset') or '1_' + spec['name']
 
 
 def safe_path(root, *parts):
@@ -108,8 +118,9 @@ def image_checks(path):
 
 
 class DatasetBuilder:
-    def __init__(self, workspace, models, invalidate=lambda: None, *, downloads):
+    def __init__(self, workspace, models, invalidate=lambda: None, *, downloads, loras=lambda: None):
         self.downloads = downloads
+        self.loras = loras  # Late-bound: returns the LoraRecords, or None while it is not built.
         self.workspace, self.models = Path(workspace), Path(models)
         self.root = safe_path(self.workspace, 'config', 'dataset-builder')
         self.invalidate = invalidate
@@ -176,9 +187,68 @@ class DatasetBuilder:
             made = sum(bool(x.get('file')) for x in total)
             progress = (min(100, round(100 * made / len(total))) if state == 'running' and total
                         and job['phase'] == 'variations' and not job.get('regenerate_slots') else None)
-            items.append(dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
-                              state=state, created_at=job['created_at'], progress=progress, section='datasets'))
+            item = dict(id='dataset:' + job['id'], kind='dataset', job_id=job['id'], label=job['spec']['name'],
+                        state=state, created_at=job['created_at'], progress=progress, section='datasets',
+                        dataset=destination(job['spec']))  # The tray opens the page of the dataset it fills.
+            if job['spec'].get('lora_id'):
+                item.update(lora_id=job['spec']['lora_id'], section='loras')  # The tray opens the LoRA page.
+            items.append(item)
         return items
+
+    def lora_summary(self, job_id):
+        """What the LoRA records show of a linked job. Takes no lock: LoraRecords calls it under its own lock."""
+        job = self.read(job_id)
+        return dict(id=job_id, status=job['status'], phase=job['phase'], made=sum(bool(x.get('file')) for x in job['items']),
+                    total=len(job['items']), accepted=sum(bool(x.get('accepted')) for x in job['items']),
+                    trial_approved=job.get('trial_approved'), dataset=job.get('dataset'),
+                    lora_id=job['spec'].get('lora_id'), created_at=str(job.get('created_at') or ''))
+
+    def lora_links(self):
+        """{lora id: id of its newest job by created_at} from the job files, for a record that lost its link. Takes no lock."""
+        found = {}
+        for path in self.root.glob('*/state.json'):
+            if path.is_symlink() or path.parent.is_symlink():
+                continue  # No read follows a link out of the builder folder.
+            try:
+                job = json.loads(path.read_text())
+                lora_id, created = job['spec'].get('lora_id'), str(job.get('created_at') or '')
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                continue
+            if not (isinstance(lora_id, str) and re.fullmatch(r'[a-f0-9]{32}', lora_id) and re.fullmatch(r'[a-f0-9]{32}', path.parent.name)):
+                continue
+            if lora_id not in found or (created, path.parent.name) > found[lora_id]:
+                found[lora_id] = (created, path.parent.name)
+        return {lora_id: name for lora_id, (_, name) in found.items()}
+
+    def check_unsaved_build(self, folder):
+        """409 when a build into this dataset folder is not saved yet. A job file that does not read blocks too: it may be that build."""
+        for path in self.root.glob('*/state.json') if self.root.exists() else []:
+            try:
+                job = json.loads(path.read_text())
+                spec, status = job.get('spec'), job.get('status')
+            except (OSError, ValueError, AttributeError):
+                raise HTTPException(409, 'A saved build could not be read, so this dataset may already have one. Check Datasets and try again.') from None
+            if isinstance(spec, dict) and isinstance(spec.get('name'), str) and destination(spec) == folder and status != 'saved':
+                raise HTTPException(409, 'That dataset name is in use by a build that is not saved yet. Open that build to finish it.')
+
+    def check_lora(self, lora_id):
+        records = self.loras()
+        if records is None:
+            raise HTTPException(409, 'The LoRA library is not ready. Try again in a moment.')
+        record = records.get(lora_id)  # 404 when the LoRA does not exist.
+        if record.get('source') != 'trained' or record.get('status') == 'deleting':
+            raise HTTPException(409, 'Choose a LoRA that you trained and that is not being deleted.')
+        return records
+
+    def link_lora(self, job):
+        """Link a saved job to its LoRA. A failure only logs: the job file stays the source of truth and the next read repairs the record."""
+        lora_id = job['spec'].get('lora_id')
+        if not lora_id or self.loras() is None:
+            return
+        try:
+            self.loras().apply_job_dataset(lora_id, job['id'], job['dataset'])
+        except Exception:
+            log.exception('Could not set the dataset of LoRA %s after building it', lora_id)
 
     def save(self, job):
         with self.lock:
@@ -188,6 +258,7 @@ class DatasetBuilder:
     def public(self, job):
         result = copy.deepcopy(job)
         result['accepted_count'] = sum(bool(x.get('accepted')) for x in job['items'])
+        result['lora_id'] = job['spec'].get('lora_id')
         if job.get('finish_requested'):
             result.update(status='pausing', message='Finishing the current operation, then saving only your kept images.')
         elif self.stop.is_set() and self.active_id == job['id'] and job['status'] in ACTIVE:
@@ -233,7 +304,15 @@ class DatasetBuilder:
                 validate_graph(reference_graph('test', 1, 'test', style), registry)
         except HTTPException as exc:
             problems.append(str(exc.detail))
-        return dict(ready=not problems, missing=missing, problems=problems, recipe=RECIPE_VERSION,
+        downloads = [dict(id=name, name=MODEL_INFO[name][0], bytes=MODEL_SIZES[name], why=MODEL_INFO[name][1]) for name in missing]
+        free_bytes, free_error = None, None
+        try:
+            free_bytes = shutil.disk_usage(self.models if self.models.exists() else self.workspace).free
+        except OSError as exc:
+            free_error = 'The disk could not be read: ' + (exc.strerror or exc.__class__.__name__)
+        return dict(ready=not problems, missing=missing, downloads=downloads,
+                    download_bytes=sum(d['bytes'] for d in downloads), free_bytes=free_bytes, free_error=free_error,
+                    problems=problems, recipe=RECIPE_VERSION,
                     captioning='Caption and tag the accepted images in TagPilot using local Qwen3-VL on CPU.')
 
     def require_ready(self, source, style='photo'):
@@ -251,6 +330,19 @@ class DatasetBuilder:
     def create(self, spec, photo):
         with self.lock:
             self.idle()
+            if spec.dataset and spec.lora_id:
+                raise HTTPException(400, 'A LoRA build names its own dataset. Send no dataset folder with a LoRA.')
+            records = self.check_lora(spec.lora_id) if spec.lora_id else None
+            target = safe_path(self.workspace, 'datasets', destination(spec.model_dump()))
+            if spec.dataset and spec.dataset.split('_', 1)[1] != spec.name:
+                raise HTTPException(400, 'The dataset folder must end with the dataset name.')
+            if spec.dataset and not target.exists():
+                raise HTTPException(409, 'That dataset is not here any more. Open Datasets and try again.')
+            if target.exists() and not self.empty_dataset(target):
+                raise HTTPException(409, 'That dataset name already exists and has images. Choose another name.')
+            # An empty dataset gets one build: a second could never save, because the first fills the folder.
+            if target.exists():
+                self.check_unsaved_build(target.name)
             if spec.source == 'prompt' and not spec.prompt.strip():
                 raise HTTPException(400, 'Describe the character you want to create')
             if spec.source == 'photo' and not photo:
@@ -276,6 +368,11 @@ class DatasetBuilder:
             if missing:
                 job['phase'] = 'setup'
             self.save(job)
+            if records:  # The job is saved first. When this write fails, the next LoRA read links it from spec.lora_id.
+                try:
+                    records.update(spec.lora_id, {'builder_job': job_id})
+                except Exception:
+                    log.exception('Could not link dataset job %s to LoRA %s', job_id, spec.lora_id)
             if missing or spec.source == 'prompt':
                 self.start(job)
             return self.public(job)
@@ -543,12 +640,15 @@ class DatasetBuilder:
         directory = self.directory(job['id'])
         datasets = safe_path(self.workspace, 'datasets')
         datasets.mkdir(parents=True, exist_ok=True)
-        name = '1_' + job['spec']['name']
+        name = destination(job['spec'])
         target = safe_path(datasets, name)
+        if job['spec'].get('dataset') and not target.exists():
+            # A build for a dataset page fills that folder only. A renamed or deleted dataset is not made again.
+            raise HTTPException(409, 'The dataset of this build was renamed or deleted. Its images are kept here.')
         if target.exists():
             # Recover a crash after publication but before the job state was saved.
-            metadata = safe_path(target, 'generation.json')
             try:
+                metadata = safe_path(target, 'generation.json')
                 published = json.loads(metadata.read_text()) if metadata.is_file() else {}
             except (ValueError, OSError):
                 published = {}
@@ -562,9 +662,10 @@ class DatasetBuilder:
                 matches = (matches and photo.is_file()
                            and photo.read_bytes() == safe_path(directory, item['file']).read_bytes()
                            and (caption.is_file() and caption.read_text() == draft + '\n' if draft else not caption.exists()))
-            if not matches:
+            if not matches and not self.empty_dataset(target):
                 raise HTTPException(409, 'That dataset name already exists. Rename it in Datasets before saving this version.')
-            return self.mark_saved(job, name)
+            if matches:
+                return self.mark_saved(job, name)
         staging = safe_path(directory, 'export')
         staging.mkdir(exist_ok=True)
         for item in job['items']:
@@ -583,21 +684,54 @@ class DatasetBuilder:
                 caption.unlink(missing_ok=True)
         write_json(safe_path(staging, 'generation.json'), job)
         # Atomic publication within /workspace: incomplete jobs never appear as training datasets.
-        if target.exists():
-            raise HTTPException(409, 'The dataset name was just taken. Choose a different name.')
-        os.rename(staging, target)
+        # An empty dataset of this name (made on its own page to hold these images) is replaced; rmdir fails when a file came in meanwhile.
+        replaced = target.exists()
+        if replaced:
+            try:
+                if not self.empty_dataset(target):
+                    raise OSError
+                for entry in target.iterdir():  # Each entry is checked again: a photo that came in meanwhile stops the save.
+                    if not self.os_metadata(entry):
+                        raise OSError
+                    entry.unlink()
+                target.rmdir()
+            except OSError:
+                raise HTTPException(409, 'That dataset has images now. Rename it in Datasets before saving this version.') from None
+        try:
+            os.rename(staging, target)
+        except OSError:
+            if replaced:
+                try:
+                    target.mkdir(exist_ok=True)  # The empty dataset comes back, so its page still shows it and Save can try again.
+                except OSError:
+                    log.exception('Could not put back the empty dataset %s after a failed save', name)
+            raise
         return self.mark_saved(job, name)
+
+    @staticmethod
+    def os_metadata(entry):
+        """A file the OS leaves in a folder (.DS_Store, ._name): not a photo, and not an upload in progress (.upload-*.part)."""
+        return (entry.name == '.DS_Store' or entry.name.startswith('._')) and entry.is_file() and not entry.is_symlink()
+
+    @classmethod
+    def empty_dataset(cls, target):
+        """A real folder (no link) that holds nothing but OS metadata files. A read error is not empty."""
+        try:
+            return target.is_dir() and not target.is_symlink() and all(cls.os_metadata(entry) for entry in target.iterdir())
+        except OSError:
+            return False
 
     def mark_saved(self, job, name):
         job.update(status='saved', dataset=name, exported_count=len(job['exported_slots']),
                    message=f'{len(job["exported_slots"])} kept images saved. Open TagPilot to caption, tag and prepare for training.')
         self.save(job)
         self.invalidate()
+        self.link_lora(job)
         return self.public(job)
 
 
-def create_router(workspace, models, invalidate=lambda: None, *, downloads):
-    builder = DatasetBuilder(workspace, models, invalidate, downloads=downloads)
+def create_router(workspace, models, invalidate=lambda: None, *, downloads, loras=lambda: None):
+    builder = DatasetBuilder(workspace, models, invalidate, downloads=downloads, loras=loras)
     router = APIRouter(prefix='/api/dataset-builder')
     router.add_event_handler('shutdown', builder.close)
 
@@ -626,6 +760,10 @@ def create_router(workspace, models, invalidate=lambda: None, *, downloads):
         try:
             options = BuildSpec.model_validate_json(spec)
         except ValidationError as exc:
+            if any(e['loc'] == ('dataset',) for e in exc.errors()):
+                raise HTTPException(422, 'The dataset folder must be a number, _ and a name of letters, digits, _ and -.') from exc
+            if any(e['loc'] == ('lora_id',) for e in exc.errors()):
+                raise HTTPException(422, 'The LoRA id must be 32 lowercase letters or digits.') from exc
             raise HTTPException(422, 'Use a short dataset name and trigger word with letters, numbers or underscores, and 4–100 images.') from exc
         data = photo.file.read(MAX_IMAGE + 1) if photo else None
         return builder.create(options, data)

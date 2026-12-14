@@ -120,7 +120,7 @@ Low denoise preserves structure and changes surface details. High denoise lets t
 
 ## Saving Example Results
 
-When you add screenshots later, save the prompt, seed, model, sampler, steps, CFG, dimensions, LoRA names, and denoise value beside the image. MediaPilot can help compare outputs, but the docs should show enough metadata that a reader understands the difference between examples.
+When you add screenshots later, save the prompt, seed, model, sampler, steps, CFG, dimensions, LoRA names, and denoise value beside the image. The Gallery can help compare outputs, but the docs should show enough metadata that a reader understands the difference between examples.
 
 Use small, labeled grids. A beginner should see the relationship in one glance: same prompt, one changed variable, visible result.
 

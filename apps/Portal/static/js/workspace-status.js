@@ -99,11 +99,29 @@ window.workspaceStatus = (() => {
     const el = text('span', '', `job-ico ${className}`.trim()); el.innerHTML = icons[kind] || icons.info; return el;
   }
   function openTask(item) {
-    if (!['trainpilot', 'dpipe', 'models', 'datasets', 'generate'].includes(item.section)) return;
-    if (item.run_id && /^[a-f0-9]{32}$/.test(item.run_id)) window.pendingTrainingRun = item.run_id;
+    if (!['trainpilot', 'dpipe', 'models', 'datasets', 'generate', 'loras'].includes(item.section)) return;
+    if (item.section === 'loras') {
+      // A dataset build of a LoRA opens the Dataset stage of that LoRA.
+      if (!/^[a-f0-9]{32}$/.test(item.lora_id || '')) return;
+      tracker.markRead(item.id); setOpen(false, false);
+      const hash = `#loras/${item.lora_id}/dataset`;
+      if (window.lorasOpen) window.lorasOpen(hash); else window.location.hash = hash;
+      return;
+    }
+    // A dataset made on its own page opens that page.
+    if (item.section === 'datasets' && typeof item.dataset === 'string' && /^[^\u0000-\u001f\u007f/\\]{1,200}$/.test(item.dataset) && item.dataset !== '.' && item.dataset !== '..') {
+      tracker.markRead(item.id); setOpen(false, false);
+      const hash = `#datasets/${encodeURIComponent(item.dataset)}`;
+      if (window.datasetsOpen) window.datasetsOpen(hash); else window.location.hash = hash;
+      return;
+    }
+    const runId = item.run_id && /^[a-f0-9]{32}$/.test(item.run_id) ? item.run_id : null;
     if (item.job_id && /^[a-f0-9]{32}$/.test(item.job_id)) window[item.section === 'generate' ? 'pendingGenerateJob' : 'pendingDatasetJob'] = item.job_id;
     if (item.section === 'models') window.pendingModelDownloads = true;
     tracker.markRead(item.id); setOpen(false, false);
+    // A guided training run opens the page of its LoRA. The old TrainPilot run has no run_id and keeps the classic page.
+    if (item.section === 'trainpilot' && runId && window.lorasTrain) { window.lorasTrain({runId}); return; }
+    if (runId) window.pendingTrainingRun = runId;
     window.loadSection(item.section);
   }
   // A refresh rebuilds the rows, so each tray button records its list, job and action to take focus back.
@@ -152,7 +170,10 @@ window.workspaceStatus = (() => {
   }
   // Other screens read the same feed: no second poll.
   let activeItems = [];
-  function render(items, message = '') {
+  const local = new Map();
+  function render(polled, message = '') {
+    // Jobs that run in this page (see setLocal) show next to the server's jobs.
+    const items = [...polled, ...local.values()];
     statusMessage = message;
     const notices = tracker.notifications;
     const active = items.filter(item => tracker.active.has(item.state));
@@ -194,6 +215,20 @@ window.workspaceStatus = (() => {
     $('statusbar-jobs').classList.add('is-flash');
     $('statusbar-jobs-live').textContent = flashText;
     clearTimeout(flashTimer); flashTimer = setTimeout(endFlash, 5000);
+  }
+  // A job that runs in this page only, such as captions made inside the TagPilot frame. No server call.
+  function setLocal(item) {
+    if (!tracker || !item || typeof item.id !== 'string') return;
+    const entry = {created_at: Date.now() / 1000, ...item};
+    if (tracker.active.has(entry.state)) local.set(entry.id, entry);
+    else local.delete(entry.id);
+    const incoming = tracker.update([entry]);
+    if (incoming.length && showFlash && !isOpen()) flash(incoming);
+    render(last, statusMessage);
+  }
+  function clearLocal(id) {
+    if (!local.delete(id) || !tracker) return;
+    render(last, statusMessage);
   }
   async function poll(generation) {
     try {
@@ -267,5 +302,5 @@ window.workspaceStatus = (() => {
     document.removeEventListener('keydown', escapeTray);
     if ($('workspace-diagnostics')?.open) $('workspace-diagnostics').close();
   }
-  return {start, stop, applySettings, runningRow, activeItems: () => activeItems};
+  return {start, stop, applySettings, setLocal, clearLocal, runningRow, activeItems: () => activeItems};
 })();

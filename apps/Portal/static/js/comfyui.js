@@ -13,9 +13,12 @@ const COMFY_PREVIEW_PANEL_STORAGE_KEY = "controlpilot_comfy_preview_collapsed";
 // ComfyPilot's web/comparison.js refuses a larger fragment; it reads the same three parameters.
 const COMFY_HANDOFF_LIMIT = 1000000;
 
+// A Gallery image opens like a Generate image.
+const isImageHandoff = handoff => handoff.kind === 'generate' || handoff.kind === 'gallery';
+
 function comfyHandoffFragment(handoff) {
   return String(new URLSearchParams({'controlpilot-workflow': JSON.stringify(handoff.workflow),
-    'controlpilot-kind': handoff.kind === 'generate' ? 'generate' : 'comparison', 'controlpilot-token': handoff.token}));
+    'controlpilot-kind': isImageHandoff(handoff) ? 'generate' : 'comparison', 'controlpilot-token': handoff.token}));
 }
 
 function isComfyViewMounted() {
@@ -92,7 +95,7 @@ window.initComfyUI = function (screen = window.createScreenLifecycle()) {
   if (handoff) {
     handoffEl.hidden = false;
     const message = document.getElementById('comfy-workflow-message');
-    const name = handoff.kind === 'generate' ? 'image workflow' : 'comparison workflow';
+    const name = isImageHandoff(handoff) ? 'image workflow' : 'comparison workflow';
     message.textContent = `Opening your prepared ${name}…`;
     // The download link stays as the fallback when ComfyUI cannot load the workflow by itself.
     const download = document.getElementById('comfy-workflow-download');
@@ -101,7 +104,7 @@ window.initComfyUI = function (screen = window.createScreenLifecycle()) {
       download.href = URL.createObjectURL(new Blob([JSON.stringify(handoff.workflow, null, 2)], {type: 'application/json'}));
       screen.onCleanup(() => URL.revokeObjectURL(download.href));
     }
-    download.download = handoff.kind === 'generate' ? 'controlpilot-image.json' : 'lora-comparison.json';
+    download.download = isImageHandoff(handoff) ? 'controlpilot-image.json' : 'lora-comparison.json';
     let acknowledged = false;
     const receive = event => {
       if (event.source !== iframeEl.contentWindow || event.origin !== new URL(iframeEl.src).origin

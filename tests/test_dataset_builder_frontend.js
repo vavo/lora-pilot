@@ -128,7 +128,7 @@ test('reference comparison reuses Keep/Exclude actions and clears review confirm
 });
 
 test('each preparation screen names the same four steps and has a current step',()=>{
-  for (const file of ['apps/Portal/static/views/datasets.html','apps/TagPilot/index.html','apps/Portal/static/views/trainpilot.html']) {
+  for (const file of ['apps/Portal/static/views/datasets.html','apps/Portal/static/views/tagpilot.html','apps/Portal/static/views/trainpilot.html']) {
     const html=fs.readFileSync(file,'utf8');
     assert.match(html,/class="preparation-steps"[^>]*aria-label="Dataset to training"/);
     assert.match(html,/aria-current="step"/);

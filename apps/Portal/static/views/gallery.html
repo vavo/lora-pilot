@@ -1,0 +1,38 @@
+<div class="gal-page" id="gal-page">
+  <header class="gal-head">
+    <div>
+      <h1>Gallery</h1>
+      <p id="gal-total" class="gal-total">Loading…</p>
+    </div>
+    <a class="btn primary" href="#generate" data-open-section="generate">Generate</a>
+  </header>
+  <div class="gal-tools">
+    <div class="gal-searchwrap">
+      <input id="gal-search" type="search" class="input" placeholder="Search prompt, LoRA, model, tag" aria-label="Search the Gallery" autocomplete="off" spellcheck="false" />
+      <span class="tipw gal-searchtip"><button type="button" class="tip" aria-label="About search" aria-describedby="gal-tip-search"></button><span class="tipp" id="gal-tip-search" role="tooltip">Type words, or narrow it down: prompt:fox  lora:name  model:name  tag:name  name:file  steps&gt;20  cfg&lt;=7  seed=42.</span></span>
+    </div>
+    <button id="gal-filters-btn" type="button" class="btn gal-filters-btn" aria-expanded="false" aria-controls="gal-rail">Filters</button>
+    <select id="gal-sort" class="select gal-sort" aria-label="Sort">
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+      <option value="name">A–Z</option>
+    </select>
+  </div>
+  <div id="gal-notices" class="gal-notices"></div>
+  <div class="gal-body">
+    <div id="gal-scrim" class="gal-scrim" hidden></div>
+    <aside id="gal-rail" class="gal-rail" aria-label="Filters"></aside>
+    <section class="gal-main" aria-label="Images">
+      <div id="gal-meta" class="gal-meta"></div>
+      <div id="gal-state"></div>
+      <div id="gal-gridwrap" class="gal-gridwrap">
+        <div id="gal-grid" class="gal-grid" role="list"></div>
+      </div>
+      <div id="gal-more" class="gal-more" hidden>
+        <button id="gal-load-more" type="button" class="btn">Load more</button>
+      </div>
+      <div id="gal-sentinel" class="gal-sentinel"></div>
+    </section>
+  </div>
+  <div id="gal-bar" class="gal-bar" role="toolbar" aria-label="Selected files" hidden></div>
+</div>

@@ -57,11 +57,9 @@ The `/api/docs/file` endpoint accepts safe relative Markdown paths, such as `use
 
 If you edited a workspace document but still see older text, check which documentation root ControlPilot uses. It prefers `/opt/pilot/docs` when available unless `DOCS_ROOT` overrides that choice. The workspace copy at `/workspace/docs` is a fallback. The [file-structure guide](file-structure.md) explains both locations.
 
-## MediaPilot remains on its loader
+## The Gallery does not show an image
 
-Check `/api/mediapilot/status` and read the ControlPilot output and error logs for embed or application-loading failures. If the problem started after an update, confirm the image revision running in the container and refresh the browser's cached page. A successful source push alone does not replace the running application.
-
-If MediaPilot opens but an image is missing, check the saved file and the configured output directory. ComfyUI and InvokeAI use different output locations in the bundled setup. Follow the [MediaPilot guide](../components/mediapilot.md) to inspect those settings before moving or regenerating the image.
+Check `/api/gallery/counts` (`status`) for scan errors and read the ControlPilot output and error logs. The Gallery scans `/workspace/outputs/comfy` and `/workspace/outputs/invoke` at start and every 60 s. Use the refresh button to scan now. ComfyUI and InvokeAI use different output locations in the bundled setup, so check where the file was saved before you move or regenerate the image.
 
 ## Record the correction you verified
 

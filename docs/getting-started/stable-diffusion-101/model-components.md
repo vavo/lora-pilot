@@ -12,7 +12,7 @@ Most model files live under `/workspace/models`, grouped by the type ComfyUI exp
 
 ControlPilot downloads models from `config/models.manifest` and places them where the bundled tools expect them. If a ComfyUI workflow says `Value not in list: ckpt_name`, the workflow is asking for a file that is missing, renamed, or stored in the wrong category. The fix is not better prompting. The fix is finding the file.
 
-In the product, ControlPilot is the place to start, stop, and reach ComfyUI or download known models. ComfyUI is where you see the components as nodes. MediaPilot is where you compare generated outputs after the graph runs. TrainPilot creates LoRAs, which then return to the model folder for inference.
+In the product, ControlPilot is the place to start, stop, and reach ComfyUI or download known models. ComfyUI is where you see the components as nodes. The Gallery is where you compare generated outputs after the graph runs. TrainPilot creates LoRAs, which then return to the model folder for inference.
 
 ## Base Model or Checkpoint
 

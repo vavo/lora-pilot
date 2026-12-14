@@ -12,7 +12,7 @@ Open **Settings** in ControlPilot and set a password under **Access Protection**
 
 Open ComfyUI through ControlPilot after the change. The protected address uses the ControlPilot origin with `/comfy/` appended, including on RunPod. Your browser reuses the ControlPilot session. Without a valid session, the gateway directs the browser to the ControlPilot login. Use HTTPS for remote access to that origin.
 
-With protection enabled, ComfyUI checks a private internal credential before serving any HTTP request or accepting a WebSocket connection. That check also covers port `5555`, or your configured Comfy port, when a provider proxy forwards traffic to localhost. Opening the direct URL without that credential returns an access error. Use the gateway for browser login and external API tokens. ControlPilot and MediaPilot supply the internal credential automatically for their local requests.
+With protection enabled, ComfyUI checks a private internal credential before serving any HTTP request or accepting a WebSocket connection. That check also covers port `5555`, or your configured Comfy port, when a provider proxy forwards traffic to localhost. Opening the direct URL without that credential returns an access error. Use the gateway for browser login and external API tokens. ControlPilot supplies the internal credential automatically for their local requests.
 
 ## Give an API client its own token
 
@@ -24,7 +24,7 @@ For an HTTP client, send the token in the `Authorization` header and use the gat
 curl -H "Authorization: Bearer $COMFY_API_TOKEN"   "https://YOUR-CONTROLPILOT-HOST/comfy/system_stats"
 ```
 
-Use the same `/comfy/` prefix for routes such as `/prompt`, `/upload/image`, `/history`, and `/view`. The gateway forwards HTTP traffic, uploads, output downloads, and text or binary WebSocket messages. It replaces the gateway credential and ControlPilot session cookie with a separate internal credential before forwarding the request to ComfyUI. That internal credential is never sent to a custom remote MediaPilot endpoint.
+Use the same `/comfy/` prefix for routes such as `/prompt`, `/upload/image`, `/history`, and `/view`. The gateway forwards HTTP traffic, uploads, output downloads, and text or binary WebSocket messages. It replaces the gateway credential and ControlPilot session cookie with a separate internal credential before forwarding the request to ComfyUI. That internal credential is never sent to a custom remote endpoint.
 
 WebSocket clients use `wss://YOUR-CONTROLPILOT-HOST/comfy/ws?clientId=YOUR_CLIENT_ID` and send the bearer header during the upgrade. Query-string tokens are not accepted. Check that your WebSocket client supports an authorization header before adapting it to the protected gateway.
 

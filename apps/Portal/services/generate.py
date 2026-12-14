@@ -211,7 +211,7 @@ class Generator:
     def directory(self, job_id):
         if not re.fullmatch(r'[a-f0-9]{32}', job_id or ''):
             raise HTTPException(404, 'Image job not found')
-        return under(self.root, self.root / job_id)
+        return under(self.root, self.root / uuid.UUID(hex=job_id).hex)
 
     def get(self, job_id):
         path = self.directory(job_id) / 'job.json'
@@ -610,7 +610,7 @@ class Generator:
         return items
 
 
-def create_router(generator):
+def create_router(generator, gallery=None):
     router = APIRouter(prefix='/api')
 
     @router.get('/generate/options')
@@ -681,18 +681,25 @@ def create_router(generator):
                 raise HTTPException(409, 'This image is already in the Gallery' if job.get('gallery') else 'This job has no image')
             folder = under(generator.comfy_output, generator.comfy_output / 'LoRA-Pilot/Generate')
             folder.mkdir(parents=True, exist_ok=True)
-            target = under(folder, folder / f'{job_id}.png')
-            source = generator.directory(job_id) / job['image']
-            if target.exists() and source.is_file():
+            directory = generator.directory(job_id)
+            target = folder / f'{uuid.UUID(hex=job_id).hex}.png'
+            if target.is_symlink():
                 raise HTTPException(409, 'A Gallery file with this name already exists')
-            if source.is_file():
+            source = next((p for p in directory.glob('image.*') if p.name == job['image']), None)
+            if source is not None:
+                if source.is_symlink() or not source.is_file():
+                    raise HTTPException(404, 'The image file is missing')
+                if target.exists():
+                    raise HTTPException(409, 'A Gallery file with this name already exists')
                 shutil.move(str(source), str(target))
             elif not target.is_file():
                 raise HTTPException(404, 'The image file is missing')
             # A move whose record was not saved before is adopted here.
             job['gallery'] = target.relative_to(generator.comfy_output).as_posix()
             generator.save(job)
-            return generator.public(job)
+        if gallery is not None:
+            gallery.add('comfy', job['gallery'])  # Shown at once; if this fails, the next scan adds it.
+        return generator.public(job)
 
     @router.delete('/generate/jobs/{job_id}')
     def delete(job_id: str):

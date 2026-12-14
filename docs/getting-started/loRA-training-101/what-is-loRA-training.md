@@ -16,7 +16,7 @@ LoRA Training: Teaches it how to draw "YOUR specific person"
 Result: Base model can now draw YOUR specific person
 ```
 
-In LoRA Pilot, the practical loop is: collect images, clean and caption them in TagPilot, launch a run through TrainPilot or another training tool, then test the saved LoRA in ControlPilot, ComfyUI, or InvokeAI. MediaPilot helps you compare the samples and final outputs without losing track of the evidence.
+In LoRA Pilot, the practical loop is: collect images, clean and caption them in TagPilot, launch a run through TrainPilot or another training tool, then test the saved LoRA in ControlPilot, ComfyUI, or InvokeAI. The Gallery helps you compare the samples and final outputs without losing track of the evidence.
 
 ### Why It's Called "LoRA"
 

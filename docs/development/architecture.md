@@ -30,7 +30,6 @@ LoRA Pilot is built as a comprehensive, containerized AI workspace that integrat
 │  Management Tools                                           │
 │  ├── TrainPilot (Python/CLI)                                │
 │  ├── TagPilot (React/FastAPI)                               │
-│  ├── MediaPilot (React/FastAPI)                             │
 │  └── Copilot Sidecar (FastAPI)                              │
 ├─────────────────────────────────────────────────────────────┤
 │  Development Environment                                     │
@@ -79,7 +78,6 @@ lora-pilot (Main Container)
 ├── Code Server (optional install, Port 8443)
 ├── TrainPilot (CLI Tool)
 ├── TagPilot (Integrated)
-├── MediaPilot (Integrated)
 └── Copilot Sidecar (Port 7879)
 ```
 
@@ -432,7 +430,7 @@ ports:
 
 ControlPilot uses optional password protection and the `controlpilot_session` cookie. Log in with `POST /api/settings/auth/login` and a JSON password, then send the cookie on protected API requests. It does not use `SUPERVISOR_ADMIN_PASSWORD` or a general bearer token for API authentication.
 
-The ComfyUI gateway has separate optional protection and a Comfy-only bearer token. Embedded MediaPilot can also require its own password cookie. See [API authentication and settings](api-reference.md#authentication-and-settings) for route coverage, public exceptions and same-origin requirements.
+The ComfyUI gateway has separate optional protection and a Comfy-only bearer token. See [API authentication and settings](api-reference.md#authentication-and-settings) for route coverage, public exceptions and same-origin requirements.
 
 ### Data Security
 
@@ -793,4 +791,6 @@ class CloudStorageManager:
 
 Was this helpful? [Suggest improvements on GitHub Discussions](https://github.com/vavo/lora-pilot/discussions/categories/documentation-feedback)
 
+## Vendored TagPilot
 
+`apps/TagPilot` is vendored from [vavo/TagPilot](https://github.com/vavo/TagPilot) as `index.html`, `lora-pilot.json` and `UPSTREAM`. Do not edit these files by hand. Run `scripts/vendor-tagpilot.sh <commit>` to change the pinned commit; `tests/test_tagpilot_vendor.py` checks the file hash. The commit must be on a branch, a tag or a pull request head (`refs/pull/<n>/head`) of vavo/TagPilot. The script refuses a commit that only a fork has.

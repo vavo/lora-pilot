@@ -2,7 +2,7 @@
 
 _Last updated: 2026-09-10_
 
-A project can move through several tools before you have an image you want to keep. You might review photographs in TagPilot, train a LoRA with Kohya, and test it in ComfyUI before choosing the strongest results in MediaPilot. In LoRA Pilot, you can do that work against one shared workspace.
+A project can move through several tools before you have an image you want to keep. You might review photographs in TagPilot, train a LoRA with Kohya, and test it in ComfyUI before choosing the strongest results in the Gallery. In LoRA Pilot, you can do that work against one shared workspace.
 
 Use this guide to choose the next action for your project. You can begin with generation, prepare a training dataset, or return to a saved run without following a fixed sequence through every application.
 
@@ -18,7 +18,7 @@ For a new image session, start with [model management](model-management.md). Cho
 
 Continue with [inference](inference.md) to generate a baseline and compare variations. You can use ComfyUI for a reusable graph or InvokeAI for an image session through its interface. Keep the prompt and settings with a useful result so you can return to the same experiment later.
 
-Open [MediaPilot](../components/mediapilot.md) to review supported images from the shared output locations. Comparing several attempts in one place helps you choose what to keep and identify what you want to change next.
+Open the Gallery page of ControlPilot to review supported images from the shared output locations. Comparing several attempts in one place helps you choose what to keep and identify what you want to change next.
 
 ## Prepare and train your own adaptation
 
