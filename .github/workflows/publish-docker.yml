@@ -56,7 +56,7 @@ jobs:
           make build-check
       - name: Python tests
         run: |
-          python3 -m pip install fastapi==0.139.0 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
+          python3 -m pip install fastapi==0.139.2 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
           python3 -m unittest discover -s tests
       - run: node --test tests/test_*.js
 
