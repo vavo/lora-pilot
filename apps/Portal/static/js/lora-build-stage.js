@@ -28,7 +28,7 @@ window.loraBuildStage = function (core) {
     } catch (error) { if (cur() !== page || !page.screen.active || seq !== g.pfSeq) return; g.pfError = P.sh.errorText(error); }
     redraw();
   }
-  function genFields(g, ids, onChange) {
+  function genFields(g, ids, onChange, opts = {}) {
     const {h} = P.sh;
     const prompt = h("textarea", {class: "lw-input lw-prompt", id: `${ids}-prompt`, rows: "3", maxlength: "2000", placeholder: "A woman in her early 30s, dark wavy hair, natural light", "aria-label": "Describe your subject", on: {input: () => { g.prompt = prompt.value; onChange(); }}});
     prompt.value = g.prompt;
@@ -58,7 +58,7 @@ window.loraBuildStage = function (core) {
         h("small", {class: "lw-faint", text: "We make 4 takes of this look. You pick one, check 3 trial images, then we make the rest."})),
       h("div", {class: "lw-row2"},
         h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-count`, text: "How many images?"}), count, note),
-        h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
+        opts.noStyle ? null : h("div", {class: "lw-field"}, h("label", {class: "lw-label", for: `${ids}-style`, text: "Look of the takes"}), style)),
       pf);
   }
   const genReady = g => !!g.prompt.trim() && !F().countProblem(g.count);
