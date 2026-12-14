@@ -27,10 +27,11 @@ class SaveBreaking(Base):
 
     def test_odd_paths_are_refused(self):
         self.png(f'LoRA-Pilot/{RUN}/ok.png')
+        unicode_run = '\u0661' * 32
         bad = [f'LoRA-Pilot/{RUN}/../{RUN}/ok.png', f'LoRA-Pilot/{RUN}/%2e%2e/x.png', f'LoRA-Pilot//{RUN}/ok.png',
                f'LoRA-Pilot/{RUN}/ok.png/', f'/LoRA-Pilot/{RUN}/ok.png', str(self.comfy_dir / f'LoRA-Pilot/{RUN}/ok.png'),
                f'LoRA-Pilot/{RUN}/ok.PNG', f'LoRA-Pilot/{RUN}/\u00e9.png', f'LoRA-Pilot/{RUN}/\uff0e\uff0e.png',
-               f'LoRA-Pilot/{RUN}/ok.png\x00', f'LoRA-Pilot/{RUN}\\ok.png', f'LoRA-Pilot/{"\u0661" * 32}/ok.png',
+               f'LoRA-Pilot/{RUN}/ok.png\x00', f'LoRA-Pilot/{RUN}\\ok.png', f'LoRA-Pilot/{unicode_run}/ok.png',
                f'LoRA-Pilot/{RUN}/ok.png ', f' LoRA-Pilot/{RUN}/ok.png', f'LoRA-Pilot/{RUN}/ok.png\r\n']
         for path in bad:
             with self.subTest(path=path):

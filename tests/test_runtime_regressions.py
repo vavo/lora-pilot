@@ -84,6 +84,61 @@ class DiffusionPipeRunTests(unittest.TestCase):
         with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
             self.assertEqual(dpipe.start_training(self.request)["pid"], 123)
 
+    def test_launch_config_refuses_symlinks_before_start(self):
+        target = dpipe.OUTPUT_DIR / "lp_training_config.toml"
+        existing = self.root / "existing"
+        existing.write_text("unchanged")
+        for outside in (existing, self.root / "missing"):
+            with self.subTest(path=outside):
+                target.symlink_to(outside)
+                with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+                    with self.assertRaises(dpipe.HTTPException) as error:
+                        dpipe.start_training(self.request)
+                self.assertEqual(error.exception.status_code, 409)
+                self.spawn.assert_not_called()
+                self.assertEqual(existing.read_text(), "unchanged")
+                self.assertFalse((self.root / "missing").exists())
+                target.unlink()
+
+    def test_saved_config_cannot_redirect_to_another_config(self):
+        other = dpipe.CONFIG_DIR / "other.toml"
+        other.write_text("unchanged")
+        (dpipe.CONFIG_DIR / "training_config.toml").symlink_to(other)
+        with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+            with self.assertRaises(dpipe.HTTPException) as error:
+                dpipe.start_training(self.request)
+        self.assertEqual(error.exception.status_code, 400)
+        self.spawn.assert_not_called()
+        self.assertEqual(other.read_text(), "unchanged")
+
+    def test_launch_uses_generated_config_even_if_saved_file_changes(self):
+        create = dpipe.create_training_config
+        generated = []
+
+        def change_saved_config(**kwargs):
+            result = create(**kwargs)
+            saved = dpipe.CONFIG_DIR / "training_config.toml"
+            generated.append(saved.read_bytes())
+            saved.write_bytes(b"changed = true")
+            return result
+
+        with patch.object(dpipe, "create_training_config", side_effect=change_saved_config), \
+                patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+            response = dpipe.start_training(self.request)
+        saved = dpipe.CONFIG_DIR / "training_config.toml"
+        self.assertEqual(response["config"], str(saved.resolve()))
+        self.assertEqual(saved.read_bytes(), b"changed = true")
+        self.assertEqual((dpipe.OUTPUT_DIR / "lp_training_config.toml").read_bytes(), generated[0])
+
+    def test_launch_config_replaces_only_its_own_entry(self):
+        target = dpipe.OUTPUT_DIR / "lp_training_config.toml"
+        self.assertEqual(dpipe._materialize_training_config(b"steps = 10"), target.resolve())
+        other = self.root / "previous"
+        other.hardlink_to(target)
+        dpipe._materialize_training_config(b"steps = 20")
+        self.assertEqual(target.read_text(), "steps = 20")
+        self.assertEqual(other.read_text(), "steps = 10")
+
     def test_output_escape_is_rejected_before_tensorboard_registration(self):
         outside = self.root / 'outputs-neighbor'
         outside.mkdir()

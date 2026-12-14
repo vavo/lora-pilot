@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -210,9 +211,18 @@ def _resolve_training_model_path(raw_value: str, *, field: str) -> Path:
     return _resolve_local_path(raw_value, field=field)
 
 
-def _materialize_training_config(training_cfg: Path) -> Path:
-    safe_cfg = (OUTPUT_DIR / "lp_training_config.toml").resolve()
-    safe_cfg.write_text(training_cfg.read_text(encoding="utf-8"), encoding="utf-8")
+def _materialize_training_config(content: bytes) -> Path:
+    safe_cfg = OUTPUT_DIR.resolve() / "lp_training_config.toml"
+    if safe_cfg.is_symlink():
+        raise HTTPException(status_code=409, detail="Training config destination cannot be a symbolic link")
+    # Replace the directory entry without writing through an existing link.
+    tmp = tempfile.NamedTemporaryFile(dir=safe_cfg.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, safe_cfg)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return safe_cfg
 
 
@@ -294,7 +304,7 @@ def create_training_config(
     wandb_run_name: Optional[str],
     wandb_tracker_name: Optional[str],
     wandb_api_key: Optional[str],
-) -> Path:
+) -> tuple[Path, bytes]:
     output_dir = _resolve_under_root(str(output_dir), root=OUTPUT_DIR, field="output_dir")
     config_dir = _resolve_under_root(str(config_dir), root=CONFIG_DIR, field="config_dir")
     dataset_config_path = _resolve_under_root(str(dataset_config_path), root=CONFIG_DIR, field="dataset config path")
@@ -361,10 +371,13 @@ def create_training_config(
     cfg = _clean_toml_dict(cfg)
     config_dir.mkdir(parents=True, exist_ok=True)
     out = config_dir / "training_config.toml"
-    out = _resolve_under_root(str(out), root=CONFIG_DIR, field="training config path")
-    with out.open("w") as f:
-        toml.dump(cfg, f)
-    return out
+    resolved = os.path.realpath(str(out))
+    if not resolved.startswith(os.path.join(os.path.realpath(CONFIG_DIR), "")) or resolved != str(out):
+        raise HTTPException(status_code=400, detail="Invalid training config destination")
+    content = toml.dumps(cfg).encode("utf-8")
+    with open(resolved, "wb") as f:
+        f.write(content)
+    return out, content
 
 
 class TrainRequest(BaseModel):
@@ -548,7 +561,7 @@ def _start_training(req: TrainRequest):
         frame_buckets=frames,
         ar_buckets=arb,
     )
-    training_cfg = create_training_config(
+    training_cfg, training_content = create_training_config(
         output_dir=out_dir,
         config_dir=cfg_dir,
         dataset_config_path=dataset_cfg,
@@ -605,7 +618,7 @@ def _start_training(req: TrainRequest):
     if not alias.is_symlink():
         alias.symlink_to(out_dir, target_is_directory=True)
 
-    safe_training_cfg = _materialize_training_config(training_cfg)
+    safe_training_cfg = _materialize_training_config(training_content)
     cmd = [
         str(deepspeed_bin),
         f"--num_gpus={NUM_GPUS}",
