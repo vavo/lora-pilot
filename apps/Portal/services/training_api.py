@@ -17,7 +17,7 @@ from . import gpu_guard
 from .comfy_queue import queue_jobs
 from .training_timing import timing
 from .guided_training import GuidedTraining, TrainingRequest, FAMILY_NOTES
-from .lora_comparison import ComparisonRequest, checkpoint_order, comparison_outputs, comparison_unavailable, comfy, graph, result_images
+from .lora_comparison import ComparisonRequest, checkpoint_order, comparison_outputs, comparison_unavailable, comfy, graph, result_images, SamplesRequest, samples_graph, sample_images, MAX_SAMPLE_CHECKPOINTS
 from .lora_conversion import comparison_loras
 from .training_runs import TrainingRuns, under, write_json, now
 from .experiment_export import ExportRequest, export_plan, build_archive, preview_token
@@ -479,5 +479,88 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
                 raise
             write_json(comparison_file(run_id), state)
             return state
+
+    def samples_file(run_id):
+        return under(queue.directory(run_id), queue.directory(run_id) / 'samples.json')
+
+    def public_samples(data):
+        return {key: value for key, value in data.items() if key not in {'outputs', 'prompt_id'}}
+
+    @router.get('/runs/{run_id}/samples')
+    def samples_status(run_id: str):
+        return public_samples(read_samples(run_id))
+
+    def read_samples(run_id):
+        ready()
+        with queue.lock:
+            queue.get(run_id)
+            path = samples_file(run_id)
+            if not path.exists():
+                return {'status': 'none', 'images': []}
+            data = json.loads(path.read_text())
+            if data['status'] not in {'queued', 'running'}:
+                return data
+            history = comfy('GET', 'history/' + data['prompt_id']).get(data['prompt_id'])
+            if history:
+                data['images'] = sample_images(history, data['outputs'])
+                status = history.get('status', {})
+                if status.get('status_str') == 'error':
+                    data.update(status='failed', error='ComfyUI generation failed. Inspect its execution log.')
+                elif status.get('completed'):
+                    if len(data['images']) == len(data['outputs']):
+                        data['status'] = 'succeeded'
+                    else:
+                        data.update(status='failed', error='ComfyUI completed without all sample images.')
+            else:
+                jobs = comfy_queue()
+                running = [prompt_id for state, prompt_id, _ in jobs if state == 'running']
+                pending = [prompt_id for state, prompt_id, _ in jobs if state == 'waiting']
+                data['status'] = 'running' if data['prompt_id'] in running else 'queued' if data['prompt_id'] in pending else 'unavailable'
+                if data['status'] == 'unavailable':
+                    data['error'] = 'ComfyUI no longer has this job. Check its history before making samples again.'
+            write_json(path, data)
+            return data
+
+    @router.post('/runs/{run_id}/samples/reset')
+    def reset_samples(run_id: str):
+        ready()
+        with queue.lock:
+            queue.get(run_id)
+            if comfy_queue():
+                raise HTTPException(409, 'Wait until the ComfyUI queue is empty before resetting unconfirmed samples')
+            state = {'status': 'none', 'images': []}
+            write_json(samples_file(run_id), state)
+            return state
+
+    @router.post('/runs/{run_id}/samples')
+    def make_samples(run_id: str, req: SamplesRequest):
+        ready()
+        with gpu_guard.LAUNCH_LOCK, queue.lock:
+            run = queue.get(run_id)
+            if run['status'] != 'succeeded':
+                raise HTTPException(400, 'Samples need a successful training run')
+            if reason := comparison_unavailable(run['spec']['family']):
+                raise HTTPException(400, reason)
+            current = read_samples(run_id)
+            if current['status'] in {'queued', 'running', 'submitting', 'unknown'}:
+                raise HTTPException(409, 'Samples are being made or their submission is unconfirmed. Check ComfyUI before retrying.')
+            labels = [item['name'] for item in artifacts(run)][-MAX_SAMPLE_CHECKPOINTS:]
+            if not labels:
+                raise HTTPException(400, 'No trained files are available')
+            names = comparison_loras(models, run, [publish_lora(run, name) for name in labels])
+            prompt, outputs = samples_graph(run, req, names, labels, comfy('GET', 'object_info'))
+            state = dict(status='submitting', created_at=now(), request=req.model_dump(), images=[], outputs=outputs)
+            write_json(samples_file(run_id), state)
+            try:
+                result = comfy('POST', 'prompt', json={'prompt': prompt, 'client_id': 'controlpilot-' + run_id})
+                if not result.get('prompt_id') or result.get('node_errors'):
+                    raise HTTPException(400, 'ComfyUI could not validate the samples workflow')
+                state.update(status='queued', prompt_id=result['prompt_id'])
+            except HTTPException as error:
+                state.update(status='unknown' if error.status_code == 503 else 'failed', error=str(error.detail))
+                write_json(samples_file(run_id), state)
+                raise
+            write_json(samples_file(run_id), state)
+            return public_samples(state)
 
     return router, queue
