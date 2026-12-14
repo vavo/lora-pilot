@@ -58,12 +58,12 @@ const job = (extra = {}) => ({id: A, status: 'running', created_at: 't', finishe
 
 async function mount(overrides = {}, crypto = undefined) {
   const doc = fakeDom();
-  const calls = [], answers = {jobs: [], comfy: {status: 'running'}, activity: {items: []}, options: structuredClone(OPTIONS), loras: {loras: LORAS}, '/api/settings:GET': {}, ...overrides};
+  const calls = [], answers = {library: {loras: []}, jobs: [], comfy: {status: 'running'}, activity: {items: []}, options: structuredClone(OPTIONS), loras: {loras: LORAS}, '/api/settings:GET': {}, ...overrides};
   const state = {failJobs: false};
   const fetchJson = async (url, opts = {}) => {
     const method = opts.method || 'GET';
     calls.push({url, method, body: opts.body ? JSON.parse(opts.body) : undefined});
-    const key = url === '/api/generate/jobs' && method === 'GET' ? 'jobs' : url === '/api/comfy/status' ? 'comfy' : url === '/api/activity' ? 'activity'
+    const key = url === '/api/lora-library' ? 'library' : url === '/api/generate/jobs' && method === 'GET' ? 'jobs' : url === '/api/comfy/status' ? 'comfy' : url === '/api/activity' ? 'activity'
       : url === '/api/generate/options' ? 'options' : url === '/api/loras' ? 'loras' : `${url}:${method}`;
     if (key === 'jobs' && state.failJobs) throw new Error('offline');
     const answer = answers[key];

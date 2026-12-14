@@ -82,6 +82,15 @@ label.gen-label { display:flex; }
 .gen-lres { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
 .gen-lres:first-child { border-top:0; }
 .gen-note-line { margin:0; padding:6px 0; }
+.gen-lgrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.gen-lgrid[hidden] { display:none; }
+.gen-tile { display:flex; align-items:center; gap:10px; min-height:56px; padding:8px; text-align:left; font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line2); border-radius:10px; cursor:pointer; min-width:0; }
+.gen-tile:hover { background:var(--hover); }
+.gen-tile.sel { border-color:var(--coral); background:var(--sel); box-shadow:0 0 0 3px var(--tint); }
+.gen-tname { display:flex; flex-direction:column; min-width:0; }
+.gen-tname b { font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.gen-tth { position:relative; flex:none; width:40px; height:40px; border-radius:8px; overflow:hidden; background:var(--hover); color:var(--muted); display:flex; align-items:center; justify-content:center; font-weight:650; }
+.gen-tth img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
 
 .gen-fold { border:1px solid var(--line); border-radius:var(--r); background:var(--card); }
 .gen-fold > summary { padding:10px 12px; min-height:20px; cursor:pointer; font-weight:600; font-size:13px; list-style:none; display:flex; align-items:center; gap:8px; color:var(--muted); }
