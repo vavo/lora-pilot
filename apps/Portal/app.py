@@ -870,6 +870,7 @@ app.include_router(create_models_router(
     token_reader=lambda: _read_secret_env_var("HF_TOKEN"),
     pull_timeout=MODEL_PULL_TIMEOUT_SECONDS, queue=_model_downloads,
     runs=lambda: _training_queue.list(),
+    lora_names=lambda: _lora_records.names(),
 ))
 app.include_router(dpipe_router)
 app.include_router(create_runpod_router(WORKSPACE_ROOT))
@@ -4171,7 +4172,8 @@ def _stop_generator() -> None:
 
 
 app.include_router(create_activity_router(_training_queue, _model_downloads, _other_training_activity,
-                                          _dataset_builder.activity, _generator.activity, _gallery.activity))
+                                          _dataset_builder.activity, _generator.activity, _gallery.activity,
+                                          lora_names=_lora_records.names))
 
 
 def _storage_conflicts():

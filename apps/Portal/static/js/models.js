@@ -12,6 +12,9 @@
   const $ = id => document.getElementById(id);
   const families = () => window.modelFamilies;
   const members = family => models.filter(m => window.modelFamilyFor(m).id === family.id || family.components?.includes(m.name));
+  const shown = m => m.label || m.name;
+  const RECOMMENDED = "realvisxl-v5";
+  const nameOf = name => { const model = models.find(m => m.name === name); return model ? shown(model) : name; };
   const jobFor = name => jobs.find(j => j.name === name);
   const BUSY = ["running", "queued"];
 
@@ -28,7 +31,7 @@
   function matchesQuery(m, text) {
     if (!text) return true;
     const family = window.modelFamilyFor(m);
-    return [m.name, m.source, m.subdir, typeLabel(m), family.title, family.task, family.summary, ...family.tags].some(v => String(v).toLowerCase().includes(text));
+    return [m.name, m.label || "", m.source, m.subdir, typeLabel(m), family.title, family.task, family.summary, ...family.tags].some(v => String(v).toLowerCase().includes(text));
   }
   // The Add new list: filter, then sort. Sorting is stable, so ties keep the manifest order.
   function filterModels(list, o) {
@@ -38,13 +41,13 @@
     const bySize = (a, b) => (sizeOf(a) || Infinity) - (sizeOf(b) || Infinity);
     if (o.sort === "small") out.sort(bySize);
     else if (o.sort === "large") out.sort((a, b) => sizeOf(b) - sizeOf(a));
-    else if (o.sort === "name") out.sort((a, b) => a.name.localeCompare(b.name));
+    else if (o.sort === "name") out.sort((a, b) => shown(a).localeCompare(shown(b)));
     else out.sort((a, b) => rank(a) - rank(b) || (typeKey(b) === "base") - (typeKey(a) === "base"));
     return out;
   }
   function groupInstalled(list, files) {
     const group = { base: [], lora: [], helper: [], other: [] };
-    list.filter(m => m.installed).sort((a, b) => a.name.localeCompare(b.name)).forEach(m => {
+    list.filter(m => m.installed).sort((a, b) => shown(a).localeCompare(shown(b))).forEach(m => {
       const type = typeKey(m);
       group[type === "base" ? "base" : type === "lora" ? "lora" : "helper"].push({ model: m });
     });
@@ -79,7 +82,7 @@
     const model = target.kind === "model" ? ctx.models.find(m => m.name === target.value) : null;
     const file = target.kind === "file" ? (ctx.usage?.files || []).find(f => f.path === target.value) || null : null;
     const item = ctx.usage ? (model ? ctx.usage.models?.[model.name] : file) || { users: [], blockers: [] } : null;
-    const name = model ? model.name : file ? file.name : target.value;
+    const name = model ? shown(model) : file ? file.name : target.value;
     const size = model ? model.size_bytes : file?.size_bytes || 0;
     const users = [], notes = [];
     if (item) {
@@ -127,7 +130,7 @@
       const model = list.find(m => m.name === name), job = jobList.find(j => j.name === name);
       const view = downloadView(job, startingNames.has(name), stale);
       const state = model?.installed ? "installed" : view.busy ? "downloading" : job?.state === "error" ? "failed" : "missing";
-      return { name, isBase, state, size: model ? sizeOf(model) : 0, last: view.last, wait: view.label.replace("…", ""),
+      return { name, label: model ? shown(model) : name, isBase, state, size: model ? sizeOf(model) : 0, last: view.last, wait: view.label.replace("…", ""),
         pct: state === "downloading" && view.showBar && typeof job.progress_pct === "number" ? Math.round(Math.max(0, Math.min(100, job.progress_pct))) : null,
         error: state === "failed" ? job.error || job.last_line || "Download failed. Get it again when ready." : "" };
     };
@@ -137,7 +140,7 @@
     const bytes = todo.reduce((sum, i) => sum + i.size, 0), busy = items.some(i => i.state === "downloading");
     const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
     const tail = bytes ? ` · ${modelBytes(bytes)}` : "";
-    const label = baseTodo ? (files ? `Get ${baseName} and ${plural(files, "required file")}${tail}` : `Get ${baseName}${tail}`) :
+    const label = baseTodo ? (files ? `Get ${items[0].label} and ${plural(files, "required file")}${tail}` : `Get ${items[0].label}${tail}`) :
       todo.length ? `Get ${plural(todo.length, "missing file")}${tail}` : busy ? "Downloading…" : "";
     return { items, count: todo.length, bytes, label, busy, empty: names.length === 0, complete: !todo.length && !busy };
   }
@@ -167,12 +170,13 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
-  window.modelsLogic = { diskView, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
-    if (!bytes) return "0 B";
-    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-    const index = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
+    if (!(bytes >= 1)) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let index = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
+    if (index < 4 && Number((bytes / 1024 ** index).toFixed(index ? 1 : 0)) >= 1024) index += 1;
     return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
   }
   function element(tag, className, text) {
@@ -224,14 +228,14 @@
   function progress(job) {
     const bar = element("progress", "models-progress");
     bar.max = 100;
-    bar.setAttribute("aria-label", `Download progress for ${job.name}`);
+    bar.setAttribute("aria-label", `Download progress for ${job.label || nameOf(job.name)}`);
     if (typeof job.progress_pct === "number") bar.value = Math.max(0, Math.min(100, job.progress_pct));
     return bar;
   }
   function fileRow(model) {
     const row = element("div", "models-file-row");
     const info = element("div", "models-file-info");
-    info.append(element("strong", "", model.name));
+    info.append(element("strong", "", shown(model)));
     const size = model.installed ? model.size_bytes : model.expected_size_bytes;
     info.append(element("small", "", `${model.type.replaceAll("_", " ")} · ${size ? `${model.installed ? "" : "Estimated "}${modelBytes(size)}` : "Size unknown"} · ${model.installed ? "Installed" : "Not installed"}`));
     const details = element("details");
@@ -286,11 +290,11 @@
     const row = element("li", "models-row");
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
     const key = model ? model.name : file.path;
-    title.append(element("strong", "", model ? model.name : file.name), pill(model ? typeLabel(model) : fileType(file)));
+    title.append(element("strong", "", model ? shown(model) : file.name), pill(model ? typeLabel(model) : fileType(file)));
     const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
     if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
-    if (model) facts.push(window.modelFamilyFor(model).title);
+    if (model) facts.push(model.description || window.modelFamilyFor(model).title);
     else facts.push(file.path);
     facts.push(modelBytes(model ? model.size_bytes : file.size_bytes));
     if (file?.modified) facts.push(`Added ${new Date(file.modified * 1000).toLocaleDateString()}`);
@@ -299,7 +303,7 @@
     info.append(title, element("div", "models-row-facts", facts.join(" · ")), used);
     const actions = element("div", "models-row-actions");
     if (model) { const d = detailsAction(model), details = button("Details", "details", d.value, "models-link"); details.dataset.modelFamily = d.family; actions.append(details); }
-    actions.append(button("Copy path", "copy", key, "models-link"), iconButton(`Delete ${model ? model.name : file.name}`, model ? "delete" : "delete-file", key));
+    actions.append(button("Copy path", "copy", key, "models-link"), iconButton(`Delete ${model ? shown(model) : file.name}`, model ? "delete" : "delete-file", key));
     row.append(info, actions);
     return row;
   }
@@ -328,7 +332,7 @@
     list.forEach(job => {
       const row = element("div", "models-job");
       const info = element("div", "models-file-info");
-      info.append(element("strong", "", job.name), element("small", "", statusUnavailable && job.state !== "error" ? "Last known: " + labels[job.state].toLowerCase() : labels[job.state]));
+      info.append(element("strong", "", nameOf(job.name)), element("small", "", statusUnavailable && job.state !== "error" ? "Last known: " + labels[job.state].toLowerCase() : labels[job.state]));
       if (BUSY.includes(job.state) && !statusUnavailable) info.append(progress(job));
       if (job.state === "error") info.append(taskError(job.error || job.last_line || "Download failed. Retry when ready."));
       row.append(info);
@@ -363,12 +367,12 @@
     const groups = groupInstalled(models, files);
     const none = !installedCount();
     if (none && !visibleJobs().length) {
-      const target = models.find(m => m.name === "realvisxl-v5");
+      const target = models.find(m => m.name === RECOMMENDED);
       const hero = element("section", "models-hero card");
       hero.append(element("span", "models-eyebrow", "Start here"), element("h2", "", "Get your first base model"),
         element("p", "", "A base model is what draws every picture. A LoRA is trained on one. Get one now and you can make images in minutes."));
       const row = element("div", "models-hero-actions");
-      if (target) row.append(button(`Get RealVisXL v5 · ${modelBytes(sizeOf(target))}`, "download", target.name, "btn primary"));
+      if (target) row.append(button(`Get ${shown(target)} · ${modelBytes(sizeOf(target))}`, "download", target.name, "btn primary"));
       row.append(element("span", "models-note", "You can leave this page while it downloads."));
       hero.append(row);
       container.append(hero);
@@ -380,7 +384,7 @@
         const cards = element("div", "models-cards");
         others.forEach(m => {
           const card = element("div", "card models-card");
-          card.append(element("strong", "", m.name), element("small", "", window.modelFamilyFor(m).summary), element("small", "", modelBytes(sizeOf(m))), button("Get this model", "download", m.name, "btn"));
+          card.append(element("strong", "", shown(m)), element("small", "", m.description || window.modelFamilyFor(m).summary), element("small", "", modelBytes(sizeOf(m))), button("Get this model", "download", m.name, "btn"));
           cards.append(card);
         });
         section.append(cards);
@@ -400,12 +404,13 @@
   function addRow(m) {
     const row = element("li", "models-row");
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
-    const name = button(m.name, "select", m.name, "models-name-button");
+    const name = button(shown(m), "select", m.name, "models-name-button");
     name.setAttribute("aria-pressed", String(selectedKey === m.name));
     name.setAttribute("aria-controls", "models-detail");
     title.append(name, pill(typeLabel(m), typeKey(m) === "base" ? "ok" : ""));
+    if (m.name === RECOMMENDED) title.append(pill("Recommended", "ok"));
     const family = window.modelFamilyFor(m);
-    info.append(title, element("div", "models-row-facts", `${family.title} · ${family.summary}`));
+    info.append(title, element("div", "models-row-facts", m.description || `${family.title} · ${family.summary}`));
     const job = jobFor(m.name);
     const view = downloadView(job, starting.has(m.name), statusUnavailable), busy = view.busy;
     if (view.showBar) info.append(progress(job));
@@ -417,7 +422,7 @@
     const actions = element("div", "models-row-actions");
     if (m.installed) actions.append(pill("Installed", "ok"));
     else if (busy) { const pending = button(view.label, "download", m.name, "btn"); pending.disabled = true; actions.append(pending); }
-    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, "btn primary"));
+    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, window.modelsLogic.addGetClass(m)));
     side.append(actions);
     row.append(info, side);
     return row;
@@ -657,7 +662,7 @@
       const select = element("select");
       select.setAttribute("aria-label", "Base model");
       select.dataset.modelAction = "base-pick"; select.dataset.modelValue = family.id;
-      bases.forEach(m => select.add(new Option(m.installed ? `${m.name} · installed` : m.name, m.name)));
+      bases.forEach(m => select.add(new Option(m.installed ? `${shown(m)} · installed` : shown(m), m.name)));
       select.value = baseName;
       select.onchange = () => { basePick.set(family.id, select.value); missingErrors.delete(select.value); render(); };
       label.append(select); block.append(label);
@@ -671,12 +676,12 @@
     view.items.forEach(i => {
       const row = element("li", "models-need");
       const head = element("div", "models-need-head");
-      head.append(element("strong", "", i.name), element("span", "models-need-size", i.size ? modelBytes(i.size) : ""));
+      head.append(element("strong", "", i.label), element("span", "models-need-size", i.size ? modelBytes(i.size) : ""));
       const state = i.state === "downloading" ? (i.pct != null ? `Downloading ${i.pct}%` : i.last || i.wait) : STATE_LABEL[i.state];
       head.append(badge(state, i.state === "installed" ? "installed" : i.state === "failed" ? "failed" : i.state === "downloading" ? "pending" : "missing"));
       row.append(head);
       if (i.isBase) row.append(element("small", "", "Base model"));
-      if (i.pct != null) row.append(progress({ name: i.name, progress_pct: i.pct }));
+      if (i.pct != null) row.append(progress({ name: i.name, label: i.label, progress_pct: i.pct }));
       if (i.error) row.append(element("p", "models-error", i.error));
       list.append(row);
     });
@@ -827,7 +832,7 @@
     try {
       const job = await screen.json(`/api/models/${encodeURIComponent(name)}/pull/start`, { method: "POST" });
       jobs = jobs.filter(j => j.name !== name).concat(job);
-      message(`Started download: ${name}`);
+      message(`Started download: ${nameOf(name)}`);
     } catch (error) { if (!screen.active) return; message(`Download could not start: ${errorText(error)}`, true); }
     finally { if (screen.active) { starting.delete(name); render(); } }
   }
