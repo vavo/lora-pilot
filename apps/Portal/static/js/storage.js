@@ -10,6 +10,16 @@ window.storagePage = (() => {
     $('storage-selected').textContent=items.length?`${items.length} ${items.length===1?'item':'items'} selected · about ${bytes(items.reduce((sum,item)=>sum+item.reclaim_bytes,0))} reclaimable`:'No files selected.';
     $('storage-review').disabled=busy || !items.length || !!data?.warnings.length;
   }
+  const spaceRows={Models:['#models','models','Manage in Models'],Datasets:['#datasets','datasets','Open Datasets'],Outputs:['#gallery','gallery','Open Gallery'],'Training snapshots':['#loras','loras','Open LoRAs']};
+  // One row per category: its size and, where the files can be managed, a link to that page.
+  function renderCategories(categories){
+    $('storage-categories').replaceChildren(...categories.map(item=>{
+      const row=node('div','','storage-row'), link=spaceRows[item.name];
+      row.append(node('strong',item.name),node('span',bytes(item.size_bytes),'storage-size'));
+      if(link){const a=node('a',link[2],'btn sm ghost');a.href=link[0];a.dataset.openSection=link[1];row.append(a);}
+      return row;
+    }));
+  }
   function render(){
     const query=$('storage-search').value.toLowerCase(), category=$('storage-filter').value;
     const items=data.candidates.filter(item=>(!category || item.category===category) && item.label.toLowerCase().includes(query));
@@ -32,7 +42,7 @@ window.storagePage = (() => {
       const result=await api(screen,'');if(!screen.active || !$('storage-page'))return;
       data=result;selected=new Set();plan=null;
       renderStorageUsage($('storage-disk'),$('storage-capacity-meter'),data.disk);
-      $('storage-categories').replaceChildren(...data.categories.map(item=>{const card=node('div','','journey-surface');card.append(node('strong',item.name),node('p',bytes(item.size_bytes)));return card;}));
+      renderCategories(data.categories);
       $('storage-status').textContent=[message,...data.warnings].filter(Boolean).join(' ') || 'Scan complete. Review items below to choose what to remove.';
       busy=false;render();
     }catch(error){if(screen.active && $('storage-page')){$('storage-error').replaceChildren(taskError(error.message));$('storage-status').textContent='Storage scan unavailable.';data=null;$('storage-items').replaceChildren();}}

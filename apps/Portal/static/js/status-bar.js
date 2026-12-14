@@ -13,7 +13,7 @@ function formatBarGB(bytes) {
 
 window.statusBar = (() => {
   const $ = id => document.getElementById(id);
-  let timer = null, epoch = 0, lastRunpod = 0, runpod = null;
+  let timer = null, epoch = 0, lastRunpod = 0, runpod = null, stale = false;
 
   function setJobs(active, message = '') {
     const label = $('statusbar-jobs-label'), bar = $('statusbar-jobs-bar');
@@ -36,6 +36,7 @@ window.statusBar = (() => {
     $('statusbar-up-value').textContent = formatBarUptime(telemetry.uptime_seconds);
     $('statusbar-cost').hidden = spent === null;
     if (spent !== null) $('statusbar-cost-value').textContent = `$${spent.toFixed(2)}`;
+    showReminder();
     up.hidden = false;
     up.title = spent === null ? 'Time since the box started' : 'Time since the pod started, and what it cost so far';
 
@@ -62,11 +63,25 @@ window.statusBar = (() => {
     disk.classList.toggle('is-low', free && volume.free / volume.total < 0.1);
   }
 
-  function setStale(stale) {
+  // A quiet note: the cost turns warn-coloured past the reminder. Only a current reading counts,
+  // never a number kept from before a failed poll. It stops nothing.
+  function showReminder() {
+    const cost = $('statusbar-cost');
+    if (!cost) return;
+    const limit = window.controlPilotSettings?.spending_reminder_usd;
+    const spent = runpod?.session_estimate_usd;
+    const over = !stale && Number.isFinite(limit) && limit > 0 && Number.isFinite(spent) && spent > limit;
+    cost.classList.toggle('is-over', over);
+    cost.title = over ? `Over your $${limit} reminder` : '';
+  }
+
+  function setStale(value) {
+    stale = value;
+    showReminder();
     const readiness = $('statusbar-readiness'), note = $('statusbar-stale');
     if (!readiness || !note) return;
-    readiness.classList.toggle('is-stale', stale);
-    note.hidden = !stale;
+    readiness.classList.toggle('is-stale', value);
+    note.hidden = !value;
   }
 
   async function poll(generation) {
@@ -102,5 +117,5 @@ window.statusBar = (() => {
     clearTimeout(timer);
   }
 
-  return {start, stop, setJobs};
+  return {start, stop, setJobs, showReminder};
 })();
