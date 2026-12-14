@@ -21,10 +21,8 @@ root = Path(sys.executable).parent.parent
 assert Path(torch.__file__).is_relative_to(root), torch.__file__
 assert torch.cuda.is_available(), "GPU unavailable; this is not a GPU smoke pass"
 assert torch.version.cuda in ("12.8", "13.0"), torch.version.cuda
-if service == "invoke":
-    assert torch.version.cuda == "12.8", "InvokeAI requires its own cu128 stack"
-else:
-    assert torch.version.cuda == sys.argv[2], "Service CUDA differs from core"
+assert torch.version.cuda == sys.argv[2], "Service CUDA differs from core"
+if service != "invoke":
     import torchaudio
     assert torchaudio.__version__.split('+')[0] == torch.__version__.split('+')[0]
 print("torch", torch.__version__, "CUDA", torch.version.cuda,

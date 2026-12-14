@@ -2,6 +2,7 @@ import re
 import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -26,15 +27,49 @@ def read_pin(path, name):
 class BuildPinTests(unittest.TestCase):
     def test_docker_latest_requires_explicit_manual_opt_in(self):
         workflow = (ROOT / ".github/workflows/publish-docker.yml").read_text()
-        latest_tags = [line.strip() for line in workflow.splitlines()
-                       if "type=raw,value=latest" in line]
-        self.assertEqual(latest_tags, [
-            "type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest == true }}"
-        ])
-        self.assertIn("flavor: latest=false", workflow)
-        self.assertRegex(workflow, r"publish_latest:\n\s+description:[^\n]+\n\s+type: boolean\n\s+default: false")
-        self.assertIn("type=raw,value=dev\n", workflow)
-        self.assertIn("type=sha,prefix=sha-\n", workflow)
+        build, promote = workflow.split("\n  promote:\n")
+        self.assertIn("flavor: latest=false", build)
+        self.assertNotIn("value=latest", build)
+        self.assertIn("needs: validate", build)
+        self.assertIn("if: github.event_name != 'pull_request'", build)
+        self.assertIn("type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}", build)
+        self.assertIn("type=ref,event=branch,prefix=preview-", build)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.promote != ''", promote)
+        self.assertNotIn("build-push-action", promote)
+
+    def test_promotion_only_copies_matching_digest_from_main(self):
+        workflow = (ROOT / ".github/workflows/publish-docker.yml").read_text()
+        promote = workflow.split("\n  promote:\n")[1]
+        guard = textwrap.dedent(promote.split("run: |\n")[1].split("      - uses:")[0])
+        publish = textwrap.dedent(promote.split("run: |\n")[2])
+        digest = "sha256:" + "a" * 64
+        source = "sha-123abcd@" + digest
+        mocks = """
+        git() { [[ "$*" == "merge-base --is-ancestor 123abcd HEAD" ]]; }
+        docker() {
+            case "$3" in
+                inspect) echo "Digest: $EXPECTED" ;;
+                create) echo "$@" ;;
+                *) return 1 ;;
+            esac
+        }
+        """
+        for ref, value, allowed in [
+            ("main", source, True),
+            ("preview", source, False),
+            ("main", "dev", False),
+            ("main", source.replace("123abcd", "7654321"), False),
+            ("main", source[:-1] + "b", False),
+        ]:
+            with self.subTest(ref=ref, source=value):
+                result = subprocess.run(
+                    ["bash", "-ec", mocks + guard + publish], capture_output=True, text=True,
+                    env=dict(os.environ, SOURCE=value, EXPECTED=digest, IMAGE_NAME="test/image",
+                             GITHUB_REF="refs/heads/" + ref),
+                )
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                expected = f"buildx imagetools create --prefer-index=false -t test/image:latest test/image@{digest}"
+                self.assertEqual(result.stdout.strip(), expected if allowed else "")
 
     def test_copilot_cli_pin_matches_across_build_entrypoints(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
@@ -127,36 +162,45 @@ class BuildPinTests(unittest.TestCase):
         self.assertIn("[[ -x /opt/venvs/core/bin/hf ]]", text)
         self.assertIn("/opt/venvs/core/bin/hf version", text)
 
-    def test_invokeai_6144_uses_required_dependency_pins(self):
+    def test_invokeai_7_uses_required_dependency_pins(self):
         expected = {
-            "INVOKEAI_VERSION": "6.14.4",
-            "INVOKE_DIFFUSERS_VERSION": "0.40.0",
-            "INVOKE_TRANSFORMERS_VERSION": "5.5.4",
+            "INVOKEAI_VERSION": "7.0.0",
+            "INVOKE_DIFFUSERS_VERSION": "0.43.0",
+            "INVOKE_TRANSFORMERS_VERSION": "5.10.4",
         }
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 for name, value in expected.items():
                     self.assertEqual(read_pin(path, name), value)
 
-    def test_invokeai_613_uses_supported_cuda_torch_stack(self):
+    def test_invokeai_7_uses_supported_cuda_torch_stack(self):
         expected = {
-            "INVOKE_TORCH_VERSION": "2.7.1+cu128",
-            "INVOKE_TORCHVISION_VERSION": "0.22.1+cu128",
-            "INVOKE_TORCH_INDEX_URL": "https://download.pytorch.org/whl/cu128",
-            "INVOKE_XFORMERS_VERSION": "0.0.31.post1",
+            "INVOKE_TORCH_VERSION": "2.13.0+cu130",
+            "INVOKE_TORCHVISION_VERSION": "0.28.0+cu130",
+            "INVOKE_TORCH_INDEX_URL": "https://download.pytorch.org/whl/cu130",
+            "INVOKE_XFORMERS_VERSION": "0.0.35",
         }
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 for name, value in expected.items():
                     self.assertEqual(read_pin(path, name), value)
+
+    def test_legacy_profile_selects_matching_invoke_wheels(self):
+        command = subprocess.check_output(
+            ["make", "-n", "build", "CUDA_PROFILE=cu128"], cwd=ROOT, text=True
+        )
+        for arg in ("INVOKE_TORCH_VERSION=\"2.11.0+cu128\"",
+                    "INVOKE_TORCHVISION_VERSION=\"0.26.0+cu128\"",
+                    "INVOKE_TORCH_INDEX_URL=\"https://download.pytorch.org/whl/cu128\""):
+            self.assertIn(arg, command)
 
     def test_comfy_uses_latest_verified_refs(self):
         expected = {
-            "COMFYUI_REF": "v0.46.0",
-            "COMFYUI_MANAGER_REF": "4.4.2",
+            "COMFYUI_REF": "v0.47.0",
+            "COMFYUI_MANAGER_REF": "4.5",
             "COMFYUI_DOWNLOADER_REF": "03146df738191004a8aad8264dca5c3530907f56",
             "COMFYUI_GGUF_REF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
-            "COMFYUI_VHS_REF": "4d907bee61e92c2e65af3bd6383a4e4d356126d1",
+            "COMFYUI_VHS_REF": "775ae691ecbab6a6d09a2c186f95d130cf8a10d3",
             "OPENCV_VERSION": "4.11.0.86",
             "IMAGEIO_FFMPEG_VERSION": "0.6.0",
         }
@@ -183,7 +227,7 @@ class BuildPinTests(unittest.TestCase):
         self.assertNotIn("git clone --depth 1 https://github.com/romandev-codex/ComfyUI-Downloader.git", install_text)
 
     def test_diffpipe_uses_latest_verified_ref(self):
-        expected = "8f83dbf25d03219df705570ec03e62be04bc402f"
+        expected = "c114c67eef87ef3a16eb82e4bb24c8ef700c26e4"
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 self.assertEqual(read_pin(path, "DIFFPIPE_REF"), expected)
@@ -453,8 +497,8 @@ class BuildPinTests(unittest.TestCase):
 
     def test_jupyter_and_ai_toolkit_use_verified_upstream_pins(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
-            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.6.5")
-            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "73c84b091dd0f5647fc6a4b59122a2efc1c8147b")
+            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.6.7")
+            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "e811eda3e4ab1684542eafc63ad3648d8dc532d9")
 
     def test_invoke_installs_local_xformers_to_shadow_core(self):
         text = (ROOT / "scripts/build/install-invoke.sh").read_text()

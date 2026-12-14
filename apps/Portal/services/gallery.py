@@ -8,12 +8,14 @@ scan could not index yet (still written, unreadable) stays in import_pending, an
 MediaPilot itself is no longer part of LoRA Pilot: the Gallery page replaced it.
 """
 import base64
+import io
 import json
 import logging
 import os
 import re
 import shlex
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -61,6 +63,7 @@ FTS_COLUMNS = ('prompt', 'negative', 'loras_text', 'model', 'sampler', 'schedule
 FIELDS = {'prompt': 'prompt', 'lora': 'loras_text', 'model': 'model', 'sampler': 'sampler', 'scheduler': 'scheduler',
           'tag': 'tags_text', 'name': 'name'}
 NUMERIC = re.compile(r'^(steps|cfg|seed)\s*(<=|>=|=|:|<|>)\s*(-?\d+(?:\.\d+)?)$', re.IGNORECASE)
+TEST_IMAGE = re.compile(r'LoRA-Pilot/[a-f0-9]{32}/[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.(?:png|jpe?g|webp)')
 LABEL = re.compile(r'^[^\x00-\x1f\x7f]{1,100}$')
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -187,6 +190,10 @@ class Like(Ids):
 class TagChange(Ids):
     add: list[str] = Field(default=[], max_length=20)
     remove: list[str] = Field(default=[], max_length=20)
+
+
+class SavePath(BaseModel):
+    path: str = Field(min_length=1, max_length=300)
 
 
 class Name(BaseModel):
@@ -491,7 +498,8 @@ class Gallery:
                 if prefix in ('output', 'invoke') and path:
                     pending.add(('comfy' if prefix == 'output' else 'invoke', path, 0))
                 else:  # Older MediaPilot versions kept only the file name; it liked that name in every folder.
-                    pending.update(('comfy', path, 0) for path in comfy if path.rpartition('/')[2] == key)
+                    for root, paths in found.items():
+                        pending.update((root, path, 0) for path in paths if path.rpartition('/')[2] == key)
             folders = sorted(on_disk | {row[0] for row in db.execute(
                 "SELECT DISTINCT folder FROM files WHERE root = 'comfy' AND source = 'comfy' AND folder != ''")
                 if row[0].split('/')[0] not in OWN_FOLDERS})
@@ -666,7 +674,7 @@ class Gallery:
         item['liked'] = bool(item['liked'])
         item['readable'] = bool(item['readable'])
         item['file_url'] = f'/api/gallery/files/{row["id"]}/file'
-        item['thumb_url'] = f'/api/gallery/files/{row["id"]}/thumb?v={row["mtime_ns"]}' if row['kind'] == 'image' else None
+        item['thumb_url'] = f'/api/gallery/files/{row["id"]}/thumb?v={row["mtime_ns"]}'
         return item
 
     def get(self, file_id):
@@ -694,23 +702,35 @@ class Gallery:
     def thumb(self, file_id):
         from PIL import Image
         path, row = self.path(file_id)
-        if row['kind'] != 'image':
-            raise HTTPException(404, 'Videos have no thumbnail')
         target = self.thumbs / f'{file_id}-{row["mtime_ns"]}.webp'
         if not target.is_file():
             self.thumbs.mkdir(parents=True, exist_ok=True)
             try:
-                with Image.open(path) as image:
+                source = self.video_frame(path) if row['kind'] == 'video' else path
+                with Image.open(source) as image:
                     image.thumbnail((600, 600))
                     if image.mode not in ('RGB', 'RGBA'):
                         image = image.convert('RGBA')
-                    temporary = target.with_suffix('.tmp')
-                    image.save(temporary, 'WEBP', quality=80, method=4)
-                    temporary.replace(target)
+                    with tempfile.TemporaryDirectory(dir=self.thumbs) as directory:
+                        temporary = Path(directory) / target.name
+                        image.save(temporary, 'WEBP', quality=80, method=4)
+                        temporary.replace(target)
                 self.drop_thumbs(file_id, keep=target)  # Thumbnails of the file's older versions.
             except Exception:
-                raise HTTPException(422, 'This image cannot be read')
+                raise HTTPException(422, 'This media file cannot be read')
         return target
+
+    poster_workers = threading.BoundedSemaphore(2)
+
+    def video_frame(self, path):
+        with self.poster_workers:
+            frame = subprocess.run([
+                'ffmpeg', '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'file',
+                '-format_whitelist', 'mov,matroska,avi', '-threads', '1', '-i', str(path),
+                '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=320:320:force_original_aspect_ratio=decrease',
+                '-threads', '1', '-f', 'image2pipe', '-c:v', 'png', 'pipe:1',
+            ], check=True, timeout=12, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return io.BytesIO(frame.stdout)
 
     def drop_thumbs(self, file_id, keep=None):
         try:
@@ -863,6 +883,33 @@ class Gallery:
         if len(found) != len(ids):
             raise HTTPException(404, f'{len(ids) - len(found)} of the files are no longer in the Gallery. Refresh and try again.')
         return found
+
+    def save_test(self, path):
+        """Save to Gallery for a LoRA test image: index it and mark it a favourite in one step. Only LoRA-Pilot/<run>/<image>."""
+        if not TEST_IMAGE.fullmatch(path):
+            raise HTTPException(400, 'Only a LoRA test image can be saved here')
+        root = self.roots['comfy']
+        parts = path.split('/')
+        # No link anywhere on the way: not the file, not the run folder, not LoRA-Pilot.
+        if any((root.joinpath(*parts[:index])).is_symlink() for index in range(1, len(parts) + 1)):
+            raise HTTPException(400, 'Path must stay within its workspace directory')
+        target = under(root, root / path)
+        if not target.is_file():
+            raise HTTPException(404, 'The test image is no longer on disk')
+        try:
+            stat = target.stat()
+            row = self.record('comfy', target.relative_to(root.resolve()).as_posix(), (stat.st_mtime_ns, stat.st_size))
+            if row is None:
+                raise HTTPException(503, 'The image is still being written. Try again in a minute.')
+            if not row['readable']:
+                raise HTTPException(422, 'The image cannot be read, so it was not saved. Generate the test again.')
+            with self.writing() as db:
+                file_id = self.store(db, row)
+                db.execute('UPDATE files SET liked = 1 WHERE id = ?', (file_id,))
+        except (OSError, sqlite3.Error):
+            log.warning('Gallery could not save %s', path, exc_info=True)
+            raise HTTPException(503, 'The Gallery could not add the image now. Try again in a minute.')
+        return {'id': file_id, 'liked': True}
 
     def like(self, ids, liked):
         with self.writing() as db:
@@ -1179,6 +1226,10 @@ def create_router(gallery, generator=None):
     @router.get('/files/{file_id}/thumb')
     def thumb(file_id: int):
         return FileResponse(gallery.thumb(file_id), media_type='image/webp', headers={'Cache-Control': 'max-age=86400'})
+
+    @router.post('/save')
+    def save(body: SavePath):
+        return gallery.save_test(body.path)
 
     @router.post('/like')
     def like(body: Like):

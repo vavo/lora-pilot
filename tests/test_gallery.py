@@ -2,7 +2,9 @@ import base64
 import io
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
@@ -153,6 +155,23 @@ class DatabaseTests(Base):
 
 
 class ScanTests(Base):
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'requires FFmpeg')
+    def test_video_poster_cache_and_replacement(self):
+        path = self.comfy_dir / 'clip.mp4'
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x32',
+                        '-frames:v', '1', str(path)], check=True)
+        os.utime(path, (1700000000, 1700000000))
+        self.g.step()
+        url = self.client.get('/api/gallery').json()['items'][0]['thumb_url']
+        first = self.client.get(url)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(Image.open(io.BytesIO(first.content)).format, 'WEBP')
+        with patch.object(self.g, 'video_frame', side_effect=AssertionError('unexpected extraction')):
+            self.assertEqual(self.client.get(url).content, first.content)
+        self.png('clip.mp4', data=b'invalid video')
+        self.g.step()
+        self.assertEqual(self.client.get(url).status_code, 422)
+
     def test_classify(self):
         self.assertEqual(classify('comfy', f'LoRA-Pilot/Generate/{HEX}.png'), ('generate', HEX))
         self.assertEqual(classify('comfy', 'LoRA-Pilot/Generate/not-a-job.png'), ('generate', None))
@@ -378,6 +397,17 @@ class ImportTests(Base):
             'SELECT f.path FROM collection_files cf JOIN files f ON f.id = cf.file_id WHERE cf.collection_id = ?', (cid,)))
             for cid, name in self.query('SELECT id, name FROM collections')}
         return liked, {name: [path for (path,) in paths] for name, paths in collections.items()}
+
+    def test_legacy_likes_across_roots_and_reserved_folder_names(self):
+        for path in ('same.mp4', 'InvokeAI/same.mp4', '_root/same.mp4', '_latest/same.mp4'):
+            self.png(path, data=b'video')
+        self.png('same.mp4', 'invoke', data=b'video')
+        self.mediapilot(likes=['same.mp4'])
+        self.g.step()
+        self.assertEqual(len(self.state()[0]), 5)
+        self.g.like([self.file_id('InvokeAI/same.mp4')], False)
+        self.assertTrue(self.rows()[('invoke', 'same.mp4')]['liked'])
+        self.assertEqual(len(self.state()[0]), 4)
 
     def test_import_sets_likes_and_makes_collections_without_moving_files(self):
         self.library()
@@ -829,14 +859,14 @@ class DownloadAndThumbTests(Base):
         self.assertEqual(self.client.get(f'/api/gallery/files/{file_id}/thumb').status_code, 200)
         self.assertEqual(len(list(self.g.thumbs.glob(f'{file_id}-*.webp'))), 1)  # The old version's thumbnail is removed.
 
-    def test_an_unreadable_image_has_no_thumbnail_and_a_video_has_none_either(self):
+    def test_unreadable_images_and_videos_return_a_decode_error(self):
         self.png('broken.png', data=png_bytes(size=(100, 100))[:20], age=300)
         (self.comfy_dir / 'v.mp4').write_bytes(b'video')
         os.utime(self.comfy_dir / 'v.mp4', (time.time() - 60,) * 2)
         self.g.step()
         self.assertEqual(self.rows("path = 'broken.png'")[('comfy', 'broken.png')]['readable'], 0)
         self.assertEqual(self.client.get(f'/api/gallery/files/{self.file_id("broken.png")}/thumb').status_code, 422)
-        self.assertEqual(self.client.get(f'/api/gallery/files/{self.file_id("v.mp4")}/thumb').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/gallery/files/{self.file_id("v.mp4")}/thumb').status_code, 422)
 
 
 class SaveToGalleryTests(Base):

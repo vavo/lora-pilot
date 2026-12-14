@@ -44,7 +44,7 @@ class TagPilotLocalTests(unittest.TestCase):
     def test_missing_weights_are_actionable_and_never_launch_worker(self):
         with patch.object(tagpilot_local, 'model_ready', return_value=False), \
              patch.object(tagpilot_local.subprocess, 'run') as worker:
-            with self.assertRaisesRegex(ValueError, 'Install dataset-local-captioner'):
+            with self.assertRaisesRegex(ValueError, 'local captioner .Qwen3-VL. is not installed'):
                 tagpilot_local.generate(self.image_bytes(), 'caption', {})
         worker.assert_not_called()
         with self.assertRaisesRegex(ValueError, 'does not use an API key'):
@@ -63,3 +63,32 @@ class TagPilotLocalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tagpilot_local.generate(b'invalid', 'caption', {})
         worker.assert_not_called()
+
+
+class BuilderCheckPromptTests(unittest.TestCase):
+    def test_bf16_only_with_the_cpu_flags_and_fp32_when_unreadable(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            info = Path(folder) / 'cpuinfo'
+            for text, expected in (('flags : fpu avx512f avx512_bf16', True), ('flags : amx_bf16 sse', True),
+                                   ('flags : fpu avx2 avx512f', False), ('Features : bf16 asimd', False)):
+                info.write_text(text)
+                self.assertEqual(tagpilot_local.cpu_has_bf16(info), expected, text)
+            info.write_bytes(b'\xff\xfe\x00 avx512_bf16')
+            self.assertTrue(tagpilot_local.cpu_has_bf16(info))
+            self.assertFalse(tagpilot_local.cpu_has_bf16(Path(folder) / 'missing'))
+
+    def test_review_prompt_has_no_viewpoint_judgement_and_accepts_small_faces(self):
+        item = {'shot': 'full-body view, front-left three-quarter view'}
+        for subject in ('person', 'character'):
+            for goal in ('identity', 'character'):
+                prompt = tagpilot_local.review_prompt({'subject': subject, 'goal': goal}, item)
+                self.assertNotIn('viewpoint', prompt)
+                self.assertIn('"different" only when it is clearly another subject', prompt)
+                self.assertIn(item['shot'], prompt)
+        person = tagpilot_local.review_prompt({'subject': 'person', 'goal': 'identity'}, item)
+        self.assertIn('A small face is normal', person)
+        self.assertNotIn('face is hidden, too small', person)
+        self.assertIn('Clothes, hairstyle, pose, camera angle and background are allowed to differ', person)
+        self.assertIn('must also match', tagpilot_local.review_prompt({'subject': 'person', 'goal': 'character'}, item))
+        self.assertIn('Do not require human skin', tagpilot_local.review_prompt({'subject': 'character', 'goal': 'identity'}, item))

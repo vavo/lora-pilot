@@ -67,7 +67,8 @@ class VendorScriptTests(unittest.TestCase):
             self.assertEqual(json.loads((out / "lora-pilot.json").read_text()), {"host": "lora-pilot", "version": 1})
             upstream = (out / "UPSTREAM").read_text()
             self.assertIn(f"commit={first}", upstream)
-            self.assertIn(f"sha256={hashlib.sha256(b'first\n').hexdigest()}", upstream)
+            digest = hashlib.sha256(b"first\n").hexdigest()
+            self.assertIn(f"sha256={digest}", upstream)
 
             self.assertNotEqual(run("main", str(repo)).returncode, 0)
             missing = run("0" * 40, str(repo))

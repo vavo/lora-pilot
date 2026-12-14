@@ -320,12 +320,13 @@ class DatasetBuilderTests(unittest.TestCase):
 
     def test_caption_worker_results_are_gated_and_offline(self):
         job = self.prepare_review(self.create())
+        job['trial_approved'] = False
         for item in job['items']:
             item['review'] = None
             item['accepted'] = False
         for item in job['items']:
             item.pop('caption', None)
-        results = {item['file']: {'identity': 'uncertain', 'issues': ['face partly hidden']}
+        results = {item['file']: {'identity': 'different', 'issues': ['face partly hidden']}
                    for item in job['items']}
         def worker(*args, **kwargs):
             self.assertEqual(kwargs['env']['HF_HUB_OFFLINE'], '1')
@@ -333,14 +334,94 @@ class DatasetBuilderTests(unittest.TestCase):
             return Mock(poll=Mock(return_value=0), wait=Mock(return_value=0))
         with patch('apps.Portal.services.dataset_builder.subprocess.Popen', side_effect=worker):
             self.builder.review(job)
-        self.assertTrue(all(not item['accepted'] for item in job['items']))
+        self.assertTrue(all(item['accepted'] for item in job['items']))
         self.assertTrue(all('caption' not in item for item in job['items']))
-        self.assertIn('Identity uncertain', ' '.join(job['items'][0]['warnings']))
+        self.assertIn('Identity different', ' '.join(job['items'][0]['warnings']))
         self.assertIn('Very similar', ' '.join(job['items'][1]['warnings']))
         self.assertIsNone(self.builder.vision_process)
 
+    def run_checks(self, job, results, during=None):
+        """Run review() with a fake worker that writes these results (pod finding: 3 images of one person all flagged)."""
+        def worker(*args, **kwargs):
+            if during:
+                during()
+            (self.builder.directory(job['id']) / 'vision-result.json').write_text(json.dumps(results))
+            return Mock(poll=Mock(return_value=0), wait=Mock(return_value=0))
+        with patch('apps.Portal.services.dataset_builder.subprocess.Popen', side_effect=worker) as popen:
+            self.builder.review(job)
+        return popen
+
+    def test_no_check_verdict_unticks_a_trial_image(self):
+        # Pod check 2026-12-13: the 2B model called three images of one person "different", also with a face-only prompt.
+        job = self.prepare_review(self.create())
+        job['trial_approved'] = False
+        for item in job['items']:
+            item.update(review=None, accepted=False)
+        files = [x['file'] for x in job['items']]
+        with patch('apps.Portal.services.dataset_builder.image_checks', side_effect=lambda path: (hash(str(path)), [])):
+            self.run_checks(job, {files[0]: {'identity': 'consistent', 'issues': []},
+                                  files[1]: {'identity': 'uncertain', 'issues': []},
+                                  files[2]: {'identity': 'consistent', 'issues': ['extra person in the background']},
+                                  files[3]: {'identity': 'different', 'issues': []}})
+        self.assertEqual([x['accepted'] for x in job['items']], [True, True, True, True])
+        self.assertEqual(job['items'][0]['warnings'], [])
+        self.assertIn('Identity uncertain', ' '.join(job['items'][1]['warnings']))
+        self.assertEqual(job['items'][2]['warnings'], ['extra person in the background'])
+        self.assertIn('Identity different', ' '.join(job['items'][3]['warnings']))
+
+    def test_images_after_the_trial_get_no_local_check(self):
+        job = self.prepare_review(self.create())
+        self.assertTrue(job['trial_approved'])
+        for item in job['items']:
+            item.update(review=None, accepted=False)
+        with patch('apps.Portal.services.dataset_builder.image_checks', side_effect=lambda path: (hash(str(path)), [])), \
+             patch('apps.Portal.services.dataset_builder.subprocess.Popen') as popen:
+            self.builder.review(job)
+        popen.assert_not_called()
+        self.assertNotEqual(job['status'], 'checking')
+        self.assertTrue(all(x['accepted'] and x['review']['identity'] == 'not_checked' and not x['warnings'] for x in job['items']))
+        self.assertEqual(self.client.post(f'/api/dataset-builder/jobs/{job["id"]}/finish').status_code, 200)
+
+    def test_trial_check_reports_progress_and_pace(self):
+        job = self.prepare_review(self.create())
+        job['trial_approved'] = False
+        items = job['items'][:3]
+        for item in job['items']:
+            item.update(review=None, accepted=False)
+        job['items'][3].update(file=None)
+        result_path = self.builder.directory(job['id']) / 'vision-result.json'
+        seen = []
+        def worker(*args, **kwargs):
+            states = iter([None, None, None] + [0] * 5)
+            def poll():
+                state = next(states)
+                if state is None:
+                    done = len(json.loads(result_path.read_text()))
+                    result_path.write_text(json.dumps({x['file']: {'identity': 'consistent', 'issues': []} for x in items[:done + 1]}))
+                    seen.append(dict(job.get('check') or {}))
+                return state
+            return Mock(poll=Mock(side_effect=poll), wait=Mock(return_value=0))
+        with patch('apps.Portal.services.dataset_builder.subprocess.Popen', side_effect=worker), \
+             patch.object(self.builder.stop, 'wait', return_value=False), \
+             patch('apps.Portal.services.dataset_builder.time.monotonic', side_effect=lambda: 400 * len(json.loads(result_path.read_text() or '{}'))):
+            self.builder.review(job)
+        self.assertEqual(seen[0], {'done': 0, 'total': 3})
+        self.assertEqual(job['check']['done'], 3)
+        self.assertEqual(job['check']['seconds_per_image'], 400)
+        self.assertEqual(self.builder.read(job['id'])['check']['total'], 3)
+
+    def test_trial_check_progress_ignores_a_broken_result_file(self):
+        job = self.prepare_review(self.create())
+        job['check'] = {'done': 1, 'total': 3}
+        path = self.builder.directory(job['id']) / 'vision-result.json'
+        for text in ('{', '[1, 2]', ''):
+            path.write_text(text)
+            self.builder.check_progress(job, path, 0)
+            self.assertEqual(job['check'], {'done': 1, 'total': 3})
+
     def test_incomplete_captioning_never_passes_as_ready(self):
         job = self.prepare_review(self.create())
+        job['trial_approved'] = False
         for item in job['items']:
             item.update(review=None, accepted=False, caption='')
         with patch('apps.Portal.services.dataset_builder.subprocess.Popen', return_value=Mock(poll=Mock(return_value=1), wait=Mock(return_value=1))):
@@ -391,6 +472,8 @@ class DatasetBuilderTests(unittest.TestCase):
         self.assertEqual(parse_review('{"identity":"consistent", "issues":[]}'), {'identity': 'consistent', 'issues': []})
         data = parse_review('```json\n{"identity":"uncertain", "issues":["face hidden"], "caption":"a rear view"}\n```')
         self.assertEqual(data['identity'], 'uncertain')
+        long = parse_review(json.dumps({'identity': 'consistent', 'issues': ['x' * 500, ' ', *['y'] * 9]}))
+        self.assertEqual([len(x) for x in long['issues']], [120, 1, 1, 1, 1])
 
     def test_native_workflows_and_shot_plan(self):
         graph = variation_graph('original.png', 'turn left', 1, 'test')
@@ -484,6 +567,7 @@ class DatasetBuilderTests(unittest.TestCase):
 
     def test_review_cannot_overwrite_a_manual_exclusion(self):
         job = self.prepare_review(self.create())
+        job['trial_approved'] = False
         item = job['items'][0]; item.update(review=None, accepted=False)
         def worker(*args, **kwargs):
             item.update(user_reviewed=True, accepted=False)
