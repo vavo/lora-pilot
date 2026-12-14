@@ -13,6 +13,16 @@
   const ID = /^[a-f0-9]{32}$/;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+  // "used by A, B and 122 more": the parts of one line. A part is a text or a LoRA {id, name}.
+  // Users without an id are skipped. A user without a name shows as "A LoRA".
+  function usedParts(list) {
+    const users = (Array.isArray(list) ? list : []).filter(u => u && u.id).map(u => ({id: u.id, name: String(u.name || "").trim() || "A LoRA"}));
+    const more = users.length - 2;
+    if (users.length <= 2) return users.flatMap((u, i) => i ? [" and ", u] : [u]);
+    return [users[0], ", ", users[1], ` and ${more} more`];
+  }
+  const usedText = parts => parts.map(p => typeof p === "string" ? p : p.name).join("");
+
   // "#loras", "#loras/new", "#loras/<id>", "#loras/<id>/<stage>", "#loras/<id>/train/compare". Anything else is the list.
   function parseRoute(hash) {
     const parts = String(hash || "").replace(/^#/, "").split("?")[0].split("/");
@@ -600,7 +610,7 @@
     return out;
   }
 
-  window.loraFlowLogic = {pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+  window.loraFlowLogic = {usedParts, usedText, pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
     newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages, samplesValid,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,

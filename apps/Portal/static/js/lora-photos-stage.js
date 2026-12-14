@@ -37,8 +37,9 @@ window.loraPhotosStage = function (core) {
       const done = value => { if (!open) return; open = false; unlink?.(); dialog.close(); dialog.remove(); resolve(value); };
       unlink = cur().screen.onCleanup(() => done("cancel"));
       dialog.addEventListener("cancel", event => { event.preventDefault(); done("cancel"); });
+      const who = window.loraFlowLogic.usedText(window.loraFlowLogic.usedParts(others));
       dialog.append(h("h3", {text: `Edit “${dsLabel(name)}”?`}),
-        others.length ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: others.map(o => o.name).join(", ")}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
+        who ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: who}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
           : h("p", {class: "lp-note", text: "We could not tell if other LoRAs use this dataset. If they do, changes show up there too the next time it trains."}),
         h("div", {class: "lp-dialog-actions"}, h("button", {type: "button", class: "btn", text: "Cancel", on: {click: () => done("cancel")}}),
           h("button", {type: "button", class: "btn", on: {click: () => done("copy")}}, svg(ICON.copy), h("span", {text: "Duplicate it first"})),
@@ -164,9 +165,9 @@ window.loraPhotosStage = function (core) {
         h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: String(i + 1)})));
     }
     function line() {
-      const used = others();
+      const parts = window.loraFlowLogic.usedParts(others());
       return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name)}),
-        used.length ? h("span", {}, "· also used by ", used.flatMap((u, i) => [i ? ", " : null, h("a", {href: `#loras/${u.id}`, text: u.name})])) : null,
+        parts.length ? h("span", {}, "· also used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : null,
         h("span", {class: "lw-sp"}),
         o.onChange ? h("button", {type: "button", class: "btn lp-quiet", text: "Change dataset", on: {click: o.onChange}}) : null,
         S.mode === "done" ? h("button", {type: "button", class: "btn lp-quiet", id: "lw-edit", "aria-disabled": S.busy ? "true" : null, on: {click: edit}}, svg(ICON.edit), h("span", {text: S.busy ? "Copying…" : "Edit dataset"})) : null);
