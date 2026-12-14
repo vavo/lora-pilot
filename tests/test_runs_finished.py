@@ -106,6 +106,74 @@ class RunsFinishedTests(unittest.TestCase):
         self.queue.save(self.run)
         self.assertEqual(self.post().status_code, 400)
 
+    # ---- review round: bad files and bad ComfyUI answers ----
+    def samples_path(self):
+        return self.queue.directory(self.run['id']) / 'samples.json'
+
+    def get_with(self, history):
+        with patch('apps.Portal.services.training_api.comfy', return_value=history):
+            return self.client.get(self.prefix + '/samples')
+
+    def test_symlinked_samples_json_is_unreadable_and_never_followed(self):
+        target = self.root / 'elsewhere.json'
+        target.write_text('{"status": "succeeded", "images": []}')
+        self.samples_path().symlink_to(target)
+        result = self.client.get(self.prefix + '/samples')
+        self.assertEqual(result.json()['status'], 'unreadable')
+        self.assertTrue(result.json()['error'])
+        self.assertEqual(self.post().status_code, 409)
+
+    def test_wrong_shapes_are_unreadable_not_none(self):
+        for body in ({'status': 'queued', 'images': []}, {'status': 'running', 'prompt_id': 5, 'outputs': []},
+                     {'status': 'queued', 'prompt_id': 'j', 'outputs': 'x'}, {'status': 7}, []):
+            self.samples_path().write_text(json.dumps(body))
+            self.assertEqual(self.client.get(self.prefix + '/samples').json()['status'], 'unreadable', body)
+
+    def test_history_entries_of_the_wrong_type_never_500(self):
+        self.post()
+        for answer in ({'job': 'x'}, {'job': {'status': 'x', 'outputs': {}}}, {'job': {'status': {'completed': True}, 'outputs': []}}):
+            result = self.get_with(answer)
+            self.assertLess(result.status_code, 500, answer)
+        self.assertEqual(self.client.get(self.prefix + '/samples').status_code, 200)
+
+    def test_non_string_prompt_id_is_not_saved(self):
+        def remote(method, path, **kwargs):
+            return self.registry if path == 'object_info' else {'prompt_id': 7}
+        with patch('apps.Portal.services.training_api.comfy', side_effect=remote):
+            response = self.client.post(self.prefix + '/samples', json=dict(prompts=PROMPTS))
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('prompt_id', json.loads(self.samples_path().read_text()))
+
+    def test_submitting_on_disk_becomes_unknown_and_is_saved(self):
+        self.samples_path().write_text(json.dumps({'status': 'submitting', 'images': [], 'outputs': []}))
+        self.assertEqual(self.client.get(self.prefix + '/samples').json()['status'], 'unknown')
+        self.assertEqual(json.loads(self.samples_path().read_text())['status'], 'unknown')
+        self.assertTrue(json.loads(self.samples_path().read_text())['error'])
+
+    def test_empty_input_list_in_object_info_is_503(self):
+        self.registry['KSampler']['input']['required']['seed'] = []
+        with patch('apps.Portal.services.training_api.comfy', side_effect=self.remote):
+            self.assertEqual(self.client.post(self.prefix + '/samples', json=dict(prompts=PROMPTS)).status_code, 503)
+        self.assertFalse(self.samples_path().exists())
+
+    def test_template_and_system_prompt_of_the_wrong_type(self):
+        from apps.Portal.services.lora_comparison import lumina_prompt
+        self.assertIn('<Prompt Start> x', lumina_prompt({'system_prompt': 5}, 'x'))
+        self.run['template'] = 'text'
+        self.queue.save(self.run)
+        with patch('apps.Portal.services.training_api.comfy', side_effect=self.remote):
+            response = self.client.post(self.prefix + '/samples', json=dict(prompts=PROMPTS))
+        self.assertEqual(response.status_code, 400)
+
+    def test_a_failed_state_write_during_get_is_not_a_500(self):
+        self.post()
+        outputs = json.loads(self.samples_path().read_text())['outputs']
+        history = {'job': {'status': {'completed': True}, 'outputs': {o['node_id']: {'images': [{'filename': 'a.png'}]} for o in outputs}}}
+        with patch('apps.Portal.services.training_api.write_json', side_effect=OSError('disk full')):
+            result = self.get_with(history)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()['status'], 'succeeded')
+
 
 if __name__ == '__main__':
     unittest.main()

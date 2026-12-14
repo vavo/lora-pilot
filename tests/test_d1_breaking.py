@@ -111,7 +111,8 @@ class D1Breaking(unittest.TestCase):
             return self.registry if path == 'object_info' else ['x']
         with patch(API, side_effect=answer):
             r = self.client.post(self.prefix + '/samples', json=dict(prompts=PROMPTS))
-        self.assertLess(r.status_code, 500, r.text)
+        self.assertEqual(r.status_code, 503, r.text)  # unknown: the job may have started
+        self.assertEqual(json.loads(self.samples_path().read_text())['status'], 'unknown')
 
     def test_malformed_object_info_is_not_a_500(self):
         for registry in (None, [], 'x', {'LoraLoader': 'x'}, {'LoraLoader': {'input': {'required': {'lora_name': []}}}}):
@@ -119,7 +120,7 @@ class D1Breaking(unittest.TestCase):
                 return registry if path == 'object_info' else {'prompt_id': 'j'}
             with patch(API, side_effect=answer):
                 r = self.client.post(self.prefix + '/samples', json=dict(prompts=PROMPTS))
-            self.assertLess(r.status_code, 500, f'{registry!r}: {r.text}')
+            self.assertIn(r.status_code, (400, 503), f'{registry!r}: {r.text}')  # 503 for an unreadable node list
 
     def test_object_info_timeout_before_submit_leaves_no_state_file(self):
         def down(method, path, **kw):
@@ -132,7 +133,7 @@ class D1Breaking(unittest.TestCase):
     # ---- crash and corrupt state ----
     def test_crash_while_submitting_blocks_post_and_shows_in_get(self):
         self.write_state(status='submitting', images=[], outputs=[])
-        self.assertEqual(self.client.get(self.prefix + '/samples').json()['status'], 'submitting')
+        self.assertEqual(self.client.get(self.prefix + '/samples').json()['status'], 'unknown')  # a submitting record on disk is a crashed submission
         self.assertEqual(self.post().status_code, 409)
         with patch(API, return_value=IDLE):
             self.assertEqual(self.client.post(self.prefix + '/samples/reset').status_code, 200)

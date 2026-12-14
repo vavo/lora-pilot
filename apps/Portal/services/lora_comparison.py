@@ -21,7 +21,7 @@ class ComparisonRequest(BaseModel):
 
 
 class SamplesRequest(BaseModel):
-    prompts: list[Annotated[str, StringConstraints(min_length=1, max_length=2000)]] = Field(min_length=1, max_length=3)
+    prompts: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]] = Field(min_length=1, max_length=3)
     seed: int = Field(default=31337, ge=0, le=2**32 - 1)
     strength: float = Field(default=0.9, ge=0, le=2)
 
@@ -50,14 +50,27 @@ def comparison_unavailable(family):
 
 def node_adder(nodes, registry):
     """Return add(node_id, kind, **inputs): it checks each node and input against the live ComfyUI registry."""
+    def unreadable():
+        return HTTPException(503, 'ComfyUI sent an unreadable node list. Check Services and try again.')
+    if not isinstance(registry, dict):
+        raise unreadable()
+
     def add(node_id, kind, **inputs):
         if kind not in registry:
             raise HTTPException(400, f'ComfyUI node {kind} is unavailable. Check the installed ComfyUI version.')
-        definition = registry[kind].get('input', {})
-        known = {**definition.get('required', {}), **definition.get('optional', {})}
+        entry = registry[kind]
+        definition = entry.get('input') if isinstance(entry, dict) else None
+        if not isinstance(definition, dict):
+            raise unreadable()
+        required, optional = definition.get('required', {}), definition.get('optional', {})
+        if not isinstance(required, dict) or not isinstance(optional, dict):
+            raise unreadable()
+        known = {**required, **optional}
         for key, value in inputs.items():
             if key not in known:
                 raise HTTPException(400, f'ComfyUI node {kind} does not support {key}')
+            if not isinstance(known[key], (list, tuple)) or not known[key]:
+                raise unreadable()
             allowed = known[key][0]
             if isinstance(allowed, list) and value not in allowed:
                 raise HTTPException(400, f'{kind}: {value} is unavailable. Refresh ComfyUI models or check the training base model.')
@@ -133,12 +146,13 @@ def sampling(family):
 
 
 def lumina_prompt(config, text):
-    return config.get('system_prompt', 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
+    system = config.get('system_prompt')
+    return (system if isinstance(system, str) else 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
 
 
 def graph(run, request, lora_name, registry):
     nodes = {}
-    config = run.get('template') or {}
+    config = run.get('template') if isinstance(run.get('template'), dict) else {}
     family = run['spec']['family']
     if reason := comparison_unavailable(family):
         raise HTTPException(400, reason)
@@ -180,7 +194,7 @@ def samples_graph(run, request, names, labels, registry):
     """One graph: for each LoRA file and prompt, a LoraLoader to SaveImage branch on shared base loaders.
     Return (nodes, outputs) where outputs lists each SaveImage node with its checkpoint and prompt index."""
     nodes = {}
-    config = run.get('template') or {}
+    config = run.get('template') if isinstance(run.get('template'), dict) else {}
     family = run['spec']['family']
     if reason := comparison_unavailable(family):
         raise HTTPException(400, reason)
@@ -229,10 +243,14 @@ def comparison_outputs(workflow):
 def result_images(history, expected=None):
     images = []
     expected = expected or [dict(node_id='15', label='Without LoRA'), dict(node_id='25', label='With LoRA')]
+    all_outputs = history.get('outputs') if isinstance(history, dict) else None
+    if not isinstance(all_outputs, dict):
+        return images
     for entry in expected:
-        outputs = history.get('outputs', {}).get(entry['node_id'], {}).get('images', [])
-        if outputs:
-            item = outputs[0]
+        node = all_outputs.get(entry['node_id'])
+        found = node.get('images') if isinstance(node, dict) else None
+        item = found[0] if isinstance(found, list) and found else None
+        if isinstance(item, dict) and isinstance(item.get('filename'), str) and item['filename']:
             images.append(dict(label=entry['label'], url='/proxy/comfy/view?' + urlencode({
-                'filename': item['filename'], 'subfolder': item.get('subfolder', ''), 'type': 'output'})))
+                'filename': item['filename'], 'subfolder': str(item.get('subfolder') or ''), 'type': 'output'})))
     return images
