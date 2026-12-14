@@ -13,7 +13,7 @@ class Element {
 }
 
 // The Settings screen with fake answers. `answer(url, body)` returns a value or a promise, or throws.
-async function open({settings, answer, options = {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL', installed: true}]}]}, hash = '#settings/general', runpod}) {
+async function open({screen, settings, answer, options = {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL', installed: true}]}]}, hash = '#settings/general', runpod}) {
   const nodes = new Map(), get = id => { if (!nodes.has(id)) { const el = new Element(); el.id = id; nodes.set(id, el); } return nodes.get(id); };
   const radios = ['light', 'dark', 'system'].map(value => { const el = new Element(); el.value = value; return el; });
   const tabs = ['general', 'storage', 'keys', 'spending', 'access', 'mcp'].map(name => {
@@ -37,7 +37,7 @@ async function open({settings, answer, options = {families: [{base_models: [{id:
   context.window.fetchJson = context.fetchJson;
   vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/screen-lifecycle.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/settings.js', 'utf8'), context);
-  await context.window.initSettings();
+  await context.window.initSettings(screen);
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   const change = async (id, set) => { const el = get(id); set(el); el.events.change(); await settle(); };
@@ -288,4 +288,155 @@ test('review: the same field changed twice applies only the last saved value, an
   gates.shift()[1](new Error('{"detail":"Disk full"}')); await page.settle(); await page.settle();  // true fails
   assert.equal(page.get('settings-notifications-bubble').checked, false);  // back to what the server has
   assert.equal(page.applied.at(-1).notifications_bubble, false);           // and the page follows it
+});
+
+// Save orders: each control, the applied value and the server agree after every order of answers.
+async function gatedOpen(screen) {
+  const gates = [];
+  const server = {...base};
+  const page = await open({screen, settings: base, answer: (url, body) => new Promise((resolve, reject) => gates.push({url, body,
+    ok: res => { if (url === '/api/settings/ui') Object.assign(server, body); else server.copilot_allow_all_urls = body.allow_all_urls; resolve(res ?? body); },
+    fail: () => reject(new Error('{"detail":"Disk full"}'))}))});
+  return {page, gates, server};
+}
+const lastApplied = (page, key) => { for (let i = page.applied.length - 1; i >= 0; i--) if (key in page.applied[i]) return page.applied[i][key]; return undefined; };
+const settleAll = async page => { for (let i = 0; i < 6; i++) await page.settle(); };
+const theme = page => ['light', 'dark', 'system'][page.radios.findIndex(r => r.checked)];
+function invariants(page, server, label) {
+  assert.equal(page.get('settings-notifications-bubble').checked, server.notifications_bubble, label + ' notif control vs server');
+  assert.equal(page.get('settings-sidebar-compact').checked, server.sidebar_compact, label + ' sidebar control vs server');
+  assert.equal(page.get('settings-copilot-allow-urls').checked, server.copilot_allow_all_urls, label + ' urls control vs server');
+  assert.equal(theme(page), server.theme, label + ' theme control vs server');
+  const n = lastApplied(page, 'notifications_bubble'); if (n !== undefined) assert.equal(n, page.get('settings-notifications-bubble').checked, label + ' notif applied');
+  const s = lastApplied(page, 'sidebar_compact'); if (s !== undefined) assert.equal(s, page.get('settings-sidebar-compact').checked, label + ' sidebar applied');
+  const t = lastApplied(page, 'theme'); if (t !== undefined) assert.equal(t, theme(page), label + ' theme applied');
+  const u = lastApplied(page, 'copilot_allow_all_urls'); if (u !== undefined) assert.equal(u, page.get('settings-copilot-allow-urls').checked, label + ' urls applied');
+}
+const drain = async (page, gates, pick) => { let i = 0; while (gates.length) { const g = gates.shift(); pick(g, i++) ? g.fail() : g.ok(); await settleAll(page); } };
+
+test('breaking: three quick changes, every success/failure order of the queued saves', async () => {
+  for (let mask = 0; mask < 8; mask++) {
+    const {page, gates, server} = await gatedOpen();
+    await page.change('settings-notifications-bubble', el => { el.checked = false; });
+    await page.pick(1);
+    await page.change('settings-sidebar-compact', el => { el.checked = true; });
+    await drain(page, gates, (g, i) => (mask >> (i % 3)) & 1);
+    invariants(page, server, 'mask ' + mask);
+  }
+});
+
+test('breaking: reject before success and success before reject', async () => {
+  for (const order of [['fail', 'ok'], ['ok', 'fail'], ['fail', 'fail'], ['ok', 'ok']]) {
+    const {page, gates, server} = await gatedOpen();
+    await page.change('settings-sidebar-compact', el => { el.checked = true; });
+    await page.change('settings-notifications-bubble', el => { el.checked = false; });
+    for (const how of order) { const g = gates.shift(); g[how](); await settleAll(page); }
+    await drain(page, gates, () => false);
+    invariants(page, server, order.join());
+  }
+});
+
+test('breaking: same field off/on/off with every answer pattern', async () => {
+  for (let mask = 0; mask < 8; mask++) {
+    const {page, gates, server} = await gatedOpen();
+    const box = 'settings-notifications-bubble';
+    await page.change(box, el => { el.checked = false; });
+    await page.change(box, el => { el.checked = true; });
+    await page.change(box, el => { el.checked = false; });
+    await drain(page, gates, (g, i) => (mask >> (i % 3)) & 1);
+    invariants(page, server, 'mask ' + mask);
+  }
+});
+
+test('breaking: both groups, one fails', async () => {
+  for (const failUrl of ['/api/settings/ui', '/api/settings/copilot-defaults']) {
+    const {page, gates, server} = await gatedOpen();
+    await page.change('settings-copilot-allow-urls', el => { el.checked = true; });
+    await page.change('settings-notifications-bubble', el => { el.checked = false; });
+    await page.pick(1);
+    await drain(page, gates, g => g.url === failUrl);
+    invariants(page, server, failUrl);
+  }
+});
+
+test('breaking: random interleavings keep controls, applied values and server in step', async () => {
+  let seed = 12345; const rnd = n => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  for (let run = 0; run < 300; run++) {
+    const {page, gates, server} = await gatedOpen();
+    const log = [];
+    for (let step = 0; step < 8; step++) {
+      const a = rnd(6);
+      if (a === 0) { const v = !!rnd(2); log.push('notif ' + v); await page.change('settings-notifications-bubble', el => { el.checked = v; }); }
+      else if (a === 1) { const v = rnd(3); log.push('theme ' + v); await page.pick(v); }
+      else if (a === 2) { const v = !!rnd(2); log.push('side ' + v); await page.change('settings-sidebar-compact', el => { el.checked = v; }); }
+      else if (a === 3) { const v = !!rnd(2); log.push('urls ' + v); await page.change('settings-copilot-allow-urls', el => { el.checked = v; }); }
+      else if (gates.length) { const ok = rnd(2); log.push(ok ? 'ok' : 'fail'); const g = gates.shift(); ok ? g.ok() : g.fail(); await settleAll(page); }
+    }
+    await drain(page, gates, () => { const f = rnd(2); log.push(f ? 'fail' : 'ok'); return f; });
+    try { invariants(page, server, 'run ' + run); } catch (e) { e.message += '\nSEQUENCE: ' + log.join(' | '); throw e; }
+  }
+});
+
+test('breaking: no stale error when the failed control was changed back before the answer', async () => {
+  const {page, gates} = await gatedOpen();
+  await page.change('settings-sidebar-compact', el => { el.checked = true; });
+  await page.change('settings-sidebar-compact', el => { el.checked = false; });
+  gates.shift().fail(); await settleAll(page);
+  await drain(page, gates, () => false);
+  assert.doesNotMatch(page.get('settings-ui-status').textContent, /Saving/);
+});
+
+test('breaking: an error from one save is not wiped by the next save of another field', async () => {
+  const {page, gates} = await gatedOpen();
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });
+  await page.pick(1);
+  gates.shift().fail(); await settleAll(page);
+  gates.shift().ok(); await settleAll(page);
+  assert.match(page.get('settings-ui-status').textContent, /Could not save/);
+});
+
+test('breaking: a server answer with a missing field', async () => {
+  const {page, gates} = await gatedOpen();
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });
+  gates.shift().ok({theme: 'light'});
+  await settleAll(page);
+  assert.equal(lastApplied(page, 'notifications_bubble'), false);
+});
+
+test('breaking: a server answer with another value than sent', async () => {
+  const {page, gates} = await gatedOpen();
+  await page.change('settings-sidebar-compact', el => { el.checked = true; });
+  gates.shift().ok({sidebar_compact: false});
+  await settleAll(page);
+  assert.equal(page.get('settings-sidebar-compact').checked, lastApplied(page, 'sidebar_compact'));
+});
+
+let lateFetch = () => { throw new Error('no page'); };
+test('breaking: the screen closes mid-save, then the save fails or succeeds', async () => {
+  for (const how of ['ok', 'fail']) {
+    const lifecycle = (() => { const ctx = {AbortController}; ctx.window = ctx; ctx.fetchJson = (...a) => lateFetch(...a); ctx.window.fetchJson = ctx.fetchJson; vm.runInNewContext(fs.readFileSync('apps/Portal/static/js/screen-lifecycle.js', 'utf8'), ctx); return ctx.window.createScreenLifecycle(); })();
+    const gates = [];
+    lateFetch = async (url, init) => init?.method ? new Promise((resolve, reject) => gates.push({ok: () => resolve({}), fail: () => reject(new Error('Disk full'))})) : url === '/api/settings' ? base : url === '/api/generate/options' ? {families: []} : {set: true};
+    const page = await open({screen: lifecycle, settings: base, answer: () => ({})});
+    await page.change('settings-notifications-bubble', el => { el.checked = false; });
+    await page.pick(1);
+    const n = page.applied.length;
+    lifecycle.dispose();
+    assert.equal(gates.length, 1, how + ': one POST pending');
+    gates.shift()[how](); await settleAll(page);
+    assert.equal(gates.length, 0, how + ': no further POST after the screen closed');
+    assert.equal(page.applied.length, n, how + ': nothing applied after close');
+  }
+});
+
+test('an error clears when the failed field saves on a retry in the same run', async () => {
+  const {page, gates} = await gatedOpen();
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });
+  await page.pick(1);
+  gates.shift().fail(); await settleAll(page);                                   // notifications fails and goes back on
+  await page.change('settings-notifications-bubble', el => { el.checked = false; });  // retry while the theme save waits
+  gates.shift().ok(); await settleAll(page);                                     // theme saves: the error stays
+  assert.match(page.get('settings-ui-status').textContent, /Could not save/);
+  gates.shift().ok(); await settleAll(page);                                     // the retry saves
+  assert.equal(page.get('settings-ui-status').textContent, 'Saved.');
 });

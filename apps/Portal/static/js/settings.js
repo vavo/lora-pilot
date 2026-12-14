@@ -405,23 +405,27 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   async function runSaves() {
     if (saving || !saved) return;
     saving = true;
+    const failed = new Map();  // status line -> fields whose save failed; the error stays until they save
     try {
       while (dirty && screen.active) {
         dirty = false;
-        const snap = readControls(), failed = new Set();
+        const snap = readControls();
         for (const group of saveGroups) {
           const changed = group.keys.filter(key => key in snap && snap[key] !== saved[key]);
           if (!changed.length) continue;
           const status = changed.every(key => key === "spending_reminder_usd") ? els.reminderStatus : els.uiStatus;
-          if (!failed.has(status)) status.textContent = "Saving…";
+          if (!failed.get(status)?.size) status.textContent = "Saving…";
           try {
             const res = await screen.json(group.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(group.body(snap)) });
-            for (const key of group.keys) if (key in snap) saved[key] = snap[key];
-            // Apply each saved field the person has not changed since; a newer choice waits for its own save.
-            const now = readControls();
-            const current = group.keys.filter(key => key in snap && now[key] === snap[key] && key in res);
-            if (current.length) group.apply(Object.fromEntries(current.map(key => [key, res[key]])));
-            if (!failed.has(status)) status.textContent = "Saved.";
+            // The server's answer is what it stored; a field it leaves out was stored as sent.
+            const keys = group.keys.filter(key => key in snap), now = readControls();
+            for (const key of keys) saved[key] = res && key in res ? res[key] : snap[key];
+            // Show and apply each saved field the person has not changed since; a newer choice waits for its own save.
+            const current = keys.filter(key => now[key] === snap[key]);
+            current.forEach(key => { if (saved[key] !== snap[key]) showControl(key, saved[key]); });
+            if (current.length) group.apply(Object.fromEntries(current.map(key => [key, saved[key]])));
+            changed.forEach(key => failed.get(status)?.delete(key));
+            if (!failed.get(status)?.size) status.textContent = "Saved.";
           } catch (error) {
             if (!screen.active) return;
             // Put back what was not saved, unless the person already changed that control again.
@@ -430,7 +434,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
             reverted.forEach(key => showControl(key, saved[key]));
             if (reverted.length) group.apply(Object.fromEntries(reverted.map(key => [key, saved[key]])));
             status.textContent = `Could not save: ${settingsError(error)}`;
-            failed.add(status);
+            if (!failed.has(status)) failed.set(status, new Set());
+            changed.forEach(key => failed.get(status).add(key));
           }
         }
       }
