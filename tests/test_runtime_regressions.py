@@ -84,6 +84,34 @@ class DiffusionPipeRunTests(unittest.TestCase):
         with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
             self.assertEqual(dpipe.start_training(self.request)["pid"], 123)
 
+    def test_launch_config_refuses_symlinks_before_start(self):
+        target = dpipe.OUTPUT_DIR / "lp_training_config.toml"
+        existing = self.root / "existing"
+        existing.write_text("unchanged")
+        for outside in (existing, self.root / "missing"):
+            with self.subTest(path=outside):
+                target.symlink_to(outside)
+                with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+                    with self.assertRaises(dpipe.HTTPException) as error:
+                        dpipe.start_training(self.request)
+                self.assertEqual(error.exception.status_code, 409)
+                self.spawn.assert_not_called()
+                self.assertEqual(existing.read_text(), "unchanged")
+                self.assertFalse((self.root / "missing").exists())
+                target.unlink()
+
+    def test_launch_config_replaces_only_its_own_entry(self):
+        source = dpipe.CONFIG_DIR / "training_config.toml"
+        source.write_text("steps = 10")
+        target = dpipe.OUTPUT_DIR / "lp_training_config.toml"
+        self.assertEqual(dpipe._materialize_training_config(source), target.resolve())
+        other = self.root / "previous"
+        other.hardlink_to(target)
+        source.write_text("steps = 20")
+        dpipe._materialize_training_config(source)
+        self.assertEqual(target.read_text(), "steps = 20")
+        self.assertEqual(other.read_text(), "steps = 10")
+
     def test_output_escape_is_rejected_before_tensorboard_registration(self):
         outside = self.root / 'outputs-neighbor'
         outside.mkdir()

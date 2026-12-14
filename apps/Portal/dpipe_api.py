@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 
@@ -211,8 +212,17 @@ def _resolve_training_model_path(raw_value: str, *, field: str) -> Path:
 
 
 def _materialize_training_config(training_cfg: Path) -> Path:
-    safe_cfg = (OUTPUT_DIR / "lp_training_config.toml").resolve()
-    safe_cfg.write_text(training_cfg.read_text(encoding="utf-8"), encoding="utf-8")
+    safe_cfg = OUTPUT_DIR.resolve() / "lp_training_config.toml"
+    if safe_cfg.is_symlink():
+        raise HTTPException(status_code=409, detail="Training config destination cannot be a symbolic link")
+    # Replace the directory entry without writing through an existing link.
+    tmp = tempfile.NamedTemporaryFile(dir=safe_cfg.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(training_cfg.read_bytes())
+        os.replace(tmp.name, safe_cfg)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return safe_cfg
 
 
