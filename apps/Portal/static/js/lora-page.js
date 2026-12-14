@@ -10,6 +10,8 @@
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   // lora-build-stage.js holds the generate form and the build view. It reads the page through this getter, never a copy.
   const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage({get P() { return P; }, send, fill, dsLabel, setItem, refresh, F});
+  // lora-runs-done.js holds the finished view of the Runs stage: checkpoint samples and the compare grid.
+  const {controller: runsDone} = window.loraRunsDone({get P() { return P; }, send, F});
   const previewUrl = (dataset, file) => `/api/datasets/${encodeURIComponent(dataset)}/preview?file=${encodeURIComponent(file)}`;
   // lora-photos-stage.js holds the photo grid of the Dataset stage and the "My photos" dataset.
   const {photosView, makeOwnDataset} = window.loraPhotosStage({get P() { return P; }, send, fill, dsLabel, previewUrl, refresh, F});
@@ -372,6 +374,8 @@
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
+    const done = runsDone({page, redraw: () => drawAll(), pick: (run, art) => pick(run, art), testIt: (run, art) => testIt(run, art)});
+    const finishedRun = () => F().finishedRun(S.runs, item());
     const item = () => P.item;
     const family = () => item().family || "sdxl";
     const hardware = () => F().hardwareBody(family(), S.hw);
@@ -493,6 +497,10 @@
       const it = item();
       if (!F().captionsDone(it) && !F().hasCheckpoint(it)) { startEl.replaceChildren(); return; }
       if (activeRun() || F().runActive(it)) { startEl.replaceChildren(); return; }
+      if (finishedRun() && !S.showStart) {
+        fill(startEl, h("div", {class: "lw-sechead"}, h("h2", {text: "Start another run"}), h("button", {type: "button", class: "btn", id: "lw-start-another", text: "Start another run", on: {click: () => { S.showStart = true; drawStart(); document.getElementById("lw-start")?.focus(); }}})));
+        return;
+      }
       const state = estState();
       const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
       const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
@@ -584,11 +592,21 @@
         done && !item().checkpoint?.chosen ? h("p", {class: "lp-note", text: "Pick the checkpoint you like best. Test it first if you are not sure."}) : null);
     }
     function drawAll() {
-      const act = activeRun();
-      activeEl.replaceChildren();
-      drawStart(); drawRuns();
+      const spot = el.contains(document.activeElement) ? document.activeElement.id : "";
+      const fin = finishedRun(), detail = fin && S.details[fin.id];
+      done.setRun(fin);
+      if (!fin) { fill(el, activeEl, startEl, runsEl); activeEl.replaceChildren(); drawStart(); drawRuns(); }
+      else if (P.route.sub === "compare") {
+        fill(el, activeEl); fill(activeEl, !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : done.compare(fin, detail));
+      } else {
+        fill(el, activeEl, runsEl, startEl);
+        fill(activeEl, !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : done.finished(fin, detail));
+        drawStart(); drawRuns();
+      }
+      const again = spot && document.getElementById(spot);
+      if (again && again !== document.activeElement) again.focus({preventScroll: true});
     }
-    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); }, update: it => {
+    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
       // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.

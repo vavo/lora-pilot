@@ -13,18 +13,19 @@
   const ID = /^[a-f0-9]{32}$/;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-  // "#loras", "#loras/new", "#loras/<id>", "#loras/<id>/<stage>". Anything else is the list.
+  // "#loras", "#loras/new", "#loras/<id>", "#loras/<id>/<stage>", "#loras/<id>/train/compare". Anything else is the list.
   function parseRoute(hash) {
     const parts = String(hash || "").replace(/^#/, "").split("?")[0].split("/");
     if (parts[0] !== "loras") return {view: "list"};
     if (parts[1] === "new" && parts.length === 2) return {view: "new"};
-    if (ID.test(parts[1] || "") && parts.length <= 3) {
+    if (ID.test(parts[1] || "") && parts.length <= 4) {
       if (parts[2] && !STAGES.includes(parts[2])) return {view: "list"};
+      if (parts.length === 4) return parts[2] === "train" && parts[3] === "compare" ? {view: "item", id: parts[1], stage: "train", sub: "compare"} : {view: "list"};
       return {view: "item", id: parts[1], stage: parts[2] || null};
     }
     return {view: "list"};
   }
-  const routeHash = (id, stage) => `#loras/${id}${stage ? `/${stage}` : ""}`;
+  const routeHash = (id, stage, sub) => `#loras/${id}${stage ? `/${stage}` : ""}${stage && sub ? `/${sub}` : ""}`;
 
   const info = item => item.dataset_info || null;
   // dataset_info.error: the dataset list did not load. The dataset may be there; nothing says "not found".
@@ -130,6 +131,22 @@
     return runs.filter(r => r.spec?.output_name === outputName).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
       .map((r, i) => ({...r, number: i + 1}));
   }
+  // ---- Finished run: checkpoint samples and the compare grid ----
+  const SAMPLE_MAX = 16, CARD_MAX = 12;
+  const SAMPLE_ACTIVE = ["submitting", "queued", "running"];
+  // The newest run, when it succeeded and nothing is running. runs are newest first.
+  const finishedRun = (runs, item) => {
+    const run = (runs || [])[0];
+    return run && run.status === "succeeded" && !(runs || []).some(r => ["queued", "running", "stopping"].includes(r.status)) && !runActive(item) ? run : null;
+  };
+  // "Took about 12 min", or "" when the run has no usable time.
+  const tookText = detail => { const s = detail?.timing?.elapsed_seconds; return typeof s === "number" && Number.isFinite(s) && s >= 1 ? `Took about ${formatDuration(s)}` : ""; };
+  const samplePrompts = trigger => ["portrait, soft window light", "standing in a garden", "full body, city street"].map(t => [trigger, t].filter(Boolean).join(", "));
+  const sampleCheckpoints = artifacts => sortCheckpoints(artifacts).slice(0, SAMPLE_MAX);
+  const sampleCount = artifacts => sampleCheckpoints(artifacts).length * 3;
+  const samplesBody = trigger => ({prompts: samplePrompts(trigger), seed: 31337, strength: 0.9});
+  // The three images of one checkpoint, by prompt number. A missing image is null.
+  const sampleImages = (state, name, count = 3) => Array.from({length: count}, (_, i) => (state?.images || []).find(m => m.checkpoint === name && m.prompt_index === i) || null);
   const profileLabel = id => (PROFILES.find(p => p.id === id) || {label: "Custom"}).label;
   const runStatusText = run => ({queued: "Waiting", running: "Running", stopping: "Stopping", succeeded: "Finished", failed: "Failed", stopped: "Stopped", cancelled: "Stopped"}[run.status] || run.status);
   const runTone = run => ({queued: "run", running: "run", stopping: "warn", succeeded: "ok", failed: "bad"}[run.status] || "");
@@ -475,7 +492,7 @@
 
   window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
     newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
-    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
+    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
     approxTime, approxCost, fmtBytes, presetView, startLabel, estimateCards, estimateBlockers};
