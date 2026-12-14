@@ -104,7 +104,7 @@ NAMES = {
     'yue2-nar-lora-v4': 'YuE 2 NAR LoRA v4', 'yue2-mert-v2-fullsong': 'YuE 2 MERT v2 full song',
 }
 
-# One short sentence for the SDXL and SD 1.5 base checkpoints. Other entries show their family line.
+# One short sentence for the SDXL and SD 1.5 base checkpoints and for the dataset helpers. Other entries get a line by type in Models.
 DESCRIPTIONS = {
     'realvisxl-v5': 'Realistic photos of people, places and things. The best first choice.',
     'realvisxl-v4': 'Photo model, a little softer and more natural than v5.',
@@ -129,6 +129,22 @@ DESCRIPTIONS = {
     'epicrealism': 'Natural, soft photos on the small SD 1.5 base.',
     'rev-animated': 'Stylised fantasy and game art.',
     'toonyou': 'Cartoon characters in a clean style.',
+    'dataset-local-captioner': 'Writes captions on your box, so no API key is needed.',
+    'dataset-qwen-edit': 'Makes the other images of your subject from the reference you pick.',
+    'qwen-image-edit-2511': 'Makes the other images of your subject from the reference you pick.',
+}
+
+# The look of a base checkpoint, as one word for the chip in Models. An id with no word keeps its type pill.
+STYLES = {
+    'realvisxl-v5': 'Photo', 'realvisxl-v4': 'Photo', 'realvisxl-v3': 'Photo', 'epicrealism-xl': 'Photo',
+    'cyberrealistic-xl-v10': 'Photo', 'realistic-vision': 'Photo', 'realistic-vision-v6-sd15': 'Photo', 'epicrealism': 'Photo',
+    'sdxl-base': 'All-round', 'sdxl-base-0.9vae': 'All-round',
+    'juggernaut-xl': 'Cinematic', 'juggernaut-xl-v9': 'Cinematic',
+    'pony-xl': 'Characters',
+    'dreamshaper-xl-v2-turbo': 'Fast', 'juggernaut-xl-lightning': 'Fast',
+    'sd15-base': 'Small',
+    'analog-madness-xl': 'Film',
+    'rev-animated': 'Art', 'toonyou': 'Cartoon',
 }
 
 
