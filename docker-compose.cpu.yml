@@ -4,15 +4,12 @@ services:
     container_name: ${LORA_PILOT_CONTAINER_NAME:-lora-pilot-minimal}
     restart: unless-stopped
     
-    # NO GPU - CPU only mode
-    # Note: Resource limits via 'deploy' are ignored by local Docker Compose
-    # Use Docker daemon limits or external orchestration for production resource control
-    
+    # No NVIDIA runtime required.
     ports:
       # Only essential ports
-      - "${PORTAL_PORT:-7878}:${PORTAL_PORT:-7878}"  # ControlPilot
-      - "${JUPYTER_PORT:-8888}:${JUPYTER_PORT:-8888}"  # JupyterLab
-      - "${AI_TOOLKIT_PORT:-8675}:${AI_TOOLKIT_PORT:-8675}"  # AI Toolkit UI
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${PORTAL_PORT:-7878}:${PORTAL_PORT:-7878}"  # ControlPilot
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${JUPYTER_PORT:-8888}:${JUPYTER_PORT:-8888}"  # JupyterLab
+      - "${LORA_PILOT_BIND_IP:-127.0.0.1}:${AI_TOOLKIT_PORT:-8675}:${AI_TOOLKIT_PORT:-8675}"  # AI Toolkit UI
     
     volumes:
       - ./workspace:/workspace
@@ -32,7 +29,7 @@ services:
       - HF_TOKEN=${HF_TOKEN:-}
       - SUPERVISOR_ADMIN_PASSWORD=${SUPERVISOR_ADMIN_PASSWORD:-}
       - COPILOT_SIDECAR_PORT=${COPILOT_SIDECAR_PORT:-7879}
-      - COPILOT_SIDECAR_URL=${COPILOT_SIDECAR_URL:-http://127.0.0.1:7879}
+      - COPILOT_SIDECAR_URL=${COPILOT_SIDECAR_URL:-http://127.0.0.1:${COPILOT_SIDECAR_PORT:-7879}}
       - COPILOT_GITHUB_TOKEN=${COPILOT_GITHUB_TOKEN:-}
       - COPILOT_HOME=${COPILOT_HOME:-/workspace/home/root}
       - COPILOT_XDG_CONFIG_HOME=${COPILOT_XDG_CONFIG_HOME:-/workspace/home/root/.config}

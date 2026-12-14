@@ -17,5 +17,5 @@ origin="${MCP_PUBLIC_URL:-}"
 if [[ -n ${RUNPOD_POD_ID:-} && ( -z $origin || ${origin%/} == "https://${RUNPOD_POD_ID}-$PORT.proxy.runpod.net" ) ]]; then
   args+=(--no-proxy-headers)
 fi
-if [[ $RELOAD == 1 ]]; then args+=(--reload); fi
+if [[ $RELOAD == 1 ]]; then args+=(--reload --reload-dir "$APP_DIR"); fi
 exec uvicorn "${args[@]}"

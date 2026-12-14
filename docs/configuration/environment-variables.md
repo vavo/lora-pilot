@@ -62,7 +62,8 @@ These are read by Compose itself and injected into the container where applicabl
 
 | Variable | Default | Scope |
 |---|---|---|
-| `LORA_PILOT_IMAGE` | `notrius/lora-pilot:latest` | Compose image tag |
+| `LORA_PILOT_IMAGE` | `notrius/lora-pilot:latest` (development uses `:dev`) | Compose image tag or digest |
+| `LORA_PILOT_BIND_IP` | `127.0.0.1` | Host IP for all published Compose ports |
 | `LORA_PILOT_CONTAINER_NAME` | `lora-pilot` (`-dev`, `-minimal` in variants) | Compose container name |
 | `LORA_PILOT_NETWORK_NAME` | `lora-pilot-network` (`-dev-network`, `-minimal-network` in variants) | Compose network name |
 | `TZ` | `America/New_York` in compose, `Etc/UTC` in Dockerfile | Container timezone |
@@ -155,7 +156,7 @@ Note:
 | Variable | Default | Notes |
 |---|---|---|
 | `COPILOT_SIDECAR_PORT` | `7879` | Sidecar bind port (localhost) |
-| `COPILOT_SIDECAR_URL` | `http://127.0.0.1:7879` | ControlPilot backend target URL |
+| `COPILOT_SIDECAR_URL` | `http://127.0.0.1:<COPILOT_SIDECAR_PORT>` | Optional sidecar URL override |
 | `COPILOT_GITHUB_TOKEN` | empty | Optional token source for sidecar process |
 | `COPILOT_HOME` | `/workspace/home/root` | Sidecar HOME |
 | `COPILOT_XDG_CONFIG_HOME` | `/workspace/home/root/.config` | Sidecar config root |
@@ -224,8 +225,7 @@ The Gallery page replaced MediaPilot. Its first scan imports MediaPilot's likes 
 | Variable | Default | Where |
 |---|---|---|
 | `PYTHONUNBUFFERED` | `1` | `docker-compose.dev.yml` |
-| `FLASK_ENV` | `development` | `docker-compose.dev.yml` |
-| `DEBUG` | `1` | `docker-compose.dev.yml` |
+| `PORTAL_RELOAD` | `0` | Development only. Set to 1 to reload on Portal Python changes. |
 | `OMP_NUM_THREADS` | `4` | `docker-compose.cpu.yml` |
 | `MKL_NUM_THREADS` | `4` | `docker-compose.cpu.yml` |
 
