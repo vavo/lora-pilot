@@ -329,6 +329,8 @@ class ControlPilotUiSettingsRequest(BaseModel):
     sidebar_compact: bool
     notifications_bubble: Optional[bool] = None
     copilot_bubble: Optional[bool] = None
+    # A model id (string) or null. Any other type is a 400.
+    starting_base_model: Any = None
 
 
 class ControlPilotShutdownDefaultsRequest(BaseModel):
@@ -403,6 +405,7 @@ def _default_controlpilot_settings() -> dict:
         "session_secret": secrets.token_hex(32),
         "theme": "system",
         "sidebar_compact": False,
+        "starting_base_model": None,
         "notifications_bubble": True,
         "copilot_bubble": True,
         "shutdown_mode": "",
@@ -429,6 +432,8 @@ def _read_controlpilot_settings() -> dict:
                     settings["theme"] = str(data.get("theme")).strip()
                 if isinstance(data.get("sidebar_compact"), bool):
                     settings["sidebar_compact"] = data["sidebar_compact"]
+                if isinstance(data.get("starting_base_model"), str) and data["starting_base_model"].strip():
+                    settings["starting_base_model"] = data["starting_base_model"].strip()
                 for key in ("notifications_bubble", "copilot_bubble"):
                     if isinstance(data.get(key), bool):
                         settings[key] = data[key]
@@ -484,6 +489,8 @@ def _write_controlpilot_settings(settings: dict) -> None:
     payload["session_secret"] = str(settings.get("session_secret", "") or "").strip() or secrets.token_hex(32)
     payload["theme"] = _normalize_theme(settings.get("theme"))
     payload["sidebar_compact"] = bool(settings.get("sidebar_compact", False))
+    start = settings.get("starting_base_model")
+    payload["starting_base_model"] = start.strip() if isinstance(start, str) and start.strip() else None
     for key in ("notifications_bubble", "copilot_bubble"):
         payload[key] = bool(settings.get(key, True))
     payload["shutdown_mode"] = str(settings.get("shutdown_mode", "") or "").strip() if str(settings.get("shutdown_mode", "") or "").strip() in {"", "stop", "remove"} else ""
@@ -2043,6 +2050,7 @@ def get_controlpilot_settings(request: Request):
         "copilot_token_set": bool(_read_secret_env_var("COPILOT_GITHUB_TOKEN")),
         "theme": settings.get("theme", "system"),
         "sidebar_compact": bool(settings.get("sidebar_compact", False)),
+        "starting_base_model": settings.get("starting_base_model"),
         "notifications_bubble": settings["notifications_bubble"],
         "copilot_bubble": settings["copilot_bubble"],
         "shutdown_mode": str(settings.get("shutdown_mode", "") or ""),
@@ -2178,9 +2186,14 @@ def set_controlpilot_ui_settings(payload: ControlPilotUiSettingsRequest):
         value = getattr(payload, key)
         if value is not None:
             updates[key] = value
+    start = payload.starting_base_model
+    if "starting_base_model" in payload.model_fields_set:
+        if start is not None and not (isinstance(start, str) and len(start.strip()) <= 200):
+            raise HTTPException(status_code=400, detail="starting_base_model must be a model id or null")
+        updates["starting_base_model"] = start.strip() or None if isinstance(start, str) else None
     settings = _merge_controlpilot_settings(updates)
     return {"status": "ok", **{key: settings[key] for key in (
-        "theme", "sidebar_compact", "notifications_bubble", "copilot_bubble")}}
+        "theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble")}}
 
 
 @app.post("/api/settings/shutdown-defaults")

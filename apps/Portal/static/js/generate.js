@@ -32,6 +32,14 @@
     const list = (state.options?.families || []).filter(selectable);
     return list.find(f => f.id === "sdxl") || list[0] || null;
   };
+  // The first pick: the saved starting base model when it is installed in a usable family, else null (today's default).
+  const startingPick = (state, id) => {
+    if (typeof id !== "string" || !id) return null;
+    for (const family of (state.options?.families || []).filter(selectable)) {
+      if (family.base_models.some(m => m.id === id && m.installed)) return {family, model: id};
+    }
+    return null;
+  };
   const newJobId = () => window.randomHexId();
   const styleOf = id => STYLES.find(s => s.id === id) || STYLES[0];
   const loraName = (state, name) => state.loras.find(l => l.name === name)?.label || name.split("/").pop().replace(/\.safetensors$/, "");
@@ -411,7 +419,9 @@
       setText(R.emptyGo, dl ? "Open Models" : "Get a base model");
     }
     if (usable && !G.form.model) {
-      selectModel(G, family.id, family.base_models.find(m => m.installed).id);
+      const start = startingPick(G, G.startModel);
+      if (start) selectModel(G, start.family.id, start.model);
+      else selectModel(G, family.id, family.base_models.find(m => m.installed).id);
       if (G.pending) { G.pending(); G.pending = null; }
     }
     // The chosen model can vanish (deleted file): pick again.
@@ -660,13 +670,18 @@
       if (!G.options) G.optionsError = `The model list did not load. ${errorText(error).definite ? errorText(error).text : "Check that ControlPilot is running, then try again."}`;
     }
   }
+  // Settings → General "Starting base model". A failed read means no preference.
+  async function loadStartModel(screen) {
+    const settings = await screen.json("/api/settings").catch(() => { screen.check(); return null; });
+    G.startModel = typeof settings?.starting_base_model === "string" ? settings.starting_base_model : null;
+  }
   async function loadLoras(screen) {
     const loras = await screen.json("/api/loras").catch(() => { screen.check(); return null; });
     if (loras || !G.loras.length) { G.loras = loras?.loras || []; G.lorasError = !loras; }
   }
   async function loadAll(screen) {
     G.optionsError = ""; renderPage();
-    await Promise.all([loadOptions(screen), loadLoras(screen)]);
+    await Promise.all([loadOptions(screen), loadLoras(screen), loadStartModel(screen)]);
     screen.check();
     renderPage();
     takePendingRequest();
@@ -746,6 +761,6 @@
     await loadAll(screen);
   };
   window.stopGenerate = () => { G = null; R = null; };
-  window.generatePage = {requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
+  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
     refreshJobs: () => refreshJobs(G.screen), refreshContext: () => refreshContext(G.screen), submit, state: () => G, refs: () => R, syncForm, renderPage};
 })();

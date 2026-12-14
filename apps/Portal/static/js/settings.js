@@ -16,6 +16,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     themes: document.querySelectorAll('input[name="settings-theme"]'),
     uiSave: document.getElementById("settings-ui-save"),
     sidebarCompact: document.getElementById("settings-sidebar-compact"),
+    startModel: document.getElementById("settings-start-model"),
     notificationsBubble: document.getElementById("settings-notifications-bubble"),
     copilotBubble: document.getElementById("settings-copilot-bubble"),
     uiStatus: document.getElementById("settings-ui-status"),
@@ -165,6 +166,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (updates('password') && els.passwordEnabled) els.passwordEnabled.checked = !!(settings && settings.password_enabled);
     if (updates('general')) els.themes.forEach(input => { input.checked = input.value === (["light", "dark"].includes(settings.theme) ? settings.theme : "system"); });
     if (updates('general') && els.sidebarCompact) els.sidebarCompact.checked = !!(settings && settings.sidebar_compact);
+    // The model list asks ComfyUI and can take long: the rest of the page fills first, and Save leaves the setting alone until it is read.
+    if (updates('general') && els.startModel) fillStartModel(settings?.starting_base_model).catch(() => {});  // a closed screen ends it
     if (updates('general')) {
       els.notificationsBubble.checked = settings.notifications_bubble !== false;
       els.copilotBubble.checked = settings.copilot_bubble !== false;
@@ -318,6 +321,30 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     }
   }
 
+  // Installed base models for the select. A saved model that is not installed now stays as its own option, so a save keeps it.
+  async function fillStartModel(saved) {
+    let installed;
+    const note = document.getElementById("settings-start-model-note");
+    els.startModel.disabled = true;
+    try {
+      const options = await screen.json("/api/generate/options");
+      if (!Array.isArray(options?.families) || !options.families.every(f => f && Array.isArray(f.base_models))) throw new Error("The model list was incomplete.");
+      // The same families Generate can use: FLUX.1 only with all its files.
+      installed = options.families.filter(f => !(f.id === "flux1" && f.missing?.length))
+        .flatMap(f => f.base_models.filter(m => m && typeof m.id === "string" && m.installed).map(m => ({id: m.id, label: m.label || m.id})));
+    } catch (error) {
+      screen.check();  // not read: the select stays off, and Save leaves the saved value alone
+      els.startModel.replaceChildren(new Option(typeof saved === "string" && saved ? saved : "Automatic", ""));
+      if (note) note.textContent = "The installed models could not be read. Your choice is kept.";
+      return;
+    }
+    els.startModel.disabled = false;
+    if (note) note.textContent = "Used when you open Generate and haven't chosen another.";
+    const gone = typeof saved === "string" && saved && !installed.some(m => m.id === saved) ? [new Option(`${saved} (not installed; Generate uses Automatic)`, saved)] : [];
+    els.startModel.replaceChildren(new Option("Automatic", ""), ...installed.map(m => new Option(m.label, m.id)), ...gone);
+    els.startModel.value = typeof saved === "string" && saved ? saved : "";
+  }
+
   async function saveUiSettings() {
     els.uiStatus.textContent = "Saving preferences…";
     els.uiSave.disabled = true;
@@ -326,6 +353,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     const ui = {
       theme: [...els.themes].find(input => input.checked)?.value || "system",
       sidebar_compact: !!els.sidebarCompact?.checked,
+      ...(els.startModel && !els.startModel.disabled ? {starting_base_model: els.startModel.value || null} : {}),
       notifications_bubble: els.notificationsBubble.checked,
       copilot_bubble: els.copilotBubble.checked,
     };

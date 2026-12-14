@@ -191,7 +191,10 @@
         h("div", {class: "lp-empty-actions"}, h("a", {class: "btn primary", href: "#loras/new", text: "Make your first LoRA"}), h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Browse models"}))));
       return;
     }
-    groups.replaceChildren(...groupLoras(L.loras).map(g => h("section", {class: "lp-group", "aria-label": g.title},
+    const pins = flow().pinned(L.loras), pinIds = new Set(pins.map(l => l.id));
+    // A failed refresh shows the note above; the pinned card says its numbers may be old.
+    const pinBox = pins.length ? [h("section", {class: "lp-pins", "aria-label": "Running now"}, pins.map(pinCard))] : [];
+    groups.replaceChildren(...pinBox, ...groupLoras(L.loras.filter(l => !pinIds.has(l.id))).map(g => h("section", {class: "lp-group", "aria-label": g.title},
       h("div", {class: "lp-grouphead"}, h("h2", {text: g.title}), h("span", {class: "lp-count", text: String(g.items.length)})),
       h("div", {class: "lp-card", role: "list"}, g.items.map(row)))));
     if (key) groups.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({preventScroll: true});
@@ -256,6 +259,21 @@
         next ? h("a", {class: `btn lp-next${next.stage === "test" || next.quiet || next.label === "Watch the run" ? "" : " primary"}`, href: flow().routeHash(lora.id, next.stage), "data-key": `next:${lora.id}`, text: next.label}) : null,
         canGenerate(lora) ? h("button", {type: "button", class: "btn lp-gen", "data-key": `gen:${lora.id}`, "aria-label": `Generate with ${lora.name}`, on: {click: () => generateWith(lora)}}, svg(ICON.spark), h("span", {class: "lp-gen-t", text: "Generate"})) : null,
         busy ? null : menu(lora)));
+  }
+
+  // A running LoRA on top of the list: stage, progress, a ~ETA when the run gives one.
+  function pinCard(lora) {
+    const info = flow().pinInfo(lora), next = flow().nextStep(lora), pct = info.percent;
+    const meta = h("div", {class: "lp-meta"});
+    metaParts(lora).forEach((p, i) => { if (i) meta.append(h("span", {class: "lp-sep", "aria-hidden": "true", text: "·"})); meta.append(h("span", {class: p.mono ? "mono lp-trigger" : "", title: p.label, text: p.text})); });
+    const facts = [info.stage, pct != null ? `${Math.round(pct)}%` : "", info.eta].filter(Boolean).join(" · ");
+    return h("div", {class: `lp-card lp-pin${L.error ? " is-stale" : ""}`, role: "group", "aria-label": `Running: ${lora.name}`, "data-id": lora.id},
+      h("div", {class: "lp-pin-head"}, thumb(lora),
+        h("div", {class: "lp-main"}, h("div", {class: "lp-pin-title"}, h("a", {class: "lp-name lp-namelink", href: `#loras/${lora.id}`, text: lora.name}), h("span", {class: "lp-pill", text: "Running"})), meta),
+        next ? h("a", {class: "btn lp-next", href: flow().routeHash(lora.id, next.stage), "data-key": `next:${lora.id}`, text: next.label}) : null),
+      strip(lora, {compact: true}),
+      h("div", {class: "lp-run"}, h("div", {class: "lp-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": pct == null ? null : String(Math.round(pct)), "aria-label": `${info.stage} ${lora.name}`}, h("span", {style: `width:${pct == null ? 4 : Math.max(2, Math.min(100, pct))}%`})),
+        h("span", {class: "lp-run-t", text: L.error ? `${facts} · may be out of date` : facts}), L.error ? null : h("span", {class: "lp-safe", text: "● Safe to leave"})));
   }
 
   function menu(lora) {
