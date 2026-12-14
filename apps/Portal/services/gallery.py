@@ -63,6 +63,7 @@ FTS_COLUMNS = ('prompt', 'negative', 'loras_text', 'model', 'sampler', 'schedule
 FIELDS = {'prompt': 'prompt', 'lora': 'loras_text', 'model': 'model', 'sampler': 'sampler', 'scheduler': 'scheduler',
           'tag': 'tags_text', 'name': 'name'}
 NUMERIC = re.compile(r'^(steps|cfg|seed)\s*(<=|>=|=|:|<|>)\s*(-?\d+(?:\.\d+)?)$', re.IGNORECASE)
+TEST_IMAGE = re.compile(r'LoRA-Pilot/[a-f0-9]{32}/[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.(?:png|jpe?g|webp)')
 LABEL = re.compile(r'^[^\x00-\x1f\x7f]{1,100}$')
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -189,6 +190,10 @@ class Like(Ids):
 class TagChange(Ids):
     add: list[str] = Field(default=[], max_length=20)
     remove: list[str] = Field(default=[], max_length=20)
+
+
+class SavePath(BaseModel):
+    path: str = Field(min_length=1, max_length=300)
 
 
 class Name(BaseModel):
@@ -879,6 +884,33 @@ class Gallery:
             raise HTTPException(404, f'{len(ids) - len(found)} of the files are no longer in the Gallery. Refresh and try again.')
         return found
 
+    def save_test(self, path):
+        """Save to Gallery for a LoRA test image: index it and mark it a favourite in one step. Only LoRA-Pilot/<run>/<image>."""
+        if not TEST_IMAGE.fullmatch(path):
+            raise HTTPException(400, 'Only a LoRA test image can be saved here')
+        root = self.roots['comfy']
+        parts = path.split('/')
+        # No link anywhere on the way: not the file, not the run folder, not LoRA-Pilot.
+        if any((root.joinpath(*parts[:index])).is_symlink() for index in range(1, len(parts) + 1)):
+            raise HTTPException(400, 'Path must stay within its workspace directory')
+        target = under(root, root / path)
+        if not target.is_file():
+            raise HTTPException(404, 'The test image is no longer on disk')
+        try:
+            stat = target.stat()
+            row = self.record('comfy', target.relative_to(root.resolve()).as_posix(), (stat.st_mtime_ns, stat.st_size))
+            if row is None:
+                raise HTTPException(503, 'The image is still being written. Try again in a minute.')
+            if not row['readable']:
+                raise HTTPException(422, 'The image cannot be read, so it was not saved. Generate the test again.')
+            with self.writing() as db:
+                file_id = self.store(db, row)
+                db.execute('UPDATE files SET liked = 1 WHERE id = ?', (file_id,))
+        except (OSError, sqlite3.Error):
+            log.warning('Gallery could not save %s', path, exc_info=True)
+            raise HTTPException(503, 'The Gallery could not add the image now. Try again in a minute.')
+        return {'id': file_id, 'liked': True}
+
     def like(self, ids, liked):
         with self.writing() as db:
             ids = self.known(db, ids)
@@ -1194,6 +1226,10 @@ def create_router(gallery, generator=None):
     @router.get('/files/{file_id}/thumb')
     def thumb(file_id: int):
         return FileResponse(gallery.thumb(file_id), media_type='image/webp', headers={'Cache-Control': 'max-age=86400'})
+
+    @router.post('/save')
+    def save(body: SavePath):
+        return gallery.save_test(body.path)
 
     @router.post('/like')
     def like(body: Like):

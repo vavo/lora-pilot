@@ -8,7 +8,7 @@ const src = p => fs.readFileSync(path.join(REPO, 'apps/Portal/static', p), 'utf8
 
 function boot() {
   const calls = [];
-  const ctx = {document, console, setTimeout, clearTimeout, AbortController, JSON, Promise, Object, Array, Number, String, Math, Date, Set, Map, Error, RegExp,
+  const ctx = {document, console, setTimeout, clearTimeout, AbortController, JSON, Promise, Object, Array, Number, String, Math, Date, Set, Map, Error, RegExp, URLSearchParams,
     history: {replaceState() {}}, location: {hash: ''}};
   ctx.window = ctx;
   ctx.fetchJson = (url, opts = {}) => new Promise((resolve, reject) => {

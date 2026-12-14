@@ -625,7 +625,8 @@
     window.loraTestPick = null;
     const base = P.item.checkpoint || {};
     const runId = cp?.run_id || base.run_id;
-    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 1, state: {status: "none", images: []}, stateError: "", writes: 0, busy: false, msg: ""};
+    const S = {detail: null, error: "", artifact: cp?.name || base.name || "", prompt: F().defaultPrompt(P.item.trigger, "portrait, soft window light"), seed: 31337, strength: 0.9, state: {status: "none", images: []}, stateError: "", writes: 0, busy: false, msg: "",
+      saving: {}, saved: {}, opening: false, openSeq: 0, useMsg: ""};
     const el = h("div", {class: "lw-test"});
     const formEl = h("section", {class: "lw-card lw-form", "aria-label": "Test settings"}), outEl = h("div", {class: "lw-out"});
     el.append(formEl, outEl);
@@ -651,7 +652,7 @@
       const body = {artifact: S.artifact, prompt: S.prompt, seed: S.seed, strength: S.strength};
       const problem = F().testProblem(body);
       if (problem) { S.msg = problem; drawAll(); return; }
-      S.busy = true; S.msg = ""; S.error = ""; S.stateError = ""; S.state = {status: "submitting", images: []}; S.writes++; drawAll();
+      S.busy = true; S.msg = ""; S.useMsg = ""; S.error = ""; S.stateError = ""; S.state = {status: "submitting", images: []}; S.writes++; drawAll();
       try { S.state = await send(P.screen, api(), "POST", F().testBody(body)); }
       catch (error) { if (P !== page || !page.screen.active) return; S.state = {status: "failed", images: [], error: P.sh.errorText(error)}; }
       S.writes++; S.busy = false; drawAll();
@@ -662,10 +663,41 @@
       try { const next = await P.screen.json(api()); if (seq !== S.writes) return; S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
     }
     async function reset() {
-      S.writes++;
+      S.writes++; S.useMsg = "";
       try { S.state = await send(P.screen, api("/reset"), "POST", {}); S.msg = ""; S.stateError = ""; }
       catch (error) { if (P !== page || !page.screen.active) return; S.msg = P.sh.errorText(error); }
       S.writes++; drawAll();
+    }
+
+    // Save to Gallery: the image with the LoRA, when ComfyUI wrote it into this run's output folder.
+    const savable = () => S.state.status === "succeeded" ? F().testImagePath((S.state.images || []).filter(i => i && i.label !== "Without LoRA").pop()?.url, runId) : "";
+    async function saveToGallery() {
+      const path = savable();
+      if (!path || S.saving[path] || S.saved[path]) return;
+      S.saving[path] = true; S.useMsg = ""; drawOut();
+      try { await send(P.screen, "/api/gallery/save", "POST", {path}); if (P !== page || !page.screen.active) return; S.saved[path] = true; }
+      // An error for an image that a new test replaced is not shown under the new one.
+      catch (error) { if (P !== page || !page.screen.active) return; if (path === savable()) S.useMsg = F().gallerySaveError(String(error?.message || error)); }
+      delete S.saving[path]; drawOut();
+    }
+    // Open in ComfyUI: the same graph as Test, prepared on the server, loaded into ComfyUI without queueing it.
+    async function openInComfy() {
+      const body = {artifact: S.artifact, prompt: S.prompt, seed: S.seed, strength: S.strength};
+      const problem = F().testProblem(body);
+      if (problem) { S.useMsg = problem; drawOut(); return; }
+      if (S.opening) return;
+      const seq = ++S.openSeq;
+      S.opening = true; S.useMsg = ""; drawOut();
+      try {
+        const result = await send(P.screen, api("/prepare"), "POST", F().testBody(body));
+        // Another checkpoint was picked meanwhile: this graph is for the old one, so nothing opens.
+        if (P !== page || !page.screen.active || seq !== S.openSeq) return;
+        if (!result || typeof result.workflow !== "object" || result.workflow === null || Array.isArray(result.workflow)) throw new Error("ControlPilot did not return a workflow. Try again.");
+        window.pendingComfyWorkflow = {workflow: result.workflow, kind: "comparison", download: api("/workflow"), token: window.randomHexId()};
+        window.loadSection("comfyui");
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.openSeq) return; S.useMsg = P.sh.errorText(error); }
+      S.opening = false;
+      if (P === page && page.screen.active) drawOut();
     }
 
     function drawForm() {
@@ -682,7 +714,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),
@@ -697,19 +729,29 @@
       let main;
       if (S.stateError) main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test result is not known."}), h("p", {text: S.stateError}),
         h("button", {type: "button", class: "btn", text: "Retry", on: {click: async () => { S.stateError = ""; drawOut(); await loadState(); drawAll(); }}}));
-      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
+      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.filter(img => img && typeof img.url === "string").map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
         h("p", {class: "lw-faint", text: "Same seed and prompt. Only the LoRA differs."}));
       else if (active()) main = h("div", {class: "lw-wait", role: "status"}, h("div", {class: "lw-pair"}, [0, 1].map(() => h("div", {class: "lw-skel"}))), h("p", {text: st.status === "queued" ? "Waiting in the ComfyUI queue…" : st.status === "running" ? "Generating both images…" : "Sending to ComfyUI…"}));
       else if (st.status === "failed" || st.status === "unavailable" || st.status === "unknown") main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test did not finish."}), h("p", {text: st.error || "ComfyUI did not return the images."}),
         h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => st.status === "failed" ? generate() : reset()}}));
       else main = h("div", {class: "lw-empty lw-empty-box"}, h("h2", {text: "No test yet"}), h("p", {text: "Generate once to see the base model next to your LoRA."}));
+      const path = savable(), saved = !!(path && S.saved[path]);
+      const unavailable = S.detail?.comparison_unavailable;
+      const save = h("button", {type: "button", class: "btn", id: "lw-save-gallery", disabled: !path || !!S.saving[path] || saved, "aria-pressed": saved ? "true" : null,
+        title: path ? null : "Generate a test first", on: {click: saveToGallery}}, P.sh.svg(saved ? '<path d="M5 12.5l4.5 4.5L19 7.5"/>' : P.sh.ICON.image), h("span", {text: saved ? "Saved to Gallery" : S.saving[path] ? "Saving…" : "Save to Gallery"}));
+      const comfy = unavailable ? null : h("button", {type: "button", class: "btn", id: "lw-open-comfy", disabled: S.opening || !S.artifact,
+        on: {click: openInComfy}}, P.sh.svg(P.sh.ICON.external), h("span", {text: S.opening ? "Preparing…" : "Open in ComfyUI with this LoRA loaded"}));
       const use = h("section", {class: "lw-card lw-use", "aria-label": "Use it"}, h("h2", {text: "Use it"}),
-        h("div", {class: "lw-actions"}, P.sh.canGenerate(it) ? h("button", {type: "button", class: "btn primary", on: {click: () => P.sh.generateWith(it)}}, P.sh.svg(P.sh.ICON.spark), h("span", {text: "Generate with this LoRA"})) : null,
-          P.sh.hasFile(it) ? h("button", {type: "button", class: "btn", on: {click: () => P.sh.download(it)}}, P.sh.svg(P.sh.ICON.down), h("span", {text: "Download LoRA file"})) : null),
+        h("div", {class: "lw-actions"}, save, P.sh.canGenerate(it) ? h("button", {type: "button", class: "btn primary", on: {click: () => P.sh.generateWith(it)}}, P.sh.svg(P.sh.ICON.spark), h("span", {text: "Generate with this LoRA"})) : null,
+          comfy, P.sh.hasFile(it) ? h("button", {type: "button", class: "btn", on: {click: () => P.sh.download(it)}}, P.sh.svg(P.sh.ICON.down), h("span", {text: "Download LoRA file"})) : null),
+        S.useMsg ? h("p", {class: "lp-err", role: "alert", text: S.useMsg}) : saved ? h("p", {class: "lw-faint", role: "status"}, "The image is in your Gallery, under Favourites. ", h("a", {href: "#gallery", "data-open-section": "gallery", text: "Open Gallery"})) : null,
         !P.sh.canGenerate(it) ? h("p", {class: "lp-note", text: "This checkpoint is not in your LoRA library yet. Use it in Runs first."}) : it.checkpoint?.file ? h("p", {class: "lw-faint mono", text: it.checkpoint.file.split("/").pop()}) : null);
+      const focused = outEl.contains(document.activeElement) ? document.activeElement.id : "";
       fill(outEl, main, use);
+      if (focused) document.getElementById(focused)?.focus();
     }
-    function drawAll() { drawForm(); drawOut(); }
+    // A load or Retry can end after the page was left (Open in ComfyUI leaves it at once): then nothing draws.
+    function drawAll() { if (P !== page || !page.screen.active) return; drawForm(); drawOut(); }
     return {el, start: () => { drawAll(); load(); P.screen.poll(poll, 2500); }, update: () => drawOut()};
   }
 

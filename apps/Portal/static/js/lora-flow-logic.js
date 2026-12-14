@@ -376,6 +376,21 @@
   const defaultPrompt = (trigger, text) => [trigger, text].filter(Boolean).join(", ");
   const SUGGESTIONS = ["Portrait, soft window light", "Standing in a garden, golden hour", "Close-up, looking at the camera", "Walking on a city street, film grain"];
   const suggestionPrompt = (trigger, text) => defaultPrompt(trigger, text.charAt(0).toLowerCase() + text.slice(1));
+  // The Gallery path of a test image: "LoRA-Pilot/<run>/<file>" from its /proxy/comfy/view URL. "" for any other URL.
+  function testImagePath(url, runId) {
+    const raw = String(url || "");
+    if (!raw.startsWith("/proxy/comfy/view?") || !ID.test(String(runId || ""))) return "";
+    const q = new URLSearchParams(raw.slice(raw.indexOf("?") + 1));
+    const file = q.get("filename") || "";
+    if (q.get("type") !== "output" || q.get("subfolder") !== `LoRA-Pilot/${runId}` || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.(png|jpe?g|webp)$/.test(file)) return "";
+    return `LoRA-Pilot/${runId}/${file}`;
+  }
+  // A locked Gallery answers 403 with gallery_locked: say where to unlock it.
+  function gallerySaveError(text) {
+    try { if (JSON.parse(text).gallery_locked === true) return "The Gallery is locked. Open the Gallery and type its password, then save again."; } catch (e) { /* plain text */ }
+    try { const detail = JSON.parse(text).detail; if (typeof detail === "string") return detail; } catch (e) { /* plain text */ }
+    return text || "The image was not saved.";
+  }
   const testProblem = t => !String(t.prompt || "").trim() ? "Type a prompt." : !t.artifact ? "Pick a checkpoint." : !(Number(t.strength) >= 0 && Number(t.strength) <= 2) ? "Strength is between 0 and 2." : "";
 
   // The stage a new LoRA opens on.
@@ -562,6 +577,6 @@
     newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
-    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
+    suggestionPrompt, testProblem, testImagePath, gallerySaveError, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
     approxTime, approxCost, fmtBytes, preflightView, setupView, presetView, startLabel, estimateCards, estimateBlockers};
 })();
