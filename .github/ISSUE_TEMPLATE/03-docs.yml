@@ -1,0 +1,23 @@
+name: Documentation correction
+description: Report a missing step, broken link or outdated instruction in the docs or wiki.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page or section
+      description: Link the public page or give its title and heading. Leave out private pod URLs.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or build
+      description: Which release, image or commit are you using?
+  - type: textarea
+    id: correction
+    attributes:
+      label: What needs correcting?
+      description: Explain where the instructions differ from your experience and what worked, if known.
+    validations:
+      required: true

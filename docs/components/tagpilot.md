@@ -4,7 +4,7 @@ _Last updated: 2026-10-30_
 
 A training image tells the model what something looks like. Its caption helps explain what it is looking at. TagPilot brings those two parts together, so you can move from a folder of photos to a dataset you understand and trust.
 
-Open **Open TagPilot** on the Datasets page in ControlPilot, or **Captions** in the menu of a dataset. The workspace follows ControlPilot’s light or dark theme and keeps dataset actions, individual image tools, and export controls in one place. You can also open `/tagpilot/` directly on your ControlPilot address.
+In **Datasets**, open a dataset and choose **Captions** to edit its images and annotations in TagPilot. The jobs tray shows batch caption progress. For the full editor, open `#tagpilot` in ControlPilot or visit `/tagpilot/` directly.
 
 ## Start with the images you already have
 

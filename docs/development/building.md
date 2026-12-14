@@ -6,10 +6,12 @@ This guide covers building LoRA Pilot from source, including development setup, 
 
 ## Publish a development image with GitHub Actions
 
-Run the repository's **Publish Docker image** workflow on the pushed branch you want to publish to build and push `notrius/lora-pilot:dev` plus a commit-specific SHA tag. Automatic builds triggered by pushes to `main` or version tags never update `latest`; version-tag builds still publish their version tags. Updating `latest` requires a manual workflow run with **Also update the latest tag** enabled (`publish_latest=true`); it is disabled by default. The workflow builds Linux/amd64 with the default cu130 profile. Commit and push the intended source first; GitHub Actions does not include local uncommitted files. From an authenticated GitHub CLI, publish the current branch with:
+The **Publish Docker image** workflow checks the manifests, shell scripts, Dockerfile, Python tests and JavaScript tests on pull requests and before builds. Pull requests never publish. Pushes to `main` that change build inputs, scripts, apps, config or Supervisor publish `:dev` and `:sha-<short-commit>`. Documentation-only pushes do not build. Version tags publish their semantic versions without moving `:dev` or `:latest`.
+
+To build the current pushed branch manually, leave **promote** empty. Branches other than `main` publish a `:preview-<branch>` tag (slashes become hyphens). Builds target Linux/amd64 with cu130 and reuse the inline cache from `:dev`. A new build supersedes an unfinished build on the same branch.
 
 ```bash
-gh workflow run publish-docker.yml -R vavo/lora-pilot --ref "$(git branch --show-current)" -f publish_latest=false
+gh workflow run publish-docker.yml -R vavo/lora-pilot --ref "$(git branch --show-current)"
 ```
 
 Check the run's source SHA, wait for successful completion, then verify the Docker Hub manifest and revision label before pulling the new image:
@@ -25,7 +27,11 @@ Replace `RUN_ID` with the matching run ID. The `org.opencontainers.image.revisio
 
 Images built from `99b07d3` or later omit VS Code Server. Install it from Services when needed; see the [optional editor guide](../components/code-server.md) for persistence and upgrade behavior.
 
-Push-triggered builds retain their existing publication behavior. Publishing an image does not replace the running container or validate training on its GPU.
+After each build, a separate Trivy job scans the published Linux/amd64 digest for high and critical vulnerabilities. Review the job log before promotion. Findings are advisory; a scanner error fails the job but does not undo publication. Promotion and rollback do not rebuild or rescan.
+
+### Promote or roll back without rebuilding
+
+Test the main build on RunPod using its SHA tag. Copy the full `sha-<short-commit>@sha256:<digest>` value from the build summary. Run **Publish Docker image** on `main` with that value in **promote**. For rollback, use a previous successful main build's value. The workflow checks that the commit is on main and the SHA tag still matches the digest, then updates only `:latest` and verifies it. Publishing does not replace running containers.
 
 ## Identify the running image
 
@@ -113,14 +119,14 @@ Stage 5: Final Image
 ARG COPILOT_CLI_VERSION=1.0.10
 ARG NODE_MAJOR=24
 ARG NPM_VERSION=11.18.0
-ARG JUPYTERLAB_VERSION=4.6.5
-ARG IPYWIDGETS_VERSION=8.1.8
-ARG COMFYUI_REF=v0.46.0
-ARG COMFYUI_MANAGER_REF=4.4.2
+ARG JUPYTERLAB_VERSION=4.6.7
+ARG IPYWIDGETS_VERSION=8.1.9
+ARG COMFYUI_REF=v0.47.0
+ARG COMFYUI_MANAGER_REF=4.5
 ARG COMFYUI_DOWNLOADER_REF=03146df738191004a8aad8264dca5c3530907f56
 ARG KOHYA_REF=v26.0.0
-ARG DIFFPIPE_REF=8f83dbf25d03219df705570ec03e62be04bc402f
-ARG AI_TOOLKIT_REF=73c84b091dd0f5647fc6a4b59122a2efc1c8147b
+ARG DIFFPIPE_REF=c114c67eef87ef3a16eb82e4bb24c8ef700c26e4
+ARG AI_TOOLKIT_REF=e811eda3e4ab1684542eafc63ad3648d8dc532d9
 ARG CUDA_PROFILE=cu130
 ARG CUDA_BASE_IMAGE=nvidia/cuda:13.0.2-runtime-ubuntu22.04
 ARG TORCH_VERSION=2.11.0
@@ -145,7 +151,7 @@ ARG PYTHON_SOCKETIO_VERSION=5.16.3
 ARG WEBSOCKETS_VERSION=16.0
 ARG HTTPX_VERSION=0.28.1
 ARG TENSORBOARD_VERSION=2.21.0
-ARG INVOKEAI_VERSION=6.14.4
+ARG INVOKEAI_VERSION=7.0.0
 
 # Component installation
 ARG INSTALL_GPU_STACK=1
@@ -618,14 +624,14 @@ HF_HUB_VERSION=1.19.0
 COPILOT_CLI_VERSION=1.0.10
 NODE_MAJOR=24
 NPM_VERSION=11.18.0
-JUPYTERLAB_VERSION=4.6.5
-IPYWIDGETS_VERSION=8.1.8
-COMFYUI_REF=v0.46.0
-COMFYUI_MANAGER_REF=4.4.2
+JUPYTERLAB_VERSION=4.6.7
+IPYWIDGETS_VERSION=8.1.9
+COMFYUI_REF=v0.47.0
+COMFYUI_MANAGER_REF=4.5
 COMFYUI_DOWNLOADER_REF=03146df738191004a8aad8264dca5c3530907f56
 KOHYA_REF=v26.0.0
-DIFFPIPE_REF=8f83dbf25d03219df705570ec03e62be04bc402f
-AI_TOOLKIT_REF=73c84b091dd0f5647fc6a4b59122a2efc1c8147b
+DIFFPIPE_REF=c114c67eef87ef3a16eb82e4bb24c8ef700c26e4
+AI_TOOLKIT_REF=e811eda3e4ab1684542eafc63ad3648d8dc532d9
 TENSORBOARD_VERSION=2.21.0
 FASTAPI_VERSION=0.139.0
 UVICORN_VERSION=0.50.0
@@ -638,7 +644,7 @@ PYTHON_DOTENV_VERSION=1.2.2
 PYTHON_SOCKETIO_VERSION=5.16.3
 WEBSOCKETS_VERSION=16.0
 HTTPX_VERSION=0.28.1
-INVOKEAI_VERSION=6.14.4
+INVOKEAI_VERSION=7.0.0
 BUILD_DATE=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 VCS_REF=$(git rev-parse --short HEAD)
 VERSION=$(git describe --tags --always)
@@ -851,6 +857,6 @@ Was this helpful? [Suggest improvements on GitHub Discussions](https://github.co
 
 ### September 5 build review
 
-code-server is no longer installed during the image build. Services installs the optional, checksum-pinned 4.135.0 release into the persistent workspace; release pins live in `apps/Portal/services/code_server.py`. JupyterLab 4.6.5 remains the latest stable release checked on November 6, 2026. The system packages include FFmpeg, supplying the shared libraries required by AI Toolkit’s TorchCodec decoder; installing PyAV alone does not supply this system dependency.
+code-server is no longer installed during the image build. Services installs the optional, checksum-pinned 4.135.0 release into the persistent workspace; release pins live in `apps/Portal/services/code_server.py`. The image includes JupyterLab 4.6.7. The system packages include FFmpeg, supplying the shared libraries required by AI Toolkit’s TorchCodec decoder; installing PyAV alone does not supply this system dependency.
 
 Validation: all 104 repository tests passed, build shell scripts passed `bash -n`, and the complete shared core dependency set resolved for Linux/Python 3.11 against both cu128 and cu130 (257 packages each). `make build-check` could not run because the local Docker daemon was unavailable; full image builds and native decoder/GPU checks remain pending.

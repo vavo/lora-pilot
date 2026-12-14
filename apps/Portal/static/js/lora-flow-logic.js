@@ -111,7 +111,21 @@
   }
 
   // Run progress for a list row: a 0-100 number, or null when the run has no number yet.
-  const rowProgress = item => runActive(item) ? (item.latest_run?.progress ?? null) : undefined;
+  // A percent from the run, 0..100. An odd value counts as no percent yet.
+  const rowProgress = item => { if (!runActive(item)) return undefined; const p = item.latest_run?.progress; return typeof p === "number" && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : null; };
+
+  // LoRAs that show on top of the list: a run that works, or images that are made. A bad answer pins nothing.
+  const pinned = list => (Array.isArray(list) ? list : []).filter(i => i && i.source === "trained" && i.status !== "deleting" && (rowProgress(i) !== undefined || !!rowBuild(i)));
+  // What a pinned card says. eta is "~12 min" only when the run gives remaining_seconds; nothing is invented.
+  function pinInfo(item) {
+    const percent = rowProgress(item);
+    if (percent !== undefined) {
+      const left = item.latest_run?.remaining_seconds;
+      return {stage: percent == null ? "Starting training" : "Training", percent, eta: Number.isFinite(left) && left >= 1 ? `~${formatDuration(left)}` : ""};
+    }
+    const b = rowBuild(item);
+    return {stage: b.text, percent: b.percent, eta: ""};
+  }
 
   // ---- Checkpoint names ----
   // Guided training saves "name-step00000200.safetensors" every 200 steps; other trainers save
@@ -273,9 +287,11 @@
   function friendlyWarning(text) {
     const w = String(text || "");
     if (w.startsWith("Identity uncertain:")) return "The subject could not be matched with confidence. Compare it with your take before you keep it.";
-    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The subject may look different from your take. Check its defining features.";
+    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The check thinks this may be someone else. It is often wrong: compare it with your take and decide.";
     return w;
   }
+  // The check said "different": a strong note on a kept image. The check is often wrong, so it never unticks.
+  const checkSaysDifferent = x => x?.review?.identity === "different";
   const shotLabel = shot => { const t = String(shot || "").split(", ")[0].trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
 
   // A job answer counts only for the job and the LoRA it was asked for.
@@ -317,6 +333,24 @@
   function buildEta(images, pace) {
     const p = imagePace(pace);
     return {text: images > 0 ? `~${formatDuration(images * p.seconds)}` : "", basis: p.basis, seconds: images * p.seconds};
+  }
+  // The local check of the trial images runs on the CPU: 23 s per image on a pod check (AMD EPYC, fp32). A slower CPU gets margin.
+  const TYPICAL_CHECK_SECONDS = 60;
+  const checkPace = job => {
+    const s = job?.check?.seconds_per_image;
+    return Number.isFinite(s) && s > 0 ? {seconds: s, basis: "the trial images checked so far"} : {seconds: TYPICAL_CHECK_SECONDS, basis: "a typical 1 min per image on a pod CPU"};
+  };
+  // "~13 min" for the checks still to run, while the job is checking. null when the answer has no usable count.
+  function checkEta(job) {
+    const c = job?.check;
+    if (job?.status !== "checking" || !isObj(c) || !Number.isInteger(c.total) || !Number.isInteger(c.done) || c.total < 1 || c.done < 0) return null;
+    const left = Math.max(0, c.total - c.done), p = checkPace(job);
+    return {done: Math.min(c.done, c.total), total: c.total, text: left ? `~${formatDuration(left * p.seconds)}` : "", basis: p.basis};
+  }
+  // Redo of trial images: make them again, then check them again.
+  function trialRedoEta(images, pace, job) {
+    const make = buildEta(images, pace), check = checkPace(job);
+    return {text: images > 0 ? `~${formatDuration(make.seconds + images * check.seconds)}` : "", basis: `${make.basis}, and ${check.basis} for the check`};
   }
   const staleText = (okAt, now) => okAt ? `Last update ${formatDuration((now - okAt) / 1000)} ago.` : "No update yet.";
 
@@ -369,6 +403,21 @@
   const defaultPrompt = (trigger, text) => [trigger, text].filter(Boolean).join(", ");
   const SUGGESTIONS = ["Portrait, soft window light", "Standing in a garden, golden hour", "Close-up, looking at the camera", "Walking on a city street, film grain"];
   const suggestionPrompt = (trigger, text) => defaultPrompt(trigger, text.charAt(0).toLowerCase() + text.slice(1));
+  // The Gallery path of a test image: "LoRA-Pilot/<run>/<file>" from its /proxy/comfy/view URL. "" for any other URL.
+  function testImagePath(url, runId) {
+    const raw = String(url || "");
+    if (!raw.startsWith("/proxy/comfy/view?") || !ID.test(String(runId || ""))) return "";
+    const q = new URLSearchParams(raw.slice(raw.indexOf("?") + 1));
+    const file = q.get("filename") || "";
+    if (q.get("type") !== "output" || q.get("subfolder") !== `LoRA-Pilot/${runId}` || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.(png|jpe?g|webp)$/.test(file)) return "";
+    return `LoRA-Pilot/${runId}/${file}`;
+  }
+  // A locked Gallery answers 403 with gallery_locked: say where to unlock it.
+  function gallerySaveError(text) {
+    try { if (JSON.parse(text).gallery_locked === true) return "The Gallery is locked. Open the Gallery and type its password, then save again."; } catch (e) { /* plain text */ }
+    try { const detail = JSON.parse(text).detail; if (typeof detail === "string") return detail; } catch (e) { /* plain text */ }
+    return text || "The image was not saved.";
+  }
   const testProblem = t => !String(t.prompt || "").trim() ? "Type a prompt." : !t.artifact ? "Pick a checkpoint." : !(Number(t.strength) >= 0 && Number(t.strength) <= 2) ? "Strength is between 0 and 2." : "";
 
   // The stage a new LoRA opens on.
@@ -484,6 +533,25 @@
     if (!rows.length) return {kind: "ready", text: "The models for this are installed.", rows, lines};
     return {kind: "download", title: `${rows.length === 1 ? "1 download" : `${rows.length} downloads`}${total != null ? ` · ${bytesText(total)}` : ""}`, sub: "Once. Every LoRA after this reuses them. They download first when you start.", rows, lines};
   }
+  // The download list while the first build sets up, from job.setup and job.setup_rate. null when the job has no usable list.
+  // A row with an odd size or state gives no total and no time, never 0, NaN or a wrong sum.
+  function setupView(job) {
+    const list = Array.isArray(job?.setup) ? job.setup : null;
+    if (!list || !list.length) return null;
+    const states = ["waiting", "running", "done", "failed"];
+    const rows = list.map(r => {
+      const ok = r && goodNum(r.bytes) && r.bytes > 0, state = states.includes(r?.state) ? r.state : "waiting";
+      const pct = state === "done" ? 100 : state === "running" && goodNum(r.pct) && r.pct <= 100 ? r.pct : 0;
+      const got = ok ? r.bytes * pct / 100 : null;
+      const size = state === "running" ? (ok ? `${bytesText(got)} / ${bytesText(r.bytes)}` : "size not checked") : `${ok ? bytesText(r.bytes) : "size not checked"} · ${{done: "Done", failed: "Failed", waiting: "waiting"}[state]}`;
+      return {id: typeof r?.id === "string" ? r.id : "", name: typeof r?.name === "string" && r.name ? r.name : (typeof r?.id === "string" && r.id) || "A model", state, pct, size, bytes: ok ? r.bytes : null, got};
+    });
+    const known = rows.every(r => r.bytes != null), total = known ? rows.reduce((a, r) => a + r.bytes, 0) : null, got = known ? rows.reduce((a, r) => a + r.got, 0) : null;
+    const measured = goodNum(job.setup_rate) && job.setup_rate > 0;
+    const rate = measured ? job.setup_rate : DOWNLOAD_RATE, left = known ? total - got : null;
+    const eta = left / rate >= 1 && !rows.some(r => r.state === "failed") ? {text: approxTime(left / rate), basis: measured ? "the download speed so far" : `${DOWNLOAD_RATE_TEXT}, a guess until the first download measures your speed`} : null;
+    return {rows, total, got, pct: known && total > 0 ? Math.min(100, 100 * got / total) : null, title: known ? `${bytesText(got)} of ${bytesText(total)}` : `${plural(rows.filter(r => r.state === "done").length, "model", "models")} of ${rows.length} ready`, eta};
+  }
   const stepsText = n => n > 0 ? `${n.toLocaleString("en-US")} steps` : "";
   // What one preset card shows. state: ok (answer fits the form) | pending | invalid | error.
   // A number shows only when the answer has it. tip: where the number comes from, or why it is missing.
@@ -532,10 +600,10 @@
     return out;
   }
 
-  window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
-    newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
+  window.loraFlowLogic = {pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+    newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages, samplesValid,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
-    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
-    approxTime, approxCost, fmtBytes, preflightView, presetView, startLabel, estimateCards, estimateBlockers};
+    suggestionPrompt, testProblem, testImagePath, gallerySaveError, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
+    approxTime, approxCost, fmtBytes, preflightView, setupView, presetView, startLabel, estimateCards, estimateBlockers};
 })();

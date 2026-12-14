@@ -1,19 +1,19 @@
 # CUDA environments and bundled video workflows
 
-Image pins as of 2026-11-23. Build with `make build CUDA_PROFILE=cu130` (default) or
+Image pins as of 2026-12-07. Build with `make build CUDA_PROFILE=cu130` (default) or
 `make build CUDA_PROFILE=cu128`. The Makefile selects matching NVIDIA base,
 NVCC package and PyTorch wheel index. Passing only `CUDA_PROFILE` to a raw
 `docker build` does not select the other arguments; mismatches fail the build.
 
 | App | Pinned version | Environment | GPU stack |
 | --- | --- | --- | --- |
-| ComfyUI | 0.46.0 | core | Torch 2.11.0 / vision 0.26.0 / audio 2.11.0 / xFormers 0.0.35, selected CUDA profile |
+| ComfyUI | 0.47.0 | core | Torch 2.11.0 / vision 0.26.0 / audio 2.11.0 / xFormers 0.0.35, selected CUDA profile |
 | Kohya | 26.0.0 | kohya | Same GPU versions, independently installed |
-| AI Toolkit | 73c84b091dd0f5647fc6a4b59122a2efc1c8147b | ai-toolkit | Same GPU versions, independently installed |
-| InvokeAI | 6.14.4 | invoke | Torch 2.7.1 / vision 0.22.1 / xFormers 0.0.31.post1, CUDA 12.8 on both profiles |
+| AI Toolkit | e811eda3e4ab1684542eafc63ad3648d8dc532d9 | ai-toolkit | Same GPU versions, independently installed |
+| InvokeAI | 7.0.0 | invoke | Python 3.12; Torch 2.13.0 / vision 0.28.0 on cu130, Torch 2.11.0 / vision 0.26.0 on cu128; xFormers 0.0.35 |
 
-[ComfyUI 0.46.0](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.46.0) is installed with the separately pinned Manager 4.4.2. The installer overrides upstream’s Manager 4.2.2 requirement while retaining its other dependencies.
-[InvokeAI 6.14.4](https://pypi.org/project/InvokeAI/6.14.4/) requires Diffusers 0.40.0.
+[ComfyUI 0.47.0](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.47.0) is installed with the separately pinned Manager 4.5, matching upstream.
+[InvokeAI 7.0.0](https://pypi.org/project/InvokeAI/7.0.0/) requires Diffusers 0.43.0.
 
 Kohya preserves upstream Diffusers 0.32.2, Transformers 4.54.1 and Hub 0.34.3;
 Gradio stays in the supported 5.x family. Its startup no longer installs
@@ -51,7 +51,7 @@ Existing files are preserved, including user edits. Model weights are not baked
 into the image: use each workflow's model download metadata and setup notes,
 and supply your own image for I2V. These are local model workflows, not paid
 partner/API nodes. Existing user-installed custom nodes remain user-managed;
-the image bundles the latest Downloader and Manager pins listed above.
+the image seeds Downloader, GGUF and VideoHelperSuite. LoRA Pilot supplies its own comparison handoff from the image.
 
 ## September 2026 core video dependency audit
 
@@ -73,6 +73,8 @@ audit. This is source and dependency-resolution evidence; it is not an import
 or generation test of an installed `/opt/venvs/core`.
 
 ## Validation and remaining runtime check
+
+On December 7, Linux x86-64 dependency resolution passed on both CUDA profiles for ComfyUI, its bundled nodes, Manager, JupyterLab and Diffusion Pipe on Python 3.11, and separately for InvokeAI 7 on Python 3.12. The AI Toolkit UI patch applied to commit `e811eda`. GPU execution and a full Docker build remain unverified for these pins.
 
 For the November 23 ComfyUI 0.46.0 / Manager 4.4.2 update, Linux Python 3.12
 dependency resolution passed on both CUDA indexes with the existing core pins

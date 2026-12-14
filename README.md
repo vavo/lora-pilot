@@ -7,7 +7,7 @@ LoRA Pilot bundles dataset prep, model management, training, inference, and medi
 
 **[Watch the LoRA Pilot product video on YouTube](https://www.youtube.com/watch?v=R88EE3VPnhU)**
 
-Release-by-release details: [`CHANGELOG`](CHANGELOG)
+[Wiki](https://github.com/vavo/lora-pilot/wiki) · [First LoRA](https://github.com/vavo/lora-pilot/wiki/Your-First-LoRA) · [FAQ](https://github.com/vavo/lora-pilot/wiki/FAQ) · [Roadmap](https://github.com/vavo/lora-pilot/wiki/Roadmap) · [Changelog](CHANGELOG) · [Report a vulnerability privately](https://github.com/vavo/lora-pilot/security/advisories/new)
 
 ![ControlPilot dashboard with workspace status and dataset, training, generation, and gallery shortcuts](docs/assets/images/home/dashboard.png)
 
@@ -177,10 +177,18 @@ DB is persisted under /workspace by default
 JUPYTER_ALLOW_ORIGIN_PAT=...   # extra origin regex appended to defaults (RunPod proxy + localhost + 127.0.0.1)
 
 ## Shutdown scheduler (ControlPilot)
-RUNPOD_POD_SHUTDOWN=stop       # default; safe for local storage
-RUNPOD_POD_SHUTDOWN=remove     # terminate pod (network volume only)
-RUNPOD_VOLUME_TYPE=network    # auto-select remove
-RUNPOD_VOLUME_TYPE=local      # auto-select stop
+
+**On RunPod, Terminate deletes the pod and its local storage.** Attached network volumes survive. Choose **Stop** to keep the pod and its volume disk. Storage charges can continue while stopped.
+
+ControlPilot resolves the action when you schedule the countdown.
+
+1. An explicit **Stop** or **Terminate** in Settings takes precedence.
+2. With **Auto**, `RUNPOD_POD_SHUTDOWN=stop` selects Stop. `RUNPOD_POD_SHUTDOWN=remove` selects Terminate regardless of the workspace mount.
+3. Without an override, ControlPilot checks the workspace mount reported by RunPod. A network volume selects Terminate. Other mounts select Stop.
+
+The old `RUNPOD_VOLUME_TYPE` and `RUNPOD_NETWORK_VOLUME_ID` hints no longer choose the action. Check the selected action before starting the timer. To change an active countdown, cancel it and schedule a new one.
+
+Outside RunPod, the scheduler requests a local shutdown when `RUNPOD_POD_ID` is absent. [Shutdown details](docs/configuration/runpod.md#schedule-the-intended-shutdown) · [RunPod storage guide](https://github.com/vavo/lora-pilot/wiki/RunPod)
 
 ## Hugging Face (optional but often necessary)
 HF_TOKEN=...                 # for gated models
@@ -229,21 +237,17 @@ models pull sdxl-base
 ### list all available model nicknames
 models list
 
-## Security note (because reality exists)
+## Security
 
-- supervisord can run with an unauthenticated unix socket by default.
-- This image is meant for trusted environments like your own RunPod pod.
-- Don’t expose internal control surfaces to the public internet unless you enjoy chaos monkeys.
+Run LoRA Pilot in a trusted workspace. Supervisor can use an unauthenticated local Unix socket. Keep internal control surfaces private and review [service access](docs/configuration/docker-compose.md#reach-the-services-through-their-configured-ports) and [ComfyUI protection](docs/configuration/comfy-access.md) before exposing services.
 
-### For security issues, please see SECURITY.md and do not report vulnerabilities publicly.
+[Report a vulnerability privately](https://github.com/vavo/lora-pilot/security/advisories/new). See the [security policy](SECURITY.md) for scope and reporting guidance.
 
 [![OpenSSF Baseline](https://www.bestpractices.dev/projects/12386/baseline)](https://www.bestpractices.dev/projects/12386)
 
 ## Support
 
-LoRA Pilot is not just a side project, it is actively used in real production workflows.
-Builds are frequent, breakages are taken seriously, and reasonable feature requests are welcome.
-If you need help or have questions, feel free to reach out or open an issue on GitHub.
+Check the [FAQ](https://github.com/vavo/lora-pilot/wiki/FAQ) and [known issues](https://github.com/vavo/lora-pilot/wiki/Known-Issues). Ask setup questions in [Discussions](https://github.com/vavo/lora-pilot/discussions) or [report a bug](https://github.com/vavo/lora-pilot/issues/new/choose). The [support guide](SUPPORT.md) explains which diagnostics to include.
 
 Reddit: u/no3us
 

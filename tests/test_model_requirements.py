@@ -152,7 +152,7 @@ class ModelRequirementsTests(unittest.TestCase):
         self.client.post("/api/models/flux1-dev/get-missing")
         response = self.client.post("/api/models/flux1-ae/delete")
         self.assertEqual(409, response.status_code)
-        self.assertIn('Download "flux1-dev"', response.json()["detail"])
+        self.assertIn('Download "FLUX.1 dev"', response.json()["detail"])
         self.assertTrue((self.models / "vae/ae.safetensors").exists())
 
     def test_unknown_model_and_missing_catalog_entry(self):
@@ -167,7 +167,7 @@ class ModelRequirementsTests(unittest.TestCase):
                          "diffusion_models/lumina.safetensors"):
             self.write(relative)
         users = self.client.get("/api/models/usage").json()["models"]["flux1-ae"]["users"]
-        self.assertEqual(["lumina2-base", "flux1-dev"], [u["label"] for u in users if u["kind"] == "base_model"])
+        self.assertEqual(["Lumina 2 Base", "FLUX.1 dev"], [u["label"] for u in users if u["kind"] == "base_model"])
 
 
 if __name__ == "__main__":

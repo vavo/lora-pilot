@@ -422,7 +422,7 @@
   function buildMedia(card, item) {
     const kids = [];
     if (item.readable === false) kids.push(placeholder("This file cannot be read"));
-    else if (item.kind === "video" || !item.thumb_url) kids.push(placeholder(item.kind === "video" ? "Video" : "No preview"));
+    else if (!item.thumb_url) kids.push(placeholder(item.kind === "video" ? "Video" : "No preview"));
     else {
       const img = h("img", {src: item.thumb_url, alt: "", loading: "lazy", draggable: false});
       img.addEventListener("error", () => card.open.replaceChildren(placeholder("No preview"), ...badges(item)));

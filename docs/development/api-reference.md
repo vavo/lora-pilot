@@ -167,7 +167,7 @@ These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes ea
 | `POST` | `/api/generate/jobs/{id}/cancel` | Removes a waiting prompt from the ComfyUI queue or interrupts it only when it runs. Other ComfyUI work goes on |
 | `GET` | `/api/generate/jobs/{id}/image` | The PNG of a finished job |
 | `GET` | `/api/generate/jobs/{id}/workflow` | The ComfyUI API-format workflow of the job |
-| `POST` | `/api/generate/jobs/{id}/gallery` | Moves the image to `outputs/comfy/LoRA-Pilot/Generate/<id>.png`, where the Gallery finds it |
+| `POST` | `/api/generate/jobs/{id}/gallery` | Moves the job image to `outputs/comfy/LoRA-Pilot/Generate/<id>.png`. Returns 409 if already saved or the destination conflicts; it does not overwrite a Gallery file. |
 | `DELETE` | `/api/generate/jobs/{id}` | Deletes a finished job and its image |
 
 Statuses are `submitting`, `queued`, `running`, `stopping`, `succeeded`, `failed`, `cancelled` and `interrupted`. ControlPilot chooses the ComfyUI `prompt_id` and saves it before the submission. A lost answer is resolved from ComfyUI's `/history` and `/queue`; the prompt is never sent twice. When ComfyUI restarts or stops, its jobs end as `interrupted`. A LoRA of another known family is refused; a LoRA of an unknown family adds a warning. FLUX.1 uses `FluxGuidance` and ignores the negative prompt and CFG. Trigger words are added to the prompt once, only when the prompt does not have them yet. A running training run adds a warning, not a block.
@@ -185,8 +185,9 @@ These routes use ControlPilot's `/api/*` authentication. A MediaPilot password (
 | `GET` | `/api/gallery/files/{id}/file` | The original file. 404 when it is gone from disk; 400 when its path now leads outside its media folder |
 | `GET` | `/api/gallery/files/{id}/workflow` | The ComfyUI API graph from the `prompt` chunk of a PNG: `{workflow, allowed, reason}`. `allowed` is true only when every node type is one that `apps/ComfyPilot/web/comparison.js` opens (`allowedNodes`) and there are 1–512 nodes; `reason` says why not. With `download=1` it returns the same graph as the attachment `<file name>.workflow.json`, also when `allowed` is false. 404 when the file has no graph (a video, A1111 or InvokeAI file, a damaged or larger than 2 MB chunk) |
 | `GET` | `/api/gallery/files/{id}/request` | The settings for Generate again: `{request, exact, missing}`. For a Generate file whose `outputs/generate/<id>/job.json` still exists, `request` is the saved request and `exact` is true. Else it is built from the indexed settings (prompt, negative, steps, CFG, seed, sampler, scheduler, size if valid, LoRAs matched by file name to the LoRA library, base model matched by file name to an installed base model), `exact` is false and `missing` lists what could not be matched. `request` is `null` when the file has no prompt |
-| `GET` | `/api/gallery/files/{id}/thumb` | A 600 px WebP thumbnail, made on first use. 422 for an image that cannot be read |
+| `GET` | `/api/gallery/files/{id}/thumb` | A cached WebP thumbnail made on first use, up to 600 px for images or 320 px for video first frames. Returns 422 if decoding fails. |
 | `POST` | `/api/gallery/like` | `ids` (1–1000), `liked` |
+| `POST` | `/api/gallery/save` | `path` of a LoRA test image, `LoRA-Pilot/<run id>/<image>` under `outputs/comfy` (other paths, `..` and symlinks give 400). Indexes the file now and marks it a favourite. Returns `id` and `liked`. 404 when the file is gone, 503 when the index cannot add it now |
 | `POST` | `/api/gallery/tags` | `ids`, `add`, `remove` (tag names, 1–100 characters). A tag with no files is removed |
 | `POST` | `/api/gallery/collections` | `name`. 409 when the name exists (case does not count) |
 | `PATCH`, `DELETE` | `/api/gallery/collections/{id}` | Renames (`name`) or deletes a collection. The files stay |

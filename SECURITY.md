@@ -1,87 +1,38 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Report a vulnerability privately
 
-`lora-pilot` is currently under active development. Security fixes are applied to the latest code on the default branch first.
+[Report a vulnerability to the LoRA Pilot maintainers](https://github.com/vavo/lora-pilot/security/advisories/new) through GitHub. You can also open the repository’s [Security tab](https://github.com/vavo/lora-pilot/security) and choose **Report a vulnerability**.
 
-| Version | Supported |
-| ------- | --------- |
-| Latest  | ✅ |
-| Older versions / forks / modified deployments | ❌ |
+Keep the details out of public issues, discussions and pull requests. You can report a suspected vulnerability on the version where you found it. You don't need to upgrade first.
 
-If you are running an older copy of the project, please upgrade to the latest version before reporting a security issue.
+### What to include
 
----
+- What happened, what you expected and who could be affected.
+- The smallest reproduction you can provide safely using data and systems you control.
+- The affected component, such as ControlPilot, MCP, the ComfyUI gateway, a dataset import or the container build.
+- Your deployment method, such as Docker Compose or RunPod, and whether you used a direct port or a proxy.
+- Your source commit or image digest, if available. Include the image tag and build date if that is all you have. ControlPilot’s **Build & diagnostics** panel can help identify the build.
+- Any relevant customizations, including custom nodes or a modified configuration. Describe the settings without sharing credentials.
 
-## Reporting a Vulnerability
+**Never attach a complete workspace, environment file or private dataset.** Remove access tokens, cookies, passwords, private URLs, identifying metadata and unrelated personal data from screenshots and logs. Use synthetic examples when possible. If a credential was exposed, revoke or rotate it with its provider.
 
-Please **do not open a public GitHub issue** for suspected security vulnerabilities.
+## Supported versions
 
-Instead, report vulnerabilities privately using one of these methods:
+Security fixes target the current code on `main` first. We assess reports from older releases and customized environments when the issue may affect maintained LoRA Pilot code. We do not guarantee backports or fixes for downstream forks.
 
-- **GitHub Private Vulnerability Reporting** for this repository
-- If private reporting is not available, contact the maintainer directly through the repository owner profile or the contact method listed in the repository
-
-When reporting a vulnerability, please include as much of the following as possible:
-
-- A clear description of the issue
-- Steps to reproduce
-- A proof of concept, if available
-- Affected environment, version, branch, or commit
-- Potential impact
-- Any suggested remediation, if known
-
----
-
-## What to Expect
-
-After a report is received:
-
-- We will try to acknowledge receipt within **5 business days**
-- We may ask follow-up questions to verify and reproduce the issue
-- If confirmed, we will work on a fix and coordinate responsible disclosure
-- If the report is accepted, a fix may be released before public disclosure
-- If the report is declined, we will explain why, when possible
-
-Please understand that response times may vary depending on maintainer availability. Humanity insists on sleep and other inefficiencies.
-
----
-
-## Disclosure Policy
-
-Please follow **responsible disclosure**:
-
-- Do not publicly disclose the issue before a fix is available
-- Do not access, modify, or destroy data that does not belong to you
-- Do not use social engineering, spam, phishing, or physical attacks
-- Do not run denial-of-service or resource-exhaustion attacks
-
-Good-faith security research intended to help improve the project is appreciated.
-
----
+A [GitHub release](https://github.com/vavo/lora-pilot/releases), a source commit and a published Docker image can differ. The `stable`, `latest` and `dev` tags can move. Use the affected and fixed revisions in the advisory to identify whether a particular build includes a fix.
 
 ## Scope
 
-This policy applies to:
+Report issues in LoRA Pilot code, packaging, dependency selection and documented deployment defaults. This includes access controls, workspace file handling, MCP grants, service routing, model downloads, and how LoRA Pilot configures or exposes bundled tools.
 
-- The source code in this repository
-- Build and dependency configuration maintained in this repository
-- Default deployment and usage patterns documented by the project
+For an issue confined to a third-party tool, custom node or hosting provider, use that project's private reporting process. If the way LoRA Pilot ships or integrates the component contributes to the risk, report that here too. If you're unsure which component is responsible, tell us what you observed.
 
-This policy does **not** automatically cover:
+## Testing and disclosure
 
-- Third-party services, integrations, or plugins
-- User-modified deployments
-- Forks or downstream packages not maintained by this repository
+Test only on systems and data you own or have explicit permission to use. Avoid service disruption, resource exhaustion, social engineering and access to other people's data. Stop if you encounter private information and describe the circumstances without copying the data.
 
----
+We aim to acknowledge reports within **five business days**. We may ask for more details. If we confirm the issue, we'll work with you on a fix and disclosure timing. If we decline the report, we'll explain why when possible.
 
-## Security Updates
-
-Security fixes will be released in the way that best fits the current stage of the project. This may include:
-
-- A direct patch to the default branch
-- A tagged release
-- A security advisory in GitHub, when appropriate
-
-Users should regularly update dependencies and monitor the repository for security-related announcements.
+Please coordinate public disclosure with the maintainers so users have time to apply a fix or mitigation. Check [security advisories](https://github.com/vavo/lora-pilot/security/advisories) and [release notes](https://github.com/vavo/lora-pilot/releases) for affected builds, fixes and upgrade instructions.

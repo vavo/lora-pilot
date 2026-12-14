@@ -83,6 +83,8 @@
 .dl-row { display:grid; grid-template-columns:minmax(0,1fr) 190px auto; align-items:center; gap:14px; padding:12px 14px; }
 .dl-link { display:flex; align-items:center; gap:14px; min-width:0; background:none; border:0; padding:0; font:inherit; color:inherit; text-align:left; cursor:pointer; }
 .dl-thumbs { display:flex; gap:4px; flex:none; min-width:48px; }
+@media (min-width:1101px) { .dl-link .dl-thumbs { width:204px; } }
+@media (min-width:769px) and (max-width:1100px) { .dl-link .dl-thumbs img:not(:first-child) { display:none; } }
 .dl-thumbs img, .dl-thumbs .dl-ph { width:48px; height:48px; border-radius:8px; object-fit:cover; background:var(--soft); }
 .dl-name { font-size:15px; font-weight:650; overflow-wrap:anywhere; }
 .dl-meta { font-size:12.5px; color:var(--muted); margin-top:2px; }
@@ -176,6 +178,15 @@
 .lp-bar span { display:block; height:100%; background:var(--primary); border-radius:inherit; transition:width .4s; }
 .lp-run-t { font-size:12.5px; color:var(--muted); white-space:nowrap; }
 .lp-next { min-width:120px; }
+.lp-pins { display:grid; gap:12px; margin-bottom:18px; }
+.lp-pin { padding:14px; border-color:var(--tint2); background:var(--tint); }
+.lp-pin.is-stale { opacity:.8; }
+.lp-pin-head { display:flex; align-items:center; gap:14px; }
+.lp-pin-head .lp-main { flex:1 1 auto; min-width:0; }
+.lp-pin-title { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.lp-pill { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--card); color:var(--accent); border:1px solid var(--tint2); }
+.lp-safe { margin-left:auto; font-size:12.5px; color:var(--ok); white-space:nowrap; }
+@media (max-width:640px) { .lp-pin-head { flex-wrap:wrap; } .lp-run { flex-wrap:wrap; } .lp-safe { margin-left:0; } }
 
 /* LoRA page header */
 .lw-head { display:flex; align-items:center; gap:16px; margin-bottom:14px; }
@@ -230,6 +241,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 
 /* Captions stage */
 .lw-cap-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+.lw-cap-bar[hidden] { display:none; }
 .lw-cap-t { display:flex; flex-direction:column; min-width:0; }
 .lw-cap-t small, .lw-cap-wait { color:var(--muted); font-size:12.5px; }
 .lw-tp { display:block; width:calc(100% - 24px); margin:0 12px 12px; height:min(820px,calc(100dvh - 260px)); min-height:560px; border:0; background:transparent; }
@@ -399,7 +411,15 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-stale-box p { margin:0; flex:1 1 220px; }
 .lw-shead { display:flex; align-items:center; gap:4px; margin:6px 0 12px; flex-wrap:wrap; }
 .lw-shead h2 { margin-right:2px; }
-.lw-setup { padding:28px 0 8px; } .lw-setup .lp-note { max-width:56ch; margin-top:6px; }
+.lw-dlset > .lp-note { margin:0; }
+.lw-dlbar .lp-bar, .lw-dlrows .lp-bar { max-width:none; }
+.lw-dlrows { list-style:none; margin:0; padding:0; }
+.lw-dlrows li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; align-items:center; padding:9px 0; border-top:1px solid var(--line); font-size:13.5px; }
+.lw-dlrows li .lp-bar { grid-column:1 / -1; height:4px; }
+.lw-dlrows li b { font-weight:600; overflow-wrap:anywhere; }
+.lw-dlrows li .lp-status { grid-column:2; grid-row:1; }
+.lw-dlsize { color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.lw-dlrows li.is-running .lw-dlsize { color:var(--text); font-weight:600; }
 
 .lw-bgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(112px,1fr)); gap:10px; }
 .lw-tile { border:1px solid var(--line); border-radius:10px; background:var(--card); overflow:hidden; position:relative; display:flex; flex-direction:column; min-width:0; }
@@ -425,6 +445,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .lw-root .btn[aria-disabled="true"] { opacity:.5; cursor:not-allowed; }
 .lw-warn { margin:0; padding:0 8px 6px; font-size:11.5px; line-height:1.4; color:var(--warn-ink); font-weight:600; cursor:help; }
 :root[data-theme="dark"] .lw-warn { color:var(--warn); }
+.lw-note { margin:0; padding:0 8px 6px; font-size:11.5px; line-height:1.4; color:var(--muted); cursor:help; }
 .lw-tile.live { border-color:var(--tint2); box-shadow:0 0 0 3px var(--tint); }
 .lw-tile.live .lw-im { background:linear-gradient(110deg,var(--soft),var(--hover),var(--soft)); background-size:200% 100%; animation:lw-sh 1.6s linear infinite; }
 .lw-tile.live .badge2 { position:absolute; top:6px; left:6px; background:var(--card); color:var(--accent); border-radius:99px; font-size:11px; font-weight:650; padding:2px 8px 2px 6px; display:flex; gap:4px; align-items:center; }
@@ -556,3 +577,12 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
 .dl-dialog .lp-err { margin:4px 0 0; min-height:0; }
 .dl-actions .lp-status { flex:none; }
 @media (max-width:640px) { .dl-actions { flex-wrap:wrap; justify-content:flex-end; } }
+
+/* New LoRA: two base-model cards and an Advanced fold (v6). */
+.lw-cards-2 { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.lw-opt:disabled { opacity:.55; cursor:default; }
+.lw-fold { margin-top:12px; border:1px solid var(--line); border-radius:var(--rc); background:var(--card); }
+.lw-fold > summary { padding:10px 12px; min-height:20px; cursor:pointer; font-weight:600; font-size:13px; color:var(--muted); }
+.lw-fold-in { padding:2px 12px 12px; display:flex; flex-direction:column; gap:12px; }
+.lw-fold-in .lw-field-s { margin:0; }
+@media (max-width: 520px) { .lw-cards-2 { grid-template-columns:1fr; } }

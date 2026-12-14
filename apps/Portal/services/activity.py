@@ -3,6 +3,8 @@ import re
 
 from fastapi import APIRouter
 
+from .model_names import label as model_label
+
 
 def progress(lines):
     for line in reversed(lines):
@@ -32,13 +34,17 @@ def wait_reason(reasons):
     return 'Waiting: ' + first + (f' (+{len(reasons) - 1} more)' if len(reasons) > 1 else '')
 
 
-def create_router(training, downloads, other_training, datasets=list, generate=list, upscale=list):
+def create_router(training, downloads, other_training, datasets=list, generate=list, upscale=list, lora_names=lambda: ({}, {}, {})):
     router = APIRouter()
 
     @router.get('/api/activity')
     def activity():
         items, unavailable = [], []
         paused = False
+        try:
+            by_run, by_output, by_id = lora_names()
+        except Exception:
+            by_run, by_output, by_id = {}, {}, {}  # No LoRA names: the feed keeps its old labels.
         try:
             if training.root.exists():
                 training.start()
@@ -53,7 +59,7 @@ def create_router(training, downloads, other_training, datasets=list, generate=l
                     visible += [run for run in runs if run['status'] not in active][:100]
                     for run in visible:
                         items.append(dict(id='training:' + run['id'], kind='training', run_id=run['id'],
-                            label=run['spec']['output_name'], state=run['status'], created_at=run['created_at'],
+                            label=by_run.get(run['id']) or by_output.get(run['spec']['output_name'], run['spec']['output_name']), state=run['status'], created_at=run['created_at'],
                             progress=progress(training.logs(run['id'])) if run['status'] == 'running' else None,
                             detail=reason if run['id'] == next_run else None, section='trainpilot'))
         except Exception:
@@ -61,12 +67,15 @@ def create_router(training, downloads, other_training, datasets=list, generate=l
         try:
             for job in downloads.list_jobs()['jobs']:
                 items.append(dict(id=f'download:{job["name"]}:{job["started_at"]}', kind='download',
-                    label=job['name'], state={'done': 'succeeded', 'error': 'failed'}.get(job['state'], job['state']),
+                    label=model_label(job['name']), state={'done': 'succeeded', 'error': 'failed'}.get(job['state'], job['state']),
                     created_at=job['started_at'], progress=job['progress_pct'], section='models'))
         except Exception:
             unavailable.append('Downloads')
         try:
-            items.extend(datasets())
+            for item in datasets():
+                if isinstance(item.get('lora_id'), str) and item['lora_id'] in by_id:
+                    item = dict(item, label=by_id[item['lora_id']])
+                items.append(item)
         except Exception:
             unavailable.append('Dataset creation')
         try:

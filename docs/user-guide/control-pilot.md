@@ -1,6 +1,6 @@
 # ControlPilot
 
-_Last updated: 2026-12-05_
+_Last updated: 2026-12-08_
 
 ControlPilot brings the path from a folder of images to a usable LoRA into one workspace. Start with your dataset, prepare captions, choose a training profile, and bring the result into ComfyUI. Models, service controls, and detailed logs remain close when you need them.
 
@@ -8,9 +8,11 @@ ControlPilot brings the path from a folder of images to a usable LoRA into one w
 
 Open ControlPilot through your pod's exposed port `7878`, or visit `http://localhost:7878` when running locally. In a RunPod terminal, `supervisorctl status controlpilot` reports the service state. A Docker Compose host can run the equivalent command inside its container. RunPod terminals already run inside the pod, so they do not need a nested Docker command.
 
-The Dashboard puts four starting points ahead of the hardware details: prepare a dataset, train a LoRA, generate with ComfyUI, or explore your outputs. Its compact status strip shows the detected GPU, free workspace storage, and service availability. Expand **Hardware details** when you need resource readings, or **Scheduled shutdown** when you want to configure the existing timer.
+The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. Expand **Hardware details** for more readings or **Scheduled shutdown** to set a timer.
 
-The sidebar lists Dashboard, Generate, Models, Datasets, LoRAs, Gallery, Services and Settings. Generate is coming in a later update and points to ComfyUI for now; LoRAs opens the LoRAs page; Gallery opens the Gallery page. Below them are Advanced training, then Docs and Support. **Open ComfyUI** sits at the bottom. On a phone, the menu button in the top bar opens the sidebar.
+To make an image, open **Generate**, choose an installed SDXL, SD 1.5 or FLUX.1 base model, enter a prompt and optionally add LoRAs. If ComfyUI is stopped, choose **Start ComfyUI**. Results stay in Generate history until you choose **Save to Gallery**. For other model families or a custom workflow, choose **Open ComfyUI**.
+
+Open **Datasets** to prepare training images, **LoRAs** to manage training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
 
 A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 
@@ -32,7 +34,7 @@ If a status source becomes unavailable, its last known jobs remain visible with 
 
 Datasets accepts ZIP archives containing images and optional matching captions. A saved collection shows real image previews, its image count, and how many images have a matching nonempty caption file. Coverage is a useful starting signal; it does not assess whether those captions describe the images well.
 
-The menu of a dataset has **Captions**, which opens it in TagPilot, and **Train**, which opens the LoRA that uses the dataset. When no LoRA uses it, **Train** opens New LoRA with the dataset chosen. **Open TagPilot** at the top opens the full TagPilot app. You can also create an empty dataset and add images through the existing captioning workspace.
+Open a dataset to work through **Images** and **Captions**. Choose **Use in a new LoRA** to start training setup with that dataset selected.
 
 Use **Check quality** to inspect unreadable images, exact duplicates, small images and missing or empty captions before training. The report leaves your files unchanged and links to the affected images. A complete caption count still needs your review: file checks cannot judge whether the descriptions are useful.
 
@@ -86,13 +88,13 @@ A failed or stopped run keeps its status and logs rather than showing a success 
 
 ## Keep preparation, generation, and review connected
 
-**Open TagPilot** in Datasets opens the full TagPilot app for image and caption editing. Its **Save & open guided training** opens the LoRA of the saved dataset, or New LoRA with it. Use its workspace save action before returning to training, then check the caption coverage in Datasets. A complete caption count tells you that matching nonempty files exist; it cannot tell you whether their descriptions are useful.
+The full TagPilot app at `#tagpilot` opens for image and caption editing. Its **Save & open guided training** opens the LoRA of the saved dataset, or New LoRA with it. Use its workspace save action before returning to training, then check the caption coverage in Datasets. A complete caption count tells you that matching nonempty files exist; it cannot tell you whether their descriptions are useful.
 
 ![TagPilot caption editor with image previews, editable captions, and workspace save controls](../assets/images/home/caption-images.png)
 
 *Caption editor view from [lorapilot.com](https://lorapilot.com/). Save your edits to the workspace before returning to training.*
 
-**ComfyUI** opens the generation workspace. **Gallery** lists saved media to review. Both use the shared workspace, which lets you prepare a dataset, train an adaptation, and inspect generated results without copying files between containers. For file work outside these views, use the JupyterLab or code-server link in Services.
+**ComfyUI** opens the generation workspace. **Gallery** lists saved media to review. Video cards show a cached first frame when FFmpeg can decode the file. Hover for playback or open the video to use the player controls. Both use the shared workspace, which lets you prepare a dataset, train an adaptation, and inspect generated results without copying files between containers. For file work outside these views, use the JupyterLab or code-server link in Services.
 
 ## Make room for the next experiment
 
