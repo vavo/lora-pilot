@@ -154,3 +154,23 @@ test('mountTagpilot serves the page and a stage: the train message goes to the c
   assert.deepEqual(calls, ['stage_ds']);
   assert.equal(t.opened.length, 0, 'the stage mount never opens the old training page');
 });
+
+test('the Captions stage names the TagPilot train button "Continue to Runs"; the #tagpilot page sends no name', () => {
+  const t = setup();
+  t.send({type: 'tagpilot:ready', version: 1});
+  assert.equal('next' in t.frameWindow.sent[0][0], false, 'the page route keeps TagPilot\'s own "Save & train"');
+  const stage = setup();
+  const iframe = {contentWindow: stage.frameWindow, addEventListener() {}};
+  stage.frameWindow.sent.length = 0;
+  stage.context.window.mountTagpilot(stage.screen, {iframe, dataset: 'stage_ds', trigger: 'rdbt', next: 'Continue to Runs', onTrain() {}});
+  stage.send({type: 'tagpilot:ready', version: 1});
+  assert.deepEqual({...stage.frameWindow.sent.at(-1)[0]}, {type: 'tagpilot:open', dataset: 'stage_ds', trigger: 'rdbt', next: 'Continue to Runs'});
+  assert.match(fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8'), /next: "Continue to Runs"/);
+});
+
+test('the vendored TagPilot has the caption editor and no "open guided training" label', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.doesNotMatch(html, /open guided training/);
+  for (const id of ['embed-tools', 'embed-trigger-toggle', 'embed-trigger-undo', 'embed-select-all', 'embed-bulk', 'embed-count']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /isButtonLabel\(data\.next\)/);
+});

@@ -108,7 +108,7 @@
     window.pendingLorasRoute = hash;
     window.loadSection("loras");
   };
-  // Training from elsewhere (Datasets "Train", TagPilot "Save & open guided training", a run in the jobs tray)
+  // Training from elsewhere (Datasets "Train", TagPilot "Continue to Runs" or "Save & train", a run in the jobs tray)
   // opens the Runs stage of the LoRA that owns the run, or of the newest LoRA on the dataset (the list is newest first).
   // With none, New LoRA opens with the dataset chosen. A locked Runs stage says which stage comes first.
   let trainSeq = 0;

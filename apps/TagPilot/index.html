@@ -10,6 +10,11 @@
     <style>
 /* Feather v4.29.2 icons (MIT), used as CSS masks so they follow the theme. */
 :root {
+    --i-alert-triangle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z'/%3E%3Cline x1='12' y1='9' x2='12' y2='13'/%3E%3Cline x1='12' y1='17' x2='12.01' y2='17'/%3E%3C/svg%3E");
+    --i-arrow-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cline x1='5' y1='12' x2='19' y2='12'/%3E%3Cpolyline points='12 5 19 12 12 19'/%3E%3C/svg%3E");
+    --i-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    --i-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='16' x2='12' y2='12'/%3E%3Cline x1='12' y1='8' x2='12.01' y2='8'/%3E%3C/svg%3E");
+    --i-rotate-ccw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='1 4 1 10 7 10'/%3E%3Cpath d='M3.51 15a9 9 0 1 0 2.13-9.36L1 10'/%3E%3C/svg%3E");
     --i-chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
     --i-chevron-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='15 18 9 12 15 6'/%3E%3C/svg%3E");
     --i-chevron-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='9 18 15 12 9 6'/%3E%3C/svg%3E");
@@ -224,7 +229,8 @@ html.embed .workspace, html.embed .settings-page { max-width: none; padding: 0; 
 html.embed .settings-page { padding-bottom: 24px; }
 html.embed .page-header, html.embed .preparation-steps, html.embed .dataset-details, html.embed .toolbar, html.embed .import-hint,
 html.embed #tag-viewer-section, html.embed .workspace-footer .hint { display: none; }
-html.embed .embed-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
+html.embed .embed-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 14px; }
+html.embed .embed-head > div:last-child { display: flex; gap: 10px; }
 html.embed .embed-head h2 { font-size: 21px; letter-spacing: -.3px; line-height: 1.3; margin: 0; }
 html.embed button { border-radius: var(--r); font-weight: 600; min-height: 38px; }
 html.embed button.primary:hover:not(:disabled) { background: var(--primary-h); }
@@ -232,7 +238,7 @@ html.embed .embed-card, html.embed details.embed-advanced { border: 1px solid va
 html.embed .embed-card { padding: 14px 16px; margin-bottom: 14px; }
 html.embed .embed-card strong { display: block; font-size: 15px; }
 html.embed .embed-card span { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
-html.embed details.embed-advanced { margin-bottom: 18px; }
+html.embed details.embed-advanced { margin: 14px 0 0; }
 html.embed details.embed-advanced summary { cursor: pointer; padding: 11px 16px; font-weight: 700; font-size: 13.5px; color: var(--muted); list-style: none; display: flex; align-items: center; gap: 8px; }
 html.embed details.embed-advanced summary::-webkit-details-marker { display: none; }
 html.embed details.embed-advanced summary::before { content: ""; width: 14px; height: 14px; background: currentColor; mask: var(--i-chevron-right) center / contain no-repeat; -webkit-mask: var(--i-chevron-right) center / contain no-repeat; transition: transform .12s; }
@@ -243,13 +249,55 @@ html.embed .embed-advanced-body select, html.embed .embed-advanced-body input { 
 html.embed .embed-advanced-body label { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
 html.embed .embed-advanced-body .dataset-field { display: block; flex: none; }
 html.embed .embed-advanced-body .dataset-field > label { display: block; font-weight: 400; }
-html.embed #image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; border: 0; background: none; padding: 0; }
-html.embed .image-card { display: flex; flex-direction: column; gap: 0; padding: 0; border: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: var(--r); background: var(--card); overflow: hidden; }
-html.embed .image-card > div:first-child { display: block; }
-html.embed .image-thumbnail img { aspect-ratio: 1; object-fit: cover; border-radius: 0; }
+html.embed .embed-head h2 + .embed-pill { margin-right: auto; }
+html.embed .embed-head .embed-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+html.embed .embed-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 99px; font-size: 12px; font-weight: 700; white-space: nowrap; background: var(--warn-bg, var(--chip)); color: var(--warn, var(--text)); }
+html.embed .embed-pill.ok { background: var(--ok-bg, var(--chip)); color: var(--ok, var(--text)); }
+html.embed .embed-note { display: flex; gap: 10px; align-items: flex-start; padding: 11px 14px; margin-bottom: 14px; border-radius: var(--rc); background: var(--warn-bg, var(--chip)); color: var(--warn-ink, var(--text)); font-size: 13.5px; }
+html.embed .embed-note .icon { width: 18px; height: 18px; flex-basis: 18px; color: var(--warn, currentColor); margin-top: 1px; }
+html.embed .embed-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 10px; font-size: 13px; }
+html.embed .embed-tools .sp { flex: 1; }
+html.embed .embed-muted { color: var(--muted); }
+html.embed .embed-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+html.embed .embed-chips button { min-height: 30px; height: 30px; padding: 0 12px; border-radius: 99px; font-size: 12.5px; color: var(--muted); border-color: var(--line2); background: var(--card); }
+html.embed .embed-chips button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+html.embed .embed-tip { min-height: 0; width: 22px; height: 22px; padding: 0; border: 0; background: none; color: var(--faint, var(--muted)); border-radius: 50%; cursor: help; }
+html.embed .embed-tip .icon { width: 15px; height: 15px; flex-basis: 15px; }
+html.embed .embed-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+html.embed .embed-switch code { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+html.embed .embed-switch input { appearance: none; -webkit-appearance: none; width: 32px; min-width: 32px; height: 18px; padding: 0; border: 0; border-radius: 99px; background: var(--line2); position: relative; cursor: pointer; margin: 0; transition: background .12s; }
+html.embed .embed-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--card); transition: left .12s; }
+html.embed .embed-switch input:checked { background: var(--good, var(--primary)); }
+html.embed .embed-switch input:checked::after { left: 16px; }
+html.embed .embed-switch input:disabled { opacity: .45; cursor: not-allowed; }
+html.embed button.sm { min-height: 30px; height: 30px; padding: 0 10px; font-size: 12.5px; gap: 6px; }
+html.embed button.sm .icon { width: 14px; height: 14px; flex-basis: 14px; }
+html.embed button.ghost { border-color: transparent; background: none; }
+html.embed .embed-bulk { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--tint2, var(--line)); border-radius: var(--rc); background: var(--tint, var(--card)); font-size: 13px; }
+html.embed .embed-bulk input { width: 140px; min-height: 30px; height: 30px; padding: 4px 8px; font-size: 13px; }
+html.embed .embed-bulk .sepd { color: var(--line2); }
+html.embed #image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; border: 0; background: none; padding: 0; }
+html.embed .image-card { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-width: 0; }
+html.embed .image-card:last-child { border-bottom: 1px solid var(--line); }
+html.embed .image-card.sel { border-color: var(--coral, var(--primary)); background: var(--sel, var(--card)); }
+html.embed .image-card > div:first-child { display: block; position: relative; width: 84px; height: 84px; border-radius: 8px; overflow: hidden; }
+html.embed .image-thumbnail { height: 100%; }
+html.embed .image-thumbnail img { width: 84px; height: 84px; aspect-ratio: 1; object-fit: cover; border-radius: 0; }
+html.embed .cc-select { position: absolute; top: 5px; left: 5px; width: 16px; height: 16px; min-height: 0; margin: 0; padding: 0; accent-color: var(--primary); cursor: pointer; }
 html.embed .preview-link, html.embed .image-actions, html.embed .image-metadata, html.embed .editor-tabs { display: none; }
-html.embed .image-info { padding: 0; }
-html.embed .tag-area-wrapper textarea { min-height: 56px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--soft2, var(--card)); font-size: 12px; padding: 7px 9px; resize: none; field-sizing: content; max-height: 180px; }
+html.embed .image-info { padding: 0; min-width: 0; }
+html.embed .tag-area-wrapper textarea { min-height: 62px; border: 1px solid transparent; border-radius: 6px; background: var(--soft2, var(--card)); font-size: 12.5px; line-height: 1.45; padding: 6px 8px; resize: none; field-sizing: content; max-height: 180px; }
+html.embed .tag-area-wrapper textarea:hover { border-color: var(--line2); }
+html.embed .image-card.miss .tag-area-wrapper textarea { border: 1px dashed var(--warn, #e0a030); background: var(--warn-bg, var(--card)); }
+html.embed [hidden] { display: none !important; }
+html.embed .cc-status { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; min-height: 28px; font-size: 11.5px; color: var(--faint, var(--muted)); white-space: nowrap; }
+html.embed .cc-status .icon { width: 13px; height: 13px; flex-basis: 13px; }
+html.embed .cc-status .ok { color: var(--ok, currentColor); }
+html.embed .cc-status .warn { color: var(--warn, currentColor); }
+html.embed .cc-status .sp { flex: 1; }
+html.embed .cc-status .cc-again { min-height: 0; width: 26px; height: 26px; padding: 0; border: 0; background: none; color: var(--faint, var(--muted)); border-radius: 5px; }
+html.embed .cc-status .cc-again:hover:not(:disabled) { background: var(--hover, var(--chip)); color: var(--text); }
+html.embed .cc-status .cc-again .icon { width: 15px; height: 15px; flex-basis: 15px; }
 html.embed .embed-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 html.embed .workspace-footer { border-top: 0; margin-top: 12px; padding-top: 0; justify-content: center; }
 html.embed #placeholder { display: none; }
@@ -262,8 +310,10 @@ html.embed .draft-recovery { border-radius: var(--rc); background: var(--card); 
 html.embed .draft-recovery.quiet { display: none; }
 @media (max-width: 650px) {
     html.embed .embed-head { flex-direction: column; align-items: stretch; gap: 12px; }
-    html.embed .embed-actions button { flex: 1 1 100%; }
-    html.embed #image-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+    html.embed .embed-head > div:last-child button, html.embed .embed-actions button { flex: 1 1 100%; }
+    html.embed #image-grid { grid-template-columns: minmax(0, 1fr); }
+    html.embed .embed-tools .sp { flex-basis: 100%; height: 0; }
+    html.embed .embed-bulk input { flex: 1 1 120px; width: auto; }
 }
 .preparation-steps { display:flex; flex-wrap:wrap; gap:8px 18px; list-style:none; padding:0; margin:16px 0 24px; counter-reset:prepare-step; font-size:14px; line-height:1.5; }
 .preparation-steps li { counter-increment:prepare-step; padding:6px 0; border-bottom:2px solid transparent; }
@@ -296,27 +346,48 @@ html.embed .draft-recovery.quiet { display: none; }
     <main id="workspace" class="workspace">
         <section class="embed-only" aria-label="Captions">
             <div class="embed-head">
-                <h2>Captions</h2>
-                <button type="button" id="embed-caption-button" class="primary">
-                    <span class="icon" aria-hidden="true" style="--icon:var(--i-tag)"></span>
-                    <span id="embed-caption-label">Caption images</span>
-                </button>
+                <div class="embed-head-left"><h2>Captions</h2><span id="embed-count" class="embed-pill" hidden></span></div>
+                <div id="embed-head-actions">
+                    <button type="button" id="embed-caption-button" class="primary">
+                        <span class="icon" aria-hidden="true" style="--icon:var(--i-tag)"></span>
+                        <span id="embed-caption-label">Caption images</span>
+                    </button>
+                </div>
+            </div>
+            <div id="embed-missing" class="embed-note" role="status" hidden>
+                <span class="icon" aria-hidden="true" style="--icon:var(--i-alert-triangle)"></span>
+                <div><strong id="embed-missing-count"></strong> <span id="embed-missing-text"></span></div>
             </div>
             <div id="embed-intro" class="embed-card">
                 <strong>Captions describe each image so the LoRA learns what is yours.</strong>
                 <span id="embed-intro-note"></span>
             </div>
-            <details class="embed-advanced">
-                <summary>Advanced: captioner</summary>
-                <div class="embed-advanced-body">
-                    <div>
-                        <label for="embed-captioner">Captioner</label>
-                        <select id="embed-captioner"></select>
-                    </div>
-                    <div id="embed-trigger-slot"></div>
-                    <div><button type="button" id="embed-settings">API keys and prompts</button></div>
+            <div id="embed-tools" class="embed-tools" hidden>
+                <span class="embed-muted">Show</span>
+                <button type="button" class="embed-tip" title="Filter the list: every image, only the images with a caption, or only the images without one." aria-label="About the filter: every image, only the images with a caption, or only the images without one."><span class="icon" aria-hidden="true" style="--icon:var(--i-info)"></span></button>
+                <div class="embed-chips" role="group" aria-label="Filter">
+                    <button type="button" data-filter="all" aria-pressed="true">All</button>
+                    <button type="button" data-filter="labeled" aria-pressed="false">Labeled</button>
+                    <button type="button" data-filter="unlabeled" aria-pressed="false">Unlabeled</button>
                 </div>
-            </details>
+                <span class="sp"></span>
+                <label class="embed-switch" id="embed-trigger-switch"><input type="checkbox" id="embed-trigger-toggle">Start every caption with <code id="embed-trigger-name"></code></label>
+                <button type="button" class="embed-tip" id="embed-trigger-tip" title="Puts your trigger word first in every caption, so the LoRA learns that this word means your subject. Keep it on unless you add the word yourself." aria-label="About the trigger word: it goes first in every caption, so the LoRA learns that this word means your subject."><span class="icon" aria-hidden="true" style="--icon:var(--i-info)"></span></button>
+                <button type="button" id="embed-trigger-undo" class="sm" hidden><span class="icon" aria-hidden="true" style="--icon:var(--i-rotate-ccw)"></span>Undo</button>
+                <button type="button" id="embed-select-all" class="sm ghost">Select all</button>
+            </div>
+            <div id="embed-bulk" class="embed-bulk" hidden>
+                <strong id="embed-bulk-count"></strong>
+                <label class="embed-muted" for="embed-find">Find</label>
+                <input type="text" id="embed-find" placeholder="toy robot">
+                <label class="embed-muted" for="embed-replace">replace with</label>
+                <input type="text" id="embed-replace" placeholder="clay robot">
+                <button type="button" id="embed-replace-button" class="sm">Replace</button>
+                <span class="sepd" aria-hidden="true">|</span>
+                <label class="embed-muted" for="embed-append">Add to the end</label>
+                <input type="text" id="embed-append" placeholder="plain background">
+                <button type="button" id="embed-append-button" class="sm">Append</button>
+            </div>
         </section>
         <div id="load-error" class="load-error" role="alert" hidden></div>
         <header class="page-header">
@@ -347,7 +418,7 @@ html.embed .draft-recovery.quiet { display: none; }
                     </span>
                     Save to workspace
                 </button>
-                <button type="button" id="save-training-button" data-host-only hidden>Save &amp; open guided training</button>
+                <button type="button" id="save-training-button" data-host-only hidden>Save &amp; train</button>
             </div>
         </header>
         <ol class="preparation-steps" data-host-only aria-label="Dataset to training"><li>Reference</li><li>Review images</li><li aria-current="step">Caption in TagPilot</li><li>Train</li></ol>
@@ -455,6 +526,20 @@ html.embed .draft-recovery.quiet { display: none; }
             <p class="hint">
                 Export a ZIP to keep a copy outside this browser.
             </p>
+        </div>
+        <div class="embed-only">
+            <details class="embed-advanced">
+                <summary>Advanced: captioner</summary>
+                <div class="embed-advanced-body">
+                    <div>
+                        <label for="embed-captioner">Captioner</label>
+                        <select id="embed-captioner"></select>
+                    </div>
+                    <div id="embed-trigger-slot"></div>
+                    <div><button type="button" id="embed-settings">API keys and prompts</button></div>
+                    <div><button type="button" id="embed-caption-again">Caption all images again</button></div>
+                </div>
+            </details>
         </div>
         <div id="embed-actions" class="embed-actions embed-only"></div>
         <footer class="workspace-footer" id="workspace-footer">
@@ -1307,6 +1392,12 @@ Expected outcome is a human-readable continuous text consisting of several sente
         const hostAdapter = {
             active: false,
             embed: false,
+            // Caption editor state, embed only: the filter, the selected item ids, the trigger switch and its undo.
+            filter: 'all',
+            selected: new Set(),
+            triggerFirst: true,
+            triggerUndo: null,
+            nextLabel: 'Save & train',
             lastProgressAt: 0,
             progressTimer: null,
             pendingProgress: null,
@@ -1383,12 +1474,16 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const actions = document.getElementById('embed-actions');
                 saveWorkspaceButton.classList.remove('primary');
                 saveTrainingButton.classList.add('primary');
-                actions.append(saveWorkspaceButton, saveTrainingButton);
+                actions.append(saveWorkspaceButton);
+                document.getElementById('embed-head-actions').append(saveTrainingButton);
+                saveTrainingButton.innerHTML = '<span id="embed-next-label"></span><span class="icon" aria-hidden="true" style="--icon:var(--i-arrow-right)"></span>';
+                wireCaptionEditor();
                 const captioner = document.getElementById('embed-captioner');
                 [...captionDefaultModel.options].forEach(option => captioner.appendChild(new Option(option.textContent, option.value)));
                 if (!localStorage.getItem('captionModel')) this.setCaptioner('local');
                 captioner.onchange = () => this.setCaptioner(captioner.value);
-                document.getElementById('embed-caption-button').onclick = captionAllFromEmbed;
+                document.getElementById('embed-caption-button').onclick = () => captionAllFromEmbed();
+                document.getElementById('embed-caption-again').onclick = () => captionAllFromEmbed(true);
                 document.getElementById('embed-settings').onclick = openSettings;
                 try {
                     const root = window.parent.document.documentElement;
@@ -1432,12 +1527,19 @@ Expected outcome is a human-readable continuous text consisting of several sente
                     triggerWordInput.value = currentTriggerWord;
                 }
                 if (typeof data.captioner === 'string') this.setCaptioner(data.captioner);
+                if (isButtonLabel(data.next)) this.nextLabel = data.next;
                 const image = typeof data.image === 'string' && data.image.length <= 255 ? data.image : '';
                 return this.loadDataset(data.dataset, image);
             },
 
             async loadDataset(name, image = '') {
                 await loadDatasetFromServer(name);
+                this.filter = 'all';
+                this.selected.clear();
+                this.triggerUndo = null;
+                const captioned = dataset.filter(item => !isBlankOrTriggerOnly(item.tags, currentTriggerWord));
+                this.triggerFirst = captioned.every(item => startsWithTrigger(item.tags));
+                if (this.embed) render();
                 const selected = image ? dataset.findIndex(item => item.file.name === image) : -1;
                 if (selected < 0) return;
                 currentPage = Math.floor(selected / IMAGES_PER_PAGE);
@@ -1483,34 +1585,219 @@ Expected outcome is a human-readable continuous text consisting of several sente
             // Keeps the embedded Captions view in step with the dataset.
             refresh() {
                 if (!this.embed) return;
+                const $ = id => document.getElementById(id);
+                const total = dataset.length;
                 const missing = dataset.filter(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord)).length;
-                document.getElementById('embed-caption-label').textContent = missing
-                    ? `Caption ${missing} image${missing === 1 ? '' : 's'}`
-                    : dataset.length ? `Caption all ${dataset.length} again` : 'Caption images';
-                document.getElementById('embed-caption-button').disabled = !dataset.length || batchBusy;
-                document.getElementById('embed-captioner').value = captionDefaultModel.value;
+                const labeled = total - missing;
+                $('embed-caption-label').textContent = missing ? `Caption ${plural(missing, 'image')}` : 'Caption images';
+                $('embed-caption-button').hidden = Boolean(total) && !missing;
+                $('embed-caption-button').disabled = !total || batchBusy;
+                saveTrainingButton.hidden = !total || Boolean(missing);
+                $('embed-next-label').textContent = this.nextLabel;
+                $('embed-caption-again').disabled = !total || batchBusy;
+                $('embed-count').hidden = !total;
+                $('embed-count').textContent = `${labeled} of ${total}`;
+                $('embed-count').classList.toggle('ok', !missing);
+                $('embed-missing').hidden = !total || !missing;
+                $('embed-missing-count').textContent = missing === 1 ? '1 image has no caption.' : `${missing} images have no caption.`;
+                $('embed-missing-text').textContent = `Caption ${missing === 1 ? 'it' : 'them'}, or type a caption yourself. Training needs a caption on every image.`;
+                $('embed-captioner').value = captionDefaultModel.value;
                 const local = captionDefaultModel.value === 'local';
-                document.getElementById('embed-intro-note').textContent = !dataset.length ? 'This dataset has no images yet.'
+                $('embed-intro').hidden = labeled > 0;
+                $('embed-intro-note').textContent = !total ? 'This dataset has no images yet.'
                     : local ? 'Written by the local Qwen3-VL captioner on this machine. No API key is needed, and nothing leaves it.'
                     : `Written by ${captionDefaultModel.selectedOptions[0]?.textContent}. Each image goes to that service with your API key.`;
-                document.getElementById('workspace-footer').hidden = dataset.length <= IMAGES_PER_PAGE;
+                $('embed-tools').hidden = !total;
+                const counts = {all: total, labeled, unlabeled: missing};
+                document.querySelectorAll('#embed-tools [data-filter]').forEach(chip => {
+                    chip.textContent = `${chip.dataset.filter[0].toUpperCase()}${chip.dataset.filter.slice(1)} ${counts[chip.dataset.filter]}`;
+                    chip.setAttribute('aria-pressed', String(chip.dataset.filter === this.filter));
+                });
+                $('embed-trigger-switch').hidden = $('embed-trigger-tip').hidden = !currentTriggerWord;
+                $('embed-trigger-name').textContent = currentTriggerWord;
+                $('embed-trigger-toggle').checked = this.triggerFirst;
+                $('embed-trigger-toggle').disabled = !labeled || batchBusy;
+                $('embed-trigger-undo').hidden = !this.triggerUndo;
+                const visible = visibleItems();
+                const allSelected = visible.length > 0 && visible.every(item => this.selected.has(item.id));
+                $('embed-select-all').textContent = allSelected ? 'Clear selection' : 'Select all';
+                $('embed-select-all').disabled = !visible.length;
+                const selected = dataset.filter(item => this.selected.has(item.id)).length;
+                $('embed-bulk').hidden = !selected;
+                $('embed-bulk-count').textContent = `${selected} selected`;
+                $('embed-replace-button').disabled = !$('embed-find').value || batchBusy;
+                $('embed-append-button').disabled = !$('embed-append').value.trim() || batchBusy;
+                $('workspace-footer').hidden = visible.length <= IMAGES_PER_PAGE;
             }
         };
+
+        function plural(count, word) {
+            return `${count} ${word}${count === 1 ? '' : 's'}`;
+        }
+
+        // A parent may name the train button ("Continue to Runs"): a short label with no control characters.
+        function isButtonLabel(value) {
+            return typeof value === 'string' && value.trim().length >= 1 && value.length <= 40 && !/[\u0000-\u001f\u007f]/.test(value);
+        }
+
+        function startsWithTrigger(text) {
+            return Boolean(currentTriggerWord) && parseTags(text)[0] === currentTriggerWord;
+        }
+
+        // The items the grid shows: all of them, or in embed mode only the labeled or the unlabeled ones.
+        function visibleItems() {
+            if (!hostAdapter.embed || hostAdapter.filter === 'all') return dataset;
+            const labeled = hostAdapter.filter === 'labeled';
+            return dataset.filter(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord) !== labeled);
+        }
+
+        // Puts the trigger word first in a new caption while "Start every caption with" is on.
+        function withCaptionTrigger(text) {
+            if (!currentTriggerWord || !hostAdapter.triggerFirst || text.startsWith(currentTriggerWord)) return text;
+            return currentTriggerWord + ", " + text;
+        }
+
+        function wireCaptionEditor() {
+            const $ = id => document.getElementById(id);
+            document.querySelectorAll('#embed-tools [data-filter]').forEach(chip => chip.addEventListener('click', () => setCaptionFilter(chip.dataset.filter)));
+            $('embed-trigger-toggle').addEventListener('change', event => setTriggerFirst(event.target.checked));
+            $('embed-trigger-undo').addEventListener('click', undoTriggerFirst);
+            $('embed-select-all').addEventListener('click', selectAllVisible);
+            $('embed-replace-button').addEventListener('click', () => bulkEdit('replace'));
+            $('embed-append-button').addEventListener('click', () => bulkEdit('append'));
+            ['embed-find', 'embed-append'].forEach(id => $(id).addEventListener('input', () => hostAdapter.refresh()));
+        }
+
+        // A new filter starts with no selection, so a bulk edit never changes images you cannot see.
+        function setCaptionFilter(filter) {
+            if (!['all', 'labeled', 'unlabeled'].includes(filter)) return;
+            hostAdapter.filter = filter;
+            hostAdapter.selected.clear();
+            currentPage = 0;
+            render();
+        }
+
+        // On: the trigger word goes first in every caption. Off: it comes out. Undo puts back each caption not edited since.
+        function setTriggerFirst(on) {
+            if (batchBusy || !currentTriggerWord) return hostAdapter.refresh();
+            const changes = [];
+            dataset.forEach(item => {
+                if (isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
+                const next = on ? withTriggerWord(item.tags, currentTriggerWord) : withoutTriggerWord(item.tags, currentTriggerWord);
+                if (next === item.tags) return;
+                changes.push({id: item.id, before: item.tags, after: next});
+                item.tags = next;
+            });
+            hostAdapter.triggerFirst = on;
+            hostAdapter.triggerUndo = {on, changes};
+            renderTagUpdates();
+        }
+
+        function undoTriggerFirst() {
+            const undo = hostAdapter.triggerUndo;
+            if (!undo || batchBusy) return;
+            let kept = 0;
+            undo.changes.forEach(change => {
+                const item = findDatasetItemById(change.id);
+                if (item && item.tags === change.after) item.tags = change.before;
+                else if (item) kept++;
+            });
+            hostAdapter.triggerFirst = !undo.on;
+            hostAdapter.triggerUndo = null;
+            renderTagUpdates();
+            if (kept) showNotification(`Undone. ${plural(kept, 'caption')} that you changed since then stay as they are.`, 6000);
+        }
+
+        function setSelected(itemId, on) {
+            if (on) hostAdapter.selected.add(itemId);
+            else hostAdapter.selected.delete(itemId);
+            updateCardState(itemId);
+            hostAdapter.refresh();
+        }
+
+        function selectAllVisible() {
+            const visible = visibleItems();
+            const clear = visible.length > 0 && visible.every(item => hostAdapter.selected.has(item.id));
+            visible.forEach(item => clear ? hostAdapter.selected.delete(item.id) : hostAdapter.selected.add(item.id));
+            visible.forEach(item => updateCardState(item.id));
+            hostAdapter.refresh();
+        }
+
+        // Replace a word, or add words to the end, in every selected caption. Images with no caption stay empty.
+        function bulkEdit(kind) {
+            if (batchBusy) return showNotification('Wait for the current batch to finish or pause first.');
+            const find = document.getElementById('embed-find').value;
+            const replacement = document.getElementById('embed-replace').value;
+            const extra = document.getElementById('embed-append').value.trim();
+            if (kind === 'replace' ? !find : !extra) return;
+            let changed = 0;
+            dataset.forEach(item => {
+                if (!hostAdapter.selected.has(item.id) || isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
+                const text = item.tags.trim();
+                if (kind === 'append' && text.endsWith(extra)) return;
+                const next = kind === 'replace' ? item.tags.split(find).join(replacement) : `${text.replace(/[\s.,]*$/, '')}, ${extra}`;
+                if (next === item.tags) return;
+                item.tags = next;
+                changed++;
+            });
+            renderTagUpdates();
+            showNotification(changed ? `Changed ${plural(changed, 'caption')}.` : 'No caption changed.');
+        }
+
+        // The card around one item in embed mode: selected, missing a caption, and its status line.
+        function updateCardState(itemId) {
+            if (!hostAdapter.embed) return;
+            const item = findDatasetItemById(itemId);
+            const card = document.querySelector(`.image-card[data-id='${itemId}']`);
+            if (!item || !card) return;
+            const blank = isBlankOrTriggerOnly(item.tags, currentTriggerWord);
+            const selected = hostAdapter.selected.has(itemId);
+            card.classList.toggle('miss', blank && !item.processing);
+            card.classList.toggle('sel', selected);
+            const box = card.querySelector('.cc-select');
+            if (box) box.checked = selected;
+            const status = card.querySelector('.cc-status');
+            if (!status) return;
+            status.innerHTML = '';
+            const state = document.createElement('span');
+            state.className = item.processing ? '' : blank ? 'warn' : 'ok';
+            state.innerHTML = item.processing ? '' : `<span class="icon" aria-hidden="true" style="--icon:var(--i-${blank ? 'alert-triangle' : 'check'})"></span>`;
+            const label = document.createElement('span');
+            label.textContent = item.processing ? 'Captioning…' : blank ? 'No caption' : 'Captioned';
+            const space = document.createElement('span');
+            space.className = 'sp';
+            const again = document.createElement('button');
+            again.type = 'button';
+            again.disabled = Boolean(item.processing) || batchBusy;
+            if (blank) {
+                again.className = 'sm';
+                again.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:var(--i-refresh-cw)"></span>Caption';
+                again.setAttribute('aria-label', `Caption ${item.file.name}`);
+            } else {
+                again.className = 'cc-again';
+                again.innerHTML = '<span class="icon" aria-hidden="true" style="--icon:var(--i-refresh-cw)"></span>';
+                again.title = 'Write this caption again';
+                again.setAttribute('aria-label', `Caption ${item.file.name} again`);
+            }
+            again.addEventListener('click', () => captionSingle(itemId));
+            status.append(state, label, space, again);
+        }
 
         function isValidDatasetName(name) {
             return typeof name === 'string' && name.length >= 1 && name.length <= DATASET_NAME_MAX
                 && !/[\u0000-\u001f\u007f/\\]/.test(name) && name !== '.' && name !== '..';
         }
 
-        async function captionAllFromEmbed() {
+        async function captionAllFromEmbed(again = false) {
             if (batchBusy || !dataset.length) return;
-            const missing = dataset.some(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord));
-            if (!missing && !confirm('Replace the captions of all images?')) return;
+            const overwrite = again || !dataset.some(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord));
+            if (overwrite && !confirm(`Replace the captions of all ${plural(dataset.length, 'image')}?`)) return;
             captionSettingsModal.style.display = 'flex';
             captionSettingsConfig.classList.add('hidden');
             captionSettingsProgress.classList.remove('hidden');
-            await startBatchCaptioning(null, missing ? 'ignore' : 'overwrite');
+            await startBatchCaptioning(null, overwrite ? 'overwrite' : 'ignore');
             if (!batchBusy) closeCaptionSettings();
+            render();
         }
 
 
@@ -2639,9 +2926,10 @@ Limit the caption to ${maxWords} words or fewer.`;
             const newTrigger = e.target.value.trim();
             dataset.forEach(item => {
                 const text = withoutTriggerWord(item.tags, currentTriggerWord);
-                item.tags = newTrigger ? withTriggerWord(text, newTrigger) : text;
+                item.tags = newTrigger && hostAdapter.triggerFirst ? withTriggerWord(text, newTrigger) : text;
             });
             currentTriggerWord = newTrigger;
+            hostAdapter.triggerUndo = null;
             renderTagUpdates();
         }
 
@@ -2658,6 +2946,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             const item = findDatasetItemById(itemId);
             if (!item) return;
             item.processing = label;
+            updateCardState(itemId);
 
             const status = document.querySelector(`.single-processing-status[data-id='${itemId}']`);
             if (!status) return;
@@ -2882,7 +3171,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                     if (item.tags !== before) return;
                     let final = mode === 'append' && !isBlankOrTriggerOnly(item.tags, currentTriggerWord)
                         ? item.tags + " " + caption : caption;
-                    if (currentTriggerWord && !final.startsWith(currentTriggerWord)) final = currentTriggerWord + ", " + final;
+                    final = withCaptionTrigger(final);
                     item.tags = final;
                     item.type = 'caption';
                     const wrapper = document.querySelector(`.tag-area-wrapper[data-id='${item.id}']`);
@@ -2892,9 +3181,10 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         function pageBounds() {
-            const pages = Math.max(1, Math.ceil(dataset.length / IMAGES_PER_PAGE));
+            const count = visibleItems().length;
+            const pages = Math.max(1, Math.ceil(count / IMAGES_PER_PAGE));
             currentPage = Math.max(0, Math.min(currentPage, pages - 1));
-            return { pages, start: currentPage * IMAGES_PER_PAGE, end: Math.min(dataset.length, (currentPage + 1) * IMAGES_PER_PAGE) };
+            return { pages, start: currentPage * IMAGES_PER_PAGE, end: Math.min(count, (currentPage + 1) * IMAGES_PER_PAGE) };
         }
 
         function changePage(direction) {
@@ -2906,10 +3196,11 @@ Limit the caption to ${maxWords} words or fewer.`;
         function render() {
             ensureDatasetItemIds();
             const { pages, start, end } = pageBounds();
+            const items = visibleItems();
             imageGrid.innerHTML = '';
             document.getElementById('image-count').textContent = `${dataset.length} images`;
-            document.getElementById('page-status').textContent = dataset.length
-                ? `${start + 1}–${end} of ${dataset.length} · Page ${currentPage + 1} of ${pages}` : 'Page 1 of 1';
+            document.getElementById('page-status').textContent = items.length
+                ? `${start + 1}–${end} of ${items.length} · Page ${currentPage + 1} of ${pages}` : 'Page 1 of 1';
             document.getElementById('page-prev').disabled = currentPage === 0;
             document.getElementById('page-next').disabled = currentPage >= pages - 1;
             [exportButton, saveWorkspaceButton, saveTrainingButton, tagAllButton, captionAllButton, clearTagsButton, resetButton]
@@ -2918,13 +3209,20 @@ Limit the caption to ${maxWords} words or fewer.`;
             tagViewerSection.classList.toggle('hidden', dataset.length === 0);
             placeholder.classList.toggle('hidden', dataset.length !== 0);
 
-            dataset.slice(start, end).forEach(item => {
+            if (dataset.length && !items.length) {
+                const empty = document.createElement('p');
+                empty.className = 'hint';
+                empty.textContent = hostAdapter.filter === 'labeled' ? 'No image has a caption yet.' : 'Every image has a caption.';
+                imageGrid.appendChild(empty);
+            }
+            items.slice(start, end).forEach(item => {
                 const card = document.createElement('article');
                 card.className = 'image-card';
                 const itemId = item.id;
+                card.dataset.id = itemId;
                 const imageUrl = getFileObjectUrl(item.file);
                 card.innerHTML = `
-                    <div>
+                    <div class="cc-thumb">
                         <button class="image-thumbnail" data-id="${itemId}" aria-label="Preview image"><img loading="lazy" alt=""></button>
                         <button class="text-button preview-link"><span class="icon" aria-hidden="true" style="--icon:var(--i-external-link)"></span>Preview image</button>
                     </div>
@@ -2950,6 +3248,17 @@ Limit the caption to ${maxWords} words or fewer.`;
                     card.querySelector('.image-resolution').textContent = `${img.naturalWidth} × ${img.naturalHeight}`;
                 };
                 img.src = imageUrl;
+                if (hostAdapter.embed) {
+                    const box = document.createElement('input');
+                    box.type = 'checkbox';
+                    box.className = 'cc-select';
+                    box.setAttribute('aria-label', `Select ${item.file.name}`);
+                    box.addEventListener('change', () => setSelected(itemId, box.checked));
+                    card.querySelector('.cc-thumb').appendChild(box);
+                    const status = document.createElement('div');
+                    status.className = 'cc-status';
+                    card.querySelector('.image-info').appendChild(status);
+                }
                 renderTagsInCard(card.querySelector('.tag-area-wrapper'), itemId);
                 card.querySelectorAll('.image-thumbnail, .preview-link').forEach(button =>
                     button.addEventListener('click', () => showPreview(imageUrl, itemId)));
@@ -3016,9 +3325,11 @@ Limit the caption to ${maxWords} words or fewer.`;
                 ta.setAttribute('aria-label', `Caption for ${item.file.name}`);
                 ta.oninput = e => {
                     item.tags = e.target.value;
+                    updateCardState(itemId);
                     renderTagViewer();
                 };
                 wrapper.appendChild(ta);
+                updateCardState(itemId);
             } else {
                 const tags = parseTags(item.tags);
                 tags.forEach((tag, ti) => {
@@ -3105,8 +3416,10 @@ Limit the caption to ${maxWords} words or fewer.`;
             if (!item) return;
             setSingleProcessing(itemId, 'Captioning');
             try {
+                const before = item.tags;
                 const caption = await generateCaption(item.file);
-                item.tags = caption;
+                if (item.tags !== before) return showNotification('Kept your edit. The new caption was not used.');
+                item.tags = withCaptionTrigger(caption);
                 item.type = 'caption';
                 renderTagsInCard(document.querySelector(`.tag-area-wrapper[data-id='${itemId}']`), itemId);
                 renderTagViewer();
