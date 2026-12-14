@@ -465,8 +465,14 @@ class DatasetBuilder:
             items = [dict(x) for x in job['items'] if x.get('file') and not x.get('review') and not x.get('user_reviewed')]
         if not items:
             return
-        job['status'], job['message'] = 'checking', 'Checking identity locally on CPU. This can take several minutes.'
-        self.save(job)
+        if job.get('trial_approved') is not False:
+            # Only the trial gets the slow local identity check; you approved the look with "Looks right".
+            return self.apply_checks(job, items, {item['file']: dict(identity='not_checked', issues=[]) for item in items})
+        total = len(items)
+        with self.lock:  # Request handlers read and save the same job.
+            job['check'] = dict(job.get('check') or {}, done=0, total=total)
+            job['status'], job['message'] = 'checking', f'Checking trial image 1 of {total} on the CPU.'
+            self.save(job)
         write_json(safe_path(directory, 'vision-request.json'), dict(reference=job['reference'], goal=job['spec']['goal'],
                    subject=job['spec'].get('subject', 'person'), items=items))
         result_path = safe_path(directory, 'vision-result.json')
@@ -479,19 +485,43 @@ class DatasetBuilder:
                                      str(self.models / 'text_encoders' / CAPTION_MODEL)], stdout=log, stderr=log,
                                     env={**os.environ, 'HF_HUB_OFFLINE': '1', 'TRANSFORMERS_OFFLINE': '1'})
             self.vision_process = proc
-            deadline = time.monotonic() + 7200
+            started = time.monotonic()
+            deadline = started + 7200
             try:
                 while proc.poll() is None:
                     if self.stop.wait(1) or time.monotonic() > deadline:
                         proc.terminate()
                         break
+                    self.check_progress(job, result_path, started)
                 proc.wait(timeout=15)
+                self.check_progress(job, result_path, started)  # The last image can end between two polls.
             finally:
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait()
                 self.vision_process = None
-        results = json.loads(result_path.read_text())
+        self.apply_checks(job, items, json.loads(result_path.read_text()))
+
+    def check_progress(self, job, result_path, started):
+        """Count the checks the worker wrote so far and how long each took, for the page's time left."""
+        try:
+            results = json.loads(result_path.read_text())
+        except (OSError, ValueError):
+            return  # The worker replaces the file atomically; a failed read waits for the next second.
+        if not isinstance(results, dict):
+            return
+        done = len(results)
+        with self.lock:
+            check = job['check']
+            if done <= check['done']:
+                return
+            check.update(done=done, seconds_per_image=round((time.monotonic() - started) / done))
+            if done < check['total']:
+                job['message'] = f'Checking trial image {done + 1} of {check["total"]} on the CPU.'
+            self.save(job)
+
+    def apply_checks(self, job, items, results):
+        directory = self.directory(job['id'])
         with self.lock:
             for snapshot in items:
                 item = job['items'][snapshot['slot']]
@@ -508,10 +538,12 @@ class DatasetBuilder:
                         warnings.append('Very similar to another image; check that it adds useful variation.')
                         break
                 item['fingerprint'] = fingerprint
-                if result['identity'] != 'consistent':
+                if result['identity'] in ('different', 'uncertain'):
                     warnings.append('Identity ' + result['identity'] + ': compare with the reference before keeping.')
                 warnings.extend(result['issues'])
-                item.update(review=result, warnings=warnings, accepted=not warnings)
+                # The small local model is a hint only: on a pod check it called three images of one person "different".
+                # No verdict unticks an image; the page shows the findings and you decide.
+                item.update(review=result, warnings=warnings, accepted=True)
             self.save(job)
 
     def work(self, job):
