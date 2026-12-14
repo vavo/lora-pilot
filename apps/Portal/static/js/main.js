@@ -27,7 +27,7 @@ const viewMap = {
   dpipe: { view: "/views/dpipe.html?v=20261208x", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },
   settings: { view: "/views/settings.html?v=20261205e", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
-  support: { view: "/views/support.html", init: screen => window.initSupport && window.initSupport(screen) },
+  support: { view: "/views/support.html" },
 };
 
 const contentEl = document.getElementById("content");
@@ -202,7 +202,7 @@ async function loadSection(section) {
   history.replaceState(null, "", (section === "settings" && location.hash.startsWith("#settings/")) || (section === "models" && location.hash === "#models/add") || (section === "gallery" && /^#gallery\?/.test(location.hash)) || (section === "loras" && /^#loras\//.test(location.hash)) || (section === "datasets" && window.pendingDatasetsRoute) ? location.hash : `#${section}`);
   window.scrollTo(0, 0);
   try {
-    await viewMap[section].init(screen);
+    await viewMap[section].init?.(screen);
   } catch (error) {
     if (screen.active) contentEl.textContent = `Could not initialize ${section}: ${error.message || error}`;
     screen.dispose();

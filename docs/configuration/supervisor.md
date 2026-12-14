@@ -1,6 +1,6 @@
 # Supervisor
 
-_Last updated: 2026-09-08_
+_Last updated: 2026-12-14_
 
 LoRA Pilot uses `supervisord` as the in-container process manager.
 
@@ -62,7 +62,9 @@ Examples:
 - `/workspace/logs/controlpilot.out.log`
 - `/workspace/logs/comfy.err.log`
 
-![ControlPilot Service Log Modal (Invoke)](../assets/images/controlpilot/controlpilot-services-invoke-log-modal.png)
+In **Services**, expand **Log** under a service to preview its latest output. Select **Open the full log** to see up to 200 lines.
+
+![Invoke AI with the Log section expanded and the Open the full log button](../assets/images/controlpilot/controlpilot-services-invoke-log-modal.png)
 
 ## Control Surface in ControlPilot API
 

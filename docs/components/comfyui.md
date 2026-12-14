@@ -1,6 +1,6 @@
 # ComfyUI
 
-_Last updated: 2026-09-05_
+_Last updated: 2026-12-14_
 
 On RunPod, run the shell commands below directly in the pod. Docker commands
 are for a separate Docker Compose host; the Supervisor service name is
@@ -20,11 +20,11 @@ The practical path is to learn one small graph first, save it, then add complexi
 
 ### Access ComfyUI
 
-1. **Via ControlPilot**: Services tab → Click "Open" next to ComfyUI
+1. **Via ControlPilot**: Go to **Services → Inference → ComfyUI**. If the service is stopped, select **Start**. Once it shows **Running**, select **Open full tool** to open ComfyUI in a new tab. To stay in ControlPilot, select **Open ComfyUI** in the sidebar.
 2. **Direct URL**: http://localhost:5555
 3. **CLI**: `supervisorctl status comfy`
 
-![ComfyUI Embedded in ControlPilot](../assets/images/controlpilot/controlpilot-comfyui.png)
+![Running ComfyUI service with the Open full tool button](../assets/images/controlpilot/controlpilot-comfyui.png)
 
 ### Password and API protection
 

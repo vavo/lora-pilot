@@ -1,6 +1,6 @@
 # Copilot Sidecar
 
-_Last updated: 2026-09-10_
+_Last updated: 2026-12-14_
 
 You can ask about a training configuration while keeping the project files in the same environment. LoRA Pilot's optional Copilot integration connects the ControlPilot drawer to the installed GitHub Copilot CLI. It lets you work with an assistant in the context of the workspace rather than moving each file into a separate conversation by hand.
 
@@ -8,11 +8,11 @@ The sidecar is the local service between the browser and the CLI. A chat request
 
 ## Open the assistant when you need it
 
-The Supervisor service is named `copilot` and has autostart disabled in the bundled configuration. Start it through **Services** when you want to use the assistant. ControlPilot enables the chat prompt and Run control after it can reach the sidecar and confirm that the CLI is installed. The drawer refreshes status when opened and during background checks.
+The Supervisor service is named `copilot` and has autostart disabled in the bundled configuration. Start it through **Services** and select **Copilot** in the top bar to open the drawer. ControlPilot enables the chat prompt and Run control after it can reach the sidecar and confirm that the CLI is installed. The drawer refreshes status when opened and during background checks.
 
 CLI availability and account access are separate checks. A token-presence indicator shows that a credential may be available; it does not prove that the credential is valid or that a request will succeed. Complete the GitHub Copilot authentication required by your installed CLI before relying on the integration.
 
-![The Copilot interface within ControlPilot.](../assets/images/controlpilot/controlpilot-copilot.png)
+![Copilot drawer with a draft question about training settings and the Run button](../assets/images/controlpilot/controlpilot-copilot.png)
 
 A useful initial task is to explain a particular configuration file and identify the settings relevant to a planned run. Name the file and describe the question. Review the response against that file before asking for an edit, then inspect any changes before starting training.
 
