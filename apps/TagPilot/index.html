@@ -1245,6 +1245,7 @@ function createTagPilotDraftStore() {
         let currentCropItemId = null;
         let currentPreviewItemId = null;
         let nextDatasetItemId = 1;
+        let loadRequest = 0; // Only the newest dataset load may fill the page.
         const fileObjectUrls = new Map();
         const transientObjectUrls = new Set();
 
@@ -1651,8 +1652,26 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
         // Whole word, so "cat" does not match "caterpillar". A trigger with a comma in it works too.
         function startsWithTrigger(text) {
-            const value = String(text || '').trim();
-            return Boolean(currentTriggerWord) && (value === currentTriggerWord || value.startsWith(currentTriggerWord + ','));
+            return Boolean(currentTriggerWord) && captionParts(text)[0] === currentTriggerWord;
+        }
+
+        // The caption as comma parts, with a trigger that has its own commas kept as one part.
+        function captionParts(text) {
+            const parts = parseTags(text);
+            const trigger = parseTags(currentTriggerWord);
+            if (trigger.length < 2) return parts;
+            const out = [];
+            for (let i = 0; i < parts.length; i++) {
+                if (trigger.every((part, k) => parts[i + k] === part)) { out.push(currentTriggerWord); i += trigger.length - 1; }
+                else out.push(parts[i]);
+            }
+            return out;
+        }
+
+        // The caption without any copy of the trigger word, then with it first when first is true.
+        function placeTrigger(text, first) {
+            const rest = captionParts(text).filter(part => part !== currentTriggerWord);
+            return formatTags(first && currentTriggerWord ? [currentTriggerWord, ...rest] : rest);
         }
 
         // The items the grid shows: all of them, or in embed mode only the labeled or the unlabeled ones.
@@ -1665,8 +1684,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
         // Puts the trigger word first in a new caption while "Start every caption with" is on.
         // The full page always adds the trigger word, as before; only the embedded switch can turn it off.
         function withCaptionTrigger(text) {
-            if (!currentTriggerWord || (hostAdapter.embed && !hostAdapter.triggerFirst) || startsWithTrigger(text)) return text;
-            return currentTriggerWord + ", " + text;
+            if (!currentTriggerWord || (hostAdapter.embed && !hostAdapter.triggerFirst)) return text;
+            return placeTrigger(text, true);
         }
 
         function wireCaptionEditor() {
@@ -1696,9 +1715,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             const changes = [];
             dataset.forEach(item => {
                 if (isBlankOrTriggerOnly(item.tags, currentTriggerWord)) return;
-                const text = item.tags.trim();
-                const rest = startsWithTrigger(text) ? text.slice(currentTriggerWord.length).replace(/^\s*,\s*/, '') : text;
-                const next = on ? `${currentTriggerWord}, ${rest}` : rest;
+                const next = placeTrigger(item.tags, on);
                 if (next === item.tags) return;
                 changes.push({id: item.id, before: item.tags, after: next});
                 item.tags = next;
@@ -2674,14 +2691,16 @@ Limit the caption to ${maxWords} words or fewer.`;
             errorBox.hidden = true;
 
             showLoader(`Loading dataset ${dsName}...`);
+            const request = ++loadRequest;
             try {
-                clearFileObjectUrls();
                 const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}`);
                 if (!response.ok) {
                     throw new Error(await parseResponseError(response));
                 }
                 const data = await response.json();
                 if (!Array.isArray(data?.files)) throw new Error('LoRA Pilot sent an incomplete dataset answer.');
+                if (request !== loadRequest) return false; // A newer load was asked for while this one ran.
+                clearFileObjectUrls();
                 onLoaded?.();
                 const files = data.files;
                 generationRecord = data.generation || null;
@@ -2739,6 +2758,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 console.error(error);
                 errorBox.textContent = `Could not load dataset ${dsName}: ${error?.message || 'unknown error'}`;
                 errorBox.hidden = false;
+                if (request !== loadRequest) return false;
                 showNotification("Failed to load dataset");
                 hostAdapter.refresh();
                 return false;
