@@ -133,9 +133,8 @@ test('the real hook from lora-page.js survives main.js (script order of index.ht
   ctx.P = {stage: 'captions', unsaved: () => 2, item: {id: 'abc'}};
   ctx.F = () => ({parseRoute: h => { const m = /^#loras\/(\w+)\/(\w+)/.exec(h); return m ? {view: 'item', id: m[1], stage: m[2]} : {view: 'list'}; }});
   ctx.window.confirm = ctx.confirm;
-  run(hook.replace('window.beforeSectionLeave', 'window.beforeSectionLeave'));
+  run(hook);
   // the order of index.html: the hook is set first, then main.js runs and must not erase it
-  const mainText = main.slice(main.indexOf('// A page may refuse to be left'));
   assert.doesNotMatch(main, /window\.beforeSectionLeave\s*=\s*null/);
   assert.equal(typeof ctx.window.beforeSectionLeave, 'function');
   go('#models');
@@ -145,7 +144,6 @@ test('the real hook from lora-page.js survives main.js (script order of index.ht
   assert.deepEqual(replaced, ['#loras', '#loras']);
   assert.equal(ctx.window.beforeSectionLeave('#models'), false, 'a sidebar click goes through loadSection, which asks the same hook');
   assert.equal(asked, 3);
-  assert.ok(mainText.length > 0);
 });
 
 test('a refused loadSection clears the one-shot hand-offs, so a later visit does not use them', async () => {
