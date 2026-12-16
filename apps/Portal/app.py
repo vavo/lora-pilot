@@ -2061,6 +2061,58 @@ def tagpilot_save_item(
     return payload
 
 
+_TAGPILOT_CAPTION_MAX = 10000
+
+
+def _tagpilot_caption_paths(dataset: str, image: str):
+    """The image file, checked inside the dataset folder. No `..`, no absolute path, no symlink."""
+    dataset_dir = _resolve_existing_dataset_dir(dataset)
+    if (not image or len(image) > 255 or image.startswith("/") or "\\" in image or re.search(r"[\x00-\x1f\x7f]", image)
+            or any(part in ("", ".", "..") for part in image.split("/"))):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    if os.path.splitext(image)[1].lower() not in _DATASET_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    root = os.path.join(os.path.realpath(str(dataset_dir)), "")
+    joined = os.path.join(root, image)
+    resolved = os.path.realpath(joined)
+    if not resolved.startswith(root) or resolved != os.path.normpath(joined):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="Image not found")
+    return resolved
+
+
+@app.post("/api/tagpilot/caption")
+def tagpilot_caption(payload: dict = Body(...)):
+    """Write the caption of one image next to it, so TagPilot can save each edit by itself."""
+    dataset, image, text = payload.get("dataset"), payload.get("image"), payload.get("text")
+    if not isinstance(dataset, str) or not isinstance(image, str) or not isinstance(text, str):
+        raise HTTPException(status_code=400, detail="dataset, image and text must be strings")
+    if len(text) > _TAGPILOT_CAPTION_MAX:
+        raise HTTPException(status_code=400, detail=f"The caption is longer than {_TAGPILOT_CAPTION_MAX} characters")
+    image_path = _tagpilot_caption_paths(dataset, image)
+    stem = os.path.splitext(image_path)[0]
+    sidecar = stem + ".txt"
+    try:
+        if text.strip():
+            fd, temp = tempfile.mkstemp(dir=os.path.dirname(image_path), prefix=".caption-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                os.replace(temp, sidecar)
+            finally:
+                if os.path.lexists(temp):
+                    os.unlink(temp)
+        else:
+            for path in (sidecar, stem + ".caption"):
+                if os.path.lexists(path):
+                    os.unlink(path)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Failed to save the caption")
+    _invalidate_dataset_list_cache()
+    return {"status": "saved-caption", "image": image, "empty": not text.strip()}
+
+
 @app.post("/api/hf-token")
 async def set_hf_token(payload: Optional[HfTokenRequest] = None, token: Optional[str] = None):
     # Keep both request-body and legacy query-param support for callers.

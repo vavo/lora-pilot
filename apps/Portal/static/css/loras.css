@@ -558,7 +558,7 @@ textarea.lw-input { resize:vertical; line-height:1.5; }
   .lw-test, .lw-new { grid-template-columns:1fr; }
   .lw-cards-3 { grid-template-columns:1fr; }
   .lw-sidewrap { position:static; }
-  .lw-tp { height:calc(100dvh - 220px); min-height:520px; }
+  .lw-tp { height:calc(100dvh - 220px); min-height:520px; }  /* TagPilot sets the real height from its content */
   .lw-card { padding:16px; }
   .lw-card.lw-build { padding:0; }
   .lw-takes { grid-template-columns:1fr 1fr; }

@@ -328,3 +328,102 @@ class TagPilotDatasetApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TagPilotCaptionApiTests(unittest.TestCase):
+    def setUp(self):
+        if portal_app is None:
+            self.skipTest("FastAPI is not installed in this test environment")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = (portal_app.WORKSPACE_ROOT, portal_app._DATASET_ROOT, portal_app._DATASET_ZIP_ROOT)
+        workspace = Path(self.tmp.name)
+        portal_app.WORKSPACE_ROOT = workspace
+        portal_app._DATASET_ROOT = workspace / "datasets"
+        portal_app._DATASET_ZIP_ROOT = workspace / "datasets" / "ZIPs"
+        self.root = portal_app._DATASET_ROOT / "1_robot"
+        self.root.mkdir(parents=True)
+        (self.root / "a.png").write_bytes(b"png")
+
+    def tearDown(self):
+        portal_app.WORKSPACE_ROOT, portal_app._DATASET_ROOT, portal_app._DATASET_ZIP_ROOT = self.old
+        self.tmp.cleanup()
+
+    def save(self, **body):
+        return portal_app.tagpilot_caption({"dataset": "1_robot", "image": "a.png", "text": "a robot", **body})
+
+    def refused(self, status, **body):
+        with self.assertRaises(portal_app.HTTPException) as caught:
+            self.save(**body)
+        self.assertEqual(caught.exception.status_code, status)
+
+    def test_writes_the_sidecar_and_replaces_it(self):
+        self.save()
+        self.assertEqual((self.root / "a.txt").read_text(), "a robot")
+        self.save(text="a clay robot")
+        self.assertEqual((self.root / "a.txt").read_text(), "a clay robot")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png", "a.txt"])
+
+    def test_blank_text_removes_the_sidecar(self):
+        self.save()
+        (self.root / "a.caption").write_text("old")
+        self.save(text="  \n")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
+        self.save(text="")
+
+    def test_wrong_types_answer_400(self):
+        for body in ({"dataset": 5}, {"image": None}, {"text": 7}, {"text": ["x"]}, {"dataset": ["1_robot"]}):
+            self.refused(400, **body)
+        with self.assertRaises(portal_app.HTTPException) as caught:
+            portal_app.tagpilot_caption({})
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_text_is_capped(self):
+        self.refused(400, text="x" * (portal_app._TAGPILOT_CAPTION_MAX + 1))
+        self.save(text="x" * portal_app._TAGPILOT_CAPTION_MAX)
+
+    def test_paths_outside_the_dataset_are_refused(self):
+        outside = portal_app._DATASET_ROOT / "other.png"
+        outside.write_bytes(b"x")
+        for image in ("../other.png", "/etc/passwd.png", "sub/../a.png", "", "a.txt", "a.png/", "..\\a.png"):
+            self.refused(400, image=image)
+        self.assertFalse((portal_app._DATASET_ROOT / "other.txt").exists())
+
+    def test_symlink_out_of_the_root_is_refused(self):
+        target = Path(self.tmp.name) / "secret.png"
+        target.write_bytes(b"x")
+        (self.root / "link.png").symlink_to(target)
+        (self.root / "dir").symlink_to(Path(self.tmp.name))
+        self.refused(400, image="link.png")
+        self.refused(400, image="dir/secret.png")
+        self.assertFalse((Path(self.tmp.name) / "secret.txt").exists())
+
+    def test_missing_image_and_dataset_answer_404(self):
+        self.refused(404, image="missing.png")
+        self.refused(404, dataset="1_nothing")
+
+    def test_dataset_names_with_numbers_stay_apart(self):
+        other = portal_app._DATASET_ROOT / "1_10_robot"
+        other.mkdir()
+        (other / "a.png").write_bytes(b"png")
+        self.save(dataset="1_10_robot", text="ten")
+        self.assertFalse((self.root / "a.txt").exists())
+        self.assertEqual((other / "a.txt").read_text(), "ten")
+        self.save(text="one")
+        self.assertEqual((self.root / "a.txt").read_text(), "one")
+        self.assertEqual((other / "a.txt").read_text(), "ten")
+
+    def test_same_stem_in_two_folders_pairs_within_its_own_folder(self):
+        for name in ("x", "y"):
+            (self.root / name).mkdir()
+            (self.root / name / "a.png").write_bytes(b"png")
+        self.save(image="x/a.png", text="in x")
+        self.assertEqual((self.root / "x" / "a.txt").read_text(), "in x")
+        self.assertFalse((self.root / "y" / "a.txt").exists())
+        self.assertFalse((self.root / "a.txt").exists())
+        self.save(image="y/a.png", text="in y")
+        self.assertEqual((self.root / "x" / "a.txt").read_text(), "in x")
+
+    def test_loads_back_through_tagpilot_load(self):
+        self.save(text="round trip")
+        names = {item["name"]: item for item in portal_app.tagpilot_load("1_robot")["files"]}
+        self.assertEqual(base64.b64decode(names["a.txt"]["b64"]), b"round trip")
