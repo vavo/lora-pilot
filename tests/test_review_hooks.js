@@ -46,3 +46,17 @@ test('a pin on another section still opens it', () => {
   go('#models');
   assert.deepEqual(loaded, ['models']);
 });
+
+test('aliases and pages without a sidebar link load once', () => {
+  for (const [hash, section] of [['#storage', 'settings'], ['#mediapilot', 'gallery']]) {
+    const {loaded, go} = page('dashboard');
+    go(hash);
+    assert.deepEqual(loaded, [section], hash);
+  }
+});
+
+test('an unknown hash keeps the page', () => {
+  const {loaded, go} = page('models');
+  go('#nope');
+  assert.deepEqual(loaded, []);
+});

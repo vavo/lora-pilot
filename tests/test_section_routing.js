@@ -78,7 +78,18 @@ test('#loras and #datasets routes still go through their sections', () => {
 
 test('a move to another section adds one history entry; the first load adds none', () => {
   const body = main.slice(main.indexOf('async function loadSection'), main.indexOf('activeScreen?.dispose()'));
-  assert.match(body, /if \(currentSection && sectionOfHash\(location\.hash\) !== section\) history\.pushState\(null, "", `#\$\{section\}`\)/);
+  assert.match(body, /if \(currentSection && sectionOfHash\(location\.hash\) !== section\) history\[sectionOfHash\(location\.hash\) \? "pushState" : "replaceState"\]\(null, "", `#\$\{section\}`\)/);
   // A dataset page opened from another section keeps the section before it in the history.
   assert.match(fs.readFileSync('apps/Portal/static/js/datasets.js', 'utf8'), /window\.datasetsOpen = [\s\S]*?history\.pushState\(null, "", hash\)/);
+});
+
+test('while LoRAs or Datasets still load, the newest hash is the route they open', () => {
+  const {ctx, loaded, go} = page('dashboard');
+  go('#loras/abc/train');
+  go('#loras/def/captions');
+  assert.equal(ctx.pendingLorasRoute, '#loras/def/captions');
+  go('#datasets/1_robot');
+  go('#datasets/10_robot/captions');
+  assert.equal(ctx.pendingDatasetsRoute, '#datasets/10_robot/captions');
+  assert.deepEqual(loaded, ['loras', 'datasets']);
 });
