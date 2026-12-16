@@ -1481,7 +1481,6 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 saveTrainingButton.classList.add('primary');
                 document.getElementById('embed-save-retry').onclick = () => hostAdapter.saveAll();
                 window.addEventListener('pagehide', () => hostAdapter.flushOnLeave());
-                window.addEventListener('beforeunload', () => hostAdapter.flushOnLeave());
                 document.getElementById('embed-head-actions').append(saveTrainingButton);
                 saveTrainingButton.innerHTML = '<span id="embed-next-label"></span><span class="icon" aria-hidden="true" style="--icon:var(--i-arrow-right)"></span>';
                 wireCaptionEditor();
@@ -1525,7 +1524,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const data = this.accept(event);
                 if (!data) return;
                 if (data.type === 'tagpilot:theme') this.setTheme(data.theme);
-                else if (data.type === 'tagpilot:open') return this.open(data);
+                else if (data.type === 'tagpilot:open') return this.saveAll().then(() => this.open(data));
             },
 
             // The trigger, captioner and button name apply only when the dataset loads. A failed load keeps the open dataset as it was.
@@ -1556,6 +1555,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
             // A new dataset starts with all images shown, none selected, no undo, and the switch as its captions are.
             resetEditor() {
+                this.resetSaves();
                 this.filter = 'all';
                 this.selected.clear();
                 this.triggerUndo = null;
@@ -1571,6 +1571,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             // Autosave, embed only. One entry per image: its caption goes to the server on its own,
             // one request at a time, and always with the newest text. A failed save stays dirty until Retry or the next change.
             saves: new Map(),
+            parked: [], // not saved, from a dataset that is closed
             lastDirty: -1,
 
             saveKey(item) {
@@ -1578,21 +1579,25 @@ Expected outcome is a human-readable continuous text consisting of several sente
             },
 
             // Every caption change calls this. The save starts after a short pause in typing.
+            // The entry keeps the dataset and the trigger word of its own dataset, whatever is open when it is sent.
             changed(item) {
                 if (!this.embed || !item || !this.datasetName()) return;
                 const key = this.saveKey(item);
-                const entry = this.saves.get(key) || {item, dataset: this.datasetName(), running: false, failed: false, timer: null};
+                const entry = this.saves.get(key) || {item, running: false, failed: false, dirty: false, timer: null};
                 this.saves.set(key, entry);
                 entry.item = item;
+                entry.dataset = this.datasetName();
+                entry.trigger = currentTriggerWord;
+                entry.dirty = true;
                 entry.failed = false;
                 clearTimeout(entry.timer);
-                entry.timer = setTimeout(() => this.runSave(key), SAVE_DELAY_MS);
+                entry.timer = setTimeout(() => { entry.timer = null; this.runSave(key); }, SAVE_DELAY_MS);
                 this.saveState();
             },
 
             // The text on disk: a blank or trigger-only caption has no .txt file, like in the workspace save.
-            captionText(item) {
-                return isBlankOrTriggerOnly(item.tags, currentTriggerWord) ? '' : item.tags;
+            captionText(item, trigger) {
+                return isBlankOrTriggerOnly(item.tags, trigger) ? '' : item.tags;
             },
 
             async runSave(key) {
@@ -1602,26 +1607,31 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 entry.timer = null;
                 entry.running = true;
                 this.saveState();
-                let sent = null;
+                let saved = false;
                 try {
-                    // A change during the request has set a new timer; the loop sends it next, so the last text lands last.
-                    while (true) {
-                        sent = this.captionText(entry.item);
-                        const response = await fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: sent})}, 30000);
-                        if (!response.ok) throw new Error(await parseResponseError(response));
-                        if (this.captionText(entry.item) === sent && !entry.timer) break;
-                        clearTimeout(entry.timer);
-                        entry.timer = null;
+                    // A change during the request sets dirty again; the loop sends it next, so the last text lands last.
+                    while (entry.dirty) {
+                        entry.dirty = false;
+                        let response;
+                        try {
+                            response = await fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})}, 30000);
+                            if (!response.ok) throw new Error(await parseResponseError(response));
+                        } catch (error) {
+                            entry.dirty = true;
+                            throw error;
+                        }
+                        if (this.saves.get(key) !== entry) return; // Another dataset is open now.
                     }
                     this.saves.delete(key);
+                    saved = true;
                 } catch (error) {
                     console.error('Caption save failed:', error);
                     entry.failed = true;
                     entry.error = error?.message || 'unknown error';
                 } finally {
                     entry.running = false;
-                    this.saveState();
+                    if (saved || this.saves.get(key) === entry) this.saveState();
                 }
             },
 
@@ -1641,15 +1651,35 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 return this.saves.size === 0;
             },
 
+            // Another dataset opens: nothing of the old one may save, count or show any more.
+            // Entries that are not saved yet move to parked: they keep their own dataset and send once more, but never count here.
+            resetSaves() {
+                for (const entry of this.saves.values()) {
+                    clearTimeout(entry.timer);
+                    entry.timer = null;
+                    if (entry.running || entry.failed) this.parked.push(entry);
+                    else if (entry.dirty) this.sendParked(entry);
+                }
+                this.saves.clear();
+                this.saveState();
+            },
+
+            sendParked(entry) {
+                entry.parked = true;
+                fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})}, 30000)
+                    .then(response => { if (!response.ok) this.parked.push(entry); }, () => this.parked.push(entry));
+            },
+
             // The page closes: send what is left with keepalive, so the browser finishes the requests.
             flushOnLeave() {
                 if (!this.embed) return;
-                for (const entry of this.saves.values()) {
+                for (const entry of [...this.saves.values(), ...this.parked]) {
                     clearTimeout(entry.timer);
                     entry.timer = null;
                     try {
                         fetch('/api/tagpilot/caption', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item)})});
+                            body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})});
                     } catch (error) { /* the unload ends it */ }
                 }
             },
@@ -2867,6 +2897,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                     }
                 });
 
+                hostAdapter.resetSaves();
                 clearFileObjectUrls();
                 onLoaded?.();
                 generationRecord = data.generation || null;

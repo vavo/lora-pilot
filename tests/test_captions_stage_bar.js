@@ -12,7 +12,7 @@ async function openCaptions(id) {
   const B = boot();
   booted.push(B);
   B.mounts = [];
-  B.ctx.mountTagpilot = (screen, opts) => { B.mounts.push(opts); return {embed: true}; };
+  B.ctx.mountTagpilot = (screen, opts) => { B.mounts.push(opts); return {embed: true, unsaved: () => 0}; };
   const shown = B.page.show({view: 'item', id, stage: 'captions'}, {screen: B.screen, shared: B.shared, go() {}});
   await settle();
   answer(pending(B.calls, `/api/lora-library/${id}`)[0], item(id, {dataset_info: partial}));

@@ -2085,17 +2085,49 @@ def _tagpilot_caption_paths(dataset: str, image: str):
 @app.post("/api/tagpilot/caption")
 def tagpilot_caption(payload: dict = Body(...)):
     """Write the caption of one image next to it, so TagPilot can save each edit by itself."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="The body must be a JSON object")
     dataset, image, text = payload.get("dataset"), payload.get("image"), payload.get("text")
+    if isinstance(dataset, str) and ("/" in dataset or "\\" in dataset or dataset in ("", ".", "..")):
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
     if not isinstance(dataset, str) or not isinstance(image, str) or not isinstance(text, str):
         raise HTTPException(status_code=400, detail="dataset, image and text must be strings")
     if len(text) > _TAGPILOT_CAPTION_MAX:
         raise HTTPException(status_code=400, detail=f"The caption is longer than {_TAGPILOT_CAPTION_MAX} characters")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise HTTPException(status_code=400, detail="The caption has a character that cannot be saved")
     image_path = _tagpilot_caption_paths(dataset, image)
-    stem = os.path.splitext(image_path)[0]
-    sidecar = stem + ".txt"
+    folder, stem = os.path.split(os.path.splitext(image_path)[0])
+    # Like the image add and delete routes: a queued or running training holds the dataset.
+    dataset_name = _resolve_existing_dataset_dir(dataset).name
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(dataset_name):
+            raise HTTPException(status_code=409, detail="A training run is using this dataset, so its captions cannot change now. Wait for it or stop it first.")
+        _tagpilot_write_caption(folder, stem, text, image_path)
+    _invalidate_dataset_list_cache()
+    return {"status": "saved-caption", "image": image, "empty": not text.strip()}
+
+
+def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) -> None:
+    try:
+        siblings = os.listdir(folder)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Failed to save the caption")
+    # Two images with one stem share one caption file. A caption for either would be wrong for the other.
+    # The same rule as delete_dataset_image (shares_caption).
+    for entry in sorted(siblings):
+        entry_stem, entry_ext = os.path.splitext(entry)
+        if entry != os.path.basename(image_path) and entry_ext.lower() in _DATASET_IMAGE_EXTS and entry_stem == stem:
+            raise HTTPException(status_code=409, detail=f"{os.path.basename(image_path)} and {entry} share the caption file {stem}.txt")
+    # Every sidecar of this stem in any letter case (a.TXT, a.Caption): the dataset count reads them all.
+    sidecars = [os.path.join(folder, name) for name in siblings
+                if os.path.splitext(name)[0] == stem and os.path.splitext(name)[1].lower() in _DATASET_TAG_EXTS]
+    sidecar = os.path.join(folder, stem + ".txt")
     try:
         if text.strip():
-            fd, temp = tempfile.mkstemp(dir=os.path.dirname(image_path), prefix=".caption-", suffix=".tmp")
+            fd, temp = tempfile.mkstemp(dir=folder, prefix=".caption-", suffix=".tmp")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as handle:
                     handle.write(text)
@@ -2103,14 +2135,16 @@ def tagpilot_caption(payload: dict = Body(...)):
             finally:
                 if os.path.lexists(temp):
                     os.unlink(temp)
+            # The one file that holds the caption now is a.txt; an old copy in another case or kind goes.
+            for path in sidecars:
+                if path != sidecar and os.path.lexists(path):
+                    os.unlink(path)
         else:
-            for path in (sidecar, stem + ".caption"):
+            for path in sidecars:
                 if os.path.lexists(path):
                     os.unlink(path)
     except OSError:
         raise HTTPException(status_code=500, detail="Failed to save the caption")
-    _invalidate_dataset_list_cache()
-    return {"status": "saved-caption", "image": image, "empty": not text.strip()}
 
 
 @app.post("/api/hf-token")

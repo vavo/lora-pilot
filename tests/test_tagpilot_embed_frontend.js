@@ -199,7 +199,7 @@ function autosave({fetchImpl, trigger = ''} = {}) {
   });
   const adapter = vm.runInContext(`({embed: true, datasetName() { return 'ds'; }, send(m) { this.messages.push(m); }, messages: [], ${body}})`, context);
   const fire = () => { timers.filter(t => !t.cleared).forEach(t => { t.cleared = true; t.fn(); }); };
-  return {adapter, calls, sent, fire, dom};
+  return {adapter, calls, sent, fire, dom, ctx: context};
 }
 const item = (tags = '') => ({file: {name: 'a.png'}, tags});
 const settle = () => new Promise(r => setTimeout(r, 20));
@@ -299,7 +299,7 @@ test('tagpilot:height sizes the frame only when fit() says so, clamped', () => {
 
 test('the Captions stage asks before leaving only when captions are unsaved', () => {
   const source = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
-  const fn = source.slice(source.indexOf('  function leaving(hash)'), source.indexOf('  // A click on another section'));
+  const fn = source.slice(source.indexOf('  function leaving(hash)'), source.indexOf('  // main.js asks this before'));
   const run = (stage, unsaved, hash) => {
     let asked = 0;
     const context = vm.createContext({P: {stage, unsaved: () => unsaved, item: {id: 'abc'}}, window: {confirm: () => { asked++; return false; }},
@@ -312,4 +312,83 @@ test('the Captions stage asks before leaving only when captions are unsaved', ()
   assert.deepEqual(run('captions', 2, '#models'), [false, 1]);
   assert.deepEqual(run('captions', 2, '#loras/abc/captions'), [true, 0]);
   assert.deepEqual(run('dataset', 2, '#loras/abc/captions'), [true, 0]);
+});
+
+// ---- Review fixes ----
+test('a timer that fires while a save runs and then fails does not hang saveAll', async () => {
+  let fail = true;
+  const t = autosave({fetchImpl: async () => { await settle(); return {ok: !fail}; }});
+  const it = item('one');
+  t.adapter.changed(it); t.fire();            // save 1 runs
+  it.tags = 'two'; t.adapter.changed(it); t.fire(); // the timer fires while it runs and returns early
+  await settle(); await settle();
+  assert.equal(t.dom['embed-save-text'].textContent, 'Not saved');
+  const done = await Promise.race([t.adapter.saveAll(), new Promise(r => setTimeout(() => r('hang'), 1500))]);
+  assert.equal(done, false);
+  fail = false;
+  assert.equal(await t.adapter.saveAll(), true);
+  assert.equal(t.calls.at(-1).body.text, 'two');
+});
+
+test('a late answer of dataset A changes nothing in dataset B, and a save keeps its own dataset and trigger', async () => {
+  const pending = [];
+  const t = autosave({fetchImpl: () => new Promise(resolve => pending.push(resolve)), trigger: 'ohwx'});
+  let name = 'A';
+  t.adapter.datasetName = () => name;
+  const a = item('ohwx');
+  t.adapter.changed(a); t.fire();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.calls[0].body)), {dataset: 'A', image: 'a.png', text: ''});
+  name = 'B';
+  t.adapter.resetSaves();                       // dataset B opens
+  assert.equal(t.adapter.unsaved(), 0);
+  const b = item('b caption');
+  t.adapter.changed(b);
+  const before = t.adapter.messages.length;
+  pending[0]({ok: false});                      // the answer of A arrives late, as a failure
+  await settle();
+  assert.equal(t.adapter.unsaved(), 1, 'B keeps its own count');
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saving…');
+  assert.equal(t.adapter.messages.slice(before).filter(m => m.count !== 1).length, 0);
+});
+
+test('a save is sent with the trigger word of its own dataset', async () => {
+  const t = autosave({fetchImpl: async () => ({ok: true}), trigger: 'ohwx'});
+  const it = item('ohwx');
+  t.adapter.changed(it);
+  vm.runInContext("currentTriggerWord = 'other'", t.ctx); // the global trigger changes before the send
+  t.fire(); await settle();
+  assert.equal(t.calls[0].body.text, '', 'trigger-only under the trigger it was typed with');
+});
+
+test('the page flushes once: pagehide only', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.equal((html.match(/flushOnLeave\(\)\)/g) || []).length, 1);
+  assert.match(html, /resetEditor\(\) \{\s*this\.resetSaves\(\);/);
+  assert.match(html, /hostAdapter\.resetSaves\(\);\s*clearFileObjectUrls\(\);/);
+});
+
+test('the frame loses its inline height when the viewport turns wide', () => {
+  const source = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
+  assert.match(source, /if \(!narrow\.matches\) iframe\.style\.height = ""/);
+});
+
+test('a failed save of dataset A is parked when B opens: B shows only its own status and count', async () => {
+  const t = autosave({fetchImpl: async () => ({ok: false})});
+  let name = 'A';
+  t.adapter.datasetName = () => name;
+  t.adapter.changed(item('a text')); t.fire();
+  await settle();
+  assert.equal(t.dom['embed-save-text'].textContent, 'Not saved');
+  name = 'B';
+  t.adapter.resetSaves();
+  assert.equal(t.adapter.unsaved(), 0);
+  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+  assert.equal(t.adapter.parked.length, 1);
+  assert.equal(t.adapter.parked[0].dataset, 'A');
+});
+
+test('tagpilot:open saves first, a server refusal shows "Not saved"', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.match(html, /tagpilot:open'\) return this\.saveAll\(\)\.then\(\(\) => this\.open\(data\)\)/);
+  assert.match(html, /if \(!response\.ok\) throw new Error\(await parseResponseError\(response\)\)/);
 });

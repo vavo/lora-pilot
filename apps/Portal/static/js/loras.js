@@ -84,12 +84,7 @@
     $("lp-delete").addEventListener("close", () => { const opener = L?.del?.opener; if (L) L.del = null; opener?.isConnected && opener.focus(); });
     const onDoc = event => { if (L.menu && !event.target.closest?.(".lp-menuwrap")) closeMenu(false); };
     const onKey = event => { if (event.key === "Escape" && L.menu) { closeMenu(true); } };
-    // Back and Forward away from a Captions stage with unsaved captions ask first. Cancel returns to the page.
-    const onHash = () => {
-      if (!/^#loras(\/|$)/.test(location.hash)) return;
-      if (!window.loraPage?.confirmLeave(location.hash)) { history.pushState(null, "", L.hash); return; }
-      applyRoute();
-    };
+    const onHash = () => { if (/^#loras(\/|$)/.test(location.hash)) applyRoute(); };
     document.addEventListener("click", onDoc);
     document.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", onHash);
@@ -150,7 +145,6 @@
     if (!L) return;
     const route = window.loraFlowLogic.parseRoute(location.hash);
     L.route = route;
-    L.hash = location.hash;
     const listing = route.view === "list";
     $("lp-page").hidden = !listing;
     $("lw-root").hidden = listing;

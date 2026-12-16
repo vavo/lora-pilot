@@ -427,3 +427,51 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         self.save(text="round trip")
         names = {item["name"]: item for item in portal_app.tagpilot_load("1_robot")["files"]}
         self.assertEqual(base64.b64decode(names["a.txt"]["b64"]), b"round trip")
+
+    def test_two_images_with_one_stem_answer_409(self):
+        (self.root / "a.jpg").write_bytes(b"jpg")
+        for image in ("a.png", "a.jpg"):
+            with self.assertRaises(portal_app.HTTPException) as caught:
+                self.save(image=image)
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertIn("share the caption file a.txt", caught.exception.detail)
+        self.assertFalse((self.root / "a.txt").exists())
+
+    def count(self):
+        # The two server counts (the image list and the dataset summary) must agree with each other.
+        listed = sum(1 for entry in portal_app._dataset_image_entries(self.root) if entry["captioned"])
+        self.assertEqual(listed, portal_app._scan_dataset_dir(self.root).captioned_images)
+        return listed
+
+    def test_uppercase_sidecars_are_replaced_or_removed_and_counts_agree(self):
+        (self.root / "a.TXT").write_text("old")
+        (self.root / "a.Caption").write_text("older")
+        (self.root / "a.png").write_bytes(b"png")
+        self.save(text="new text")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png", "a.txt"])
+        self.assertEqual((self.root / "a.txt").read_text(), "new text")
+        self.assertEqual(self.count(), 1)
+        (self.root / "a.TXT").write_text("again")
+        self.save(text=" ")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
+        self.assertEqual(self.count(), 0)
+
+    def test_lone_surrogate_answers_400(self):
+        self.refused(400, text="\ud800x")
+
+    def test_stale_caption_sidecar_goes_on_a_text_save(self):
+        (self.root / "b.png").write_bytes(b"x")
+        (self.root / "b.caption").write_text("old")
+        (self.root / "b.CAPTION").write_text("older")
+        self.save(image="b.png", text="new")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.startswith("b.")), ["b.png", "b.txt"])
+
+    def test_a_dataset_used_by_a_run_answers_409(self):
+        original = portal_app._lora_records.active_run_uses
+        portal_app._lora_records.active_run_uses = lambda name: name == "1_robot"
+        try:
+            self.refused(409)
+        finally:
+            portal_app._lora_records.active_run_uses = original
+        self.assertFalse((self.root / "a.txt").exists())
+        self.save()

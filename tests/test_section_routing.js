@@ -7,15 +7,16 @@ const vm = require('node:vm');
 const main = fs.readFileSync('apps/Portal/static/js/main.js', 'utf8');
 function page(current) {
   const listeners = [], loaded = [];
-  const ctx = vm.createContext({location: {hash: `#${current}`}, currentSection: current, loadSection: section => { loaded.push(section); ctx.currentSection = section; }});
+  const replaced = [], checked = [];
+  const ctx = vm.createContext({URL, history: {replaceState: (a, b, hash) => { replaced.push(hash); ctx.location.hash = hash; }}, location: {hash: `#${current}`}, currentSection: current, loadSection: (section, options) => { loaded.push(section); if (options?.checked) checked.push(section); ctx.currentSection = section; }});
   ctx.window = ctx;
   ctx.addEventListener = (event, fn) => { if (event === 'hashchange') listeners.push(fn); };
   vm.runInContext(main.slice(0, main.indexOf('\n', main.indexOf('const sections'))), ctx);
   ctx.sections = vm.runInContext('sections', ctx);
   const start = main.indexOf('function sectionOfHash');
   vm.runInContext(main.slice(start, main.indexOf('\n});', start) + 4), ctx);
-  const go = hash => { ctx.location.hash = hash; listeners.forEach(fn => fn()); };
-  return {ctx, loaded, go};
+  const go = hash => { const oldURL = `http://x/${ctx.location.hash}`; ctx.location.hash = hash; listeners.forEach(fn => fn({oldURL, stopImmediatePropagation() {}})); };
+  return {ctx, loaded, go, replaced, checked};
 }
 
 test('Back or a typed hash to another section opens that section', () => {
@@ -92,4 +93,28 @@ test('while LoRAs or Datasets still load, the newest hash is the route they open
   go('#datasets/10_robot/captions');
   assert.equal(ctx.pendingDatasetsRoute, '#datasets/10_robot/captions');
   assert.deepEqual(loaded, ['loras', 'datasets']);
+});
+
+test('a page that refuses to be left keeps the old hash and loads nothing (Back to #datasets, a typed hash)', () => {
+  const {ctx, loaded, go, replaced} = page('loras');
+  const asked = [];
+  ctx.beforeSectionLeave = hash => { asked.push(hash); return false; };
+  go('#datasets/x');
+  go('#models');
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(asked, ['#datasets/x', '#models']);
+  assert.deepEqual(replaced, ['#loras', '#loras']);
+});
+
+test('a page that allows leaving lets the section load, already asked once', () => {
+  const {ctx, loaded, go, checked} = page('loras');
+  ctx.beforeSectionLeave = () => true;
+  go('#models');
+  go('#datasets/x');
+  assert.deepEqual(loaded, ['models', 'datasets']);
+  assert.deepEqual(checked, ['models', 'datasets']);
+});
+
+test('loadSection asks the page first, so Generate with this LoRA is covered too', () => {
+  assert.match(main, /if \(currentSection && !checked && window\.beforeSectionLeave\?\.\(`#\$\{section\}`\) === false\) return false;/);
 });
