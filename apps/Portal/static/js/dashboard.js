@@ -90,6 +90,8 @@ function dashboardHardware(telemetry, runpod) {
 // The four workflow cards. `start` names the one that gets "Start here": a base model first, then a first LoRA.
 function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
+  // Base and helper models, like the Models page: LoRAs are counted apart there.
+  const ready = installed.filter(m => m.type !== "lora");
   const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
   const start = fresh ? "models" : total === 0 ? "train" : "";
@@ -99,7 +101,7 @@ function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   const suggested = Array.isArray(models) ? models.find(m => m.name === "realvisxl-v5" && m.expected_size_bytes) : null;
   const modelState = download ? `Downloading${Number.isFinite(download.progress) ? ` · ${Math.round(download.progress)}%` : ""}`
     : !Array.isArray(models) ? "Status unavailable"
-    : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
+    : ready.length ? `${ready.length} model${ready.length > 1 ? "s" : ""} ready · ${gb(ready.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
     : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
 
   const running = jobs.filter(job => job.kind === "generate").length;
