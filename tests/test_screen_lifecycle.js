@@ -112,7 +112,7 @@ test('service update polling aborts on leave and starts exactly one poll on retu
 test('leaving Dashboard during its initial refresh cannot resurrect a polling loop', async () => {
   const dom=nodes(), requests=[];
   const {context,timers}=page({document:dom.document,fetchJson:()=>{const pending=deferred();requests.push(pending);return pending.promise;}});
-  vm.runInContext(read('dashboard'),context);context.bindShutdownInputs=()=>{};
+  vm.runInContext(read('model-catalog'),context);vm.runInContext(read('dashboard'),context);context.bindShutdownInputs=()=>{};
   const screen=context.createScreenLifecycle();await context.initDashboard(screen);
   // telemetry + history, RunPod, models + training runs + gallery status + Generate jobs
   assert.equal(requests.length,7);screen.dispose();requests.forEach(request=>request.resolve({}));await flush();

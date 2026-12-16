@@ -91,7 +91,7 @@ function dashboardHardware(telemetry, runpod) {
 function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
   // Base and helper models, like the Models page: LoRAs are counted apart there.
-  const ready = installed.filter(m => m.type !== "lora");
+  const ready = window.modelCount(models);
   const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
   const start = fresh ? "models" : total === 0 ? "train" : "";

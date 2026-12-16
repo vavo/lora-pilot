@@ -73,7 +73,7 @@
   // The same fact for the Models page and the Dashboard: base and helper models from the catalog, then LoRAs, then other files.
   function installedSummary(list, files, root = "") {
     const group = groupInstalled(list, files, root);
-    return { models: group.base.length + group.helper.length, loras: group.lora.length, other: group.other.length };
+    return { models: window.modelCount(list).length, loras: group.lora.length, other: group.other.length };
   }
   // Without a readable file list the LoRA and other-file counts are unknown, so the line gives the model count only.
   function ledeText(list, usageKnown, files, root = "") {
@@ -221,7 +221,7 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
-  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!(bytes >= 1)) return "0 B";
@@ -510,17 +510,27 @@
     render();
     if (focus) document.querySelector(`[data-model-tab="${tab}"]`)?.focus();
   }
+  // Put focus on the button for an action. With the drawer open over a list, the same model has buttons in both: look in the place the focus came from first.
+  function focusAction(want, drawerFirst) {
+    const scopes = [$("models-detail"), $("models-content")];
+    if (!drawerFirst) scopes.reverse();
+    for (const scope of scopes) {
+      const target = Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === want.action && b.dataset.modelValue === want.value);
+      if (target) { target.focus({ preventScroll: true }); return true; }
+    }
+    return false;
+  }
   function render() {
     if (!$("models-page")) return;
     const expanded = new Map(Array.from(document.querySelectorAll("details[data-model-details]")).map(d => [d.dataset.modelDetails, d.open]));
     const active = document.activeElement;
-    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue } : null;
+    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue, inDrawer: !!active.closest("#models-detail") } : null;
     const adding = tab === "add";
     document.querySelectorAll("[data-model-tab]").forEach(b => {
       const on = b.dataset.modelTab === tab;
       b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
     });
-    $("models-tab-installed-count").textContent = loaded && usage ? String(installedCount()) : "";
+    $("models-tab-installed-count").textContent = loaded && usage ? String(installedSummary(models, usageFiles(), modelsRoot()).models) : "";
     $("models-tab-add-count").textContent = loaded ? String(models.length) : "";
     $("models-panel").setAttribute("aria-labelledby", `models-tab-${tab}`);
     $("models-controls").hidden = !adding;
@@ -536,8 +546,7 @@
     if (showDetail) renderDetail();
     document.querySelectorAll("details[data-model-details]").forEach(d => { if (expanded.has(d.dataset.modelDetails)) d.open = expanded.get(d.dataset.modelDetails); });
     if (focus) {
-      const scope = $("models-page");
-      Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === focus.action && b.dataset.modelValue === focus.value)?.focus({ preventScroll: true });
+      focusAction(focus, focus.inDrawer);
     }
   }
   // ---- Delete dialog ----
@@ -578,10 +587,10 @@
     // The body was rebuilt: put focus back on the same action, or on Cancel.
     (again && !go.disabled || again === "close-delete" ? Array.from(actions.children).find(b => b.dataset.modelAction === again) : null)?.focus();
   }
-  async function openDelete(kind, value) {
+  async function openDelete(kind, value, from) {
     const screen = modelScreen;
     // The dialog reads usage on its own, so a page refresh cannot hand it old or empty usage.
-    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value } };
+    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value, inDrawer: !!from?.closest("#models-detail") } };
     renderDelete();
     const next = await fetchUsage(screen, "delete-usage");
     if (!screen.active || deleting !== current) return;
@@ -599,8 +608,7 @@
     deleting = null;
     if (!$("models-page")) return;
     if (!opener) { $("models-title").focus({ preventScroll: true }); return; }
-    const target = Array.from($("models-page").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === opener.action && b.dataset.modelValue === opener.value);
-    (target || $("models-title")).focus({ preventScroll: true });
+    if (!focusAction(opener, opener.inDrawer)) $("models-title").focus({ preventScroll: true });
   }
   async function confirmDelete() {
     const screen = modelScreen, current = deleting;
@@ -686,7 +694,7 @@
       }
     }
     const requiredNames = new Set(refs.map(r => r.model?.name));
-    const variants = members(family).filter(m => !requiredNames.has(m.name) && matchesQuery(m, query));
+    const variants = members(family).filter(m => !requiredNames.has(m.name) && (tab !== "add" || matchesQuery(m, query)));
     if (variants.length) {
       const section = element("details", "models-variants");
       section.dataset.modelDetails = `${family.id}:variants`;
@@ -909,7 +917,7 @@
     const value = control.dataset.modelValue;
     switch (control.dataset.modelAction) {
       case "tab": setTab(value); break;
-      case "select": openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
+      case "select": detailsOpener = null; openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
       case "details":
         detailsOpener = value;
         openFamily(control.dataset.modelFamily, null);
@@ -941,6 +949,7 @@
       case "get-missing": if (control.getAttribute("aria-disabled") !== "true") await getMissing(value); break;
       case "missing": {
         const model = models.find(m => m.name === value);
+        detailsOpener = null;
         tab = "add"; window.history?.replaceState(null, "", "#models/add");
         openFamily(window.modelFamilyFor(model).id, value);
         $("models-detail-close").focus({ preventScroll: true });
@@ -954,8 +963,8 @@
           control.textContent = "Copied";
         } catch (error) { if (!screen.active) return; control.textContent = "Copy unavailable"; }
         break;
-      case "delete": await openDelete("model", value); break;
-      case "delete-file": await openDelete("file", value); break;
+      case "delete": await openDelete("model", value, control); break;
+      case "delete-file": await openDelete("file", value, control); break;
       case "close-delete": closeDelete(); break;
       case "confirm-delete": await confirmDelete(); break;
     }
@@ -969,9 +978,10 @@
   window.stopModels = function () { modelScreen?.dispose(); $("models-install-dialog")?.close(); closeDelete(); };
   window.initModels = async function (screen = window.createScreenLifecycle()) {
     modelScreen = screen;
-    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; detailsOpener = null; storage = undefined; statusUnavailable = false;
+    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
+    if (!start.keep) detailsOpener = null;
     tab = start.tab; familyId = start.familyId; selectedKey = start.selectedKey;
     if (!start.keep) visible = PAGE;
     window.history?.replaceState(null, "", tab === "add" ? "#models/add" : "#models");
@@ -981,7 +991,7 @@
       familyId = null; selectedKey = null; detailsOpener = null; render();
       const target = opener ? Array.from($("models-content").querySelectorAll("[data-model-action=details]")).find(b => b.dataset.modelValue === opener)
         : Array.from($("models-content").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelValue === selected);
-      target?.focus({ preventScroll: true });
+      (target || $("models-title")).focus({ preventScroll: true });
     };
     $("models-delete-dialog").addEventListener("close", afterDeleteClosed);
     $("models-family-filter").replaceChildren(new Option("All families", "all"));

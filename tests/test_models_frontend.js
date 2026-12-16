@@ -269,3 +269,44 @@ test('Details opens the drawer on the current tab and Close puts focus back on t
   assert.match(src, /const showDetail = !!familyId/);
   assert.match(src, /data-model-action=details\]"\)\)\.find\(b => b\.dataset\.modelValue === opener\)/);
 });
+test('every video family ranks after every image family in Recommended', () => {
+  const families = js(context.window.modelFamilies);
+  const list = families.map(f => m(f.match || f.id, 'checkpoint', { category: f.id === 'sdxl' ? 'SDXL' : 'OTHERS' })).filter(x => context.modelFamilyFor(x).task);
+  const names = js(logic.filterModels(list, all).map(x => x.name));
+  const task = n => context.modelFamilyFor(list.find(x => x.name === n)).task;
+  const lastNonVideo = Math.max(...names.map((n, i) => task(n) === 'video' ? -1 : i)), firstVideo = names.findIndex(n => task(n) === 'video');
+  assert.ok(firstVideo > lastNonVideo, names.join());
+});
+test('the drawer ignores the hidden search box on the Installed tab', () => {
+  const src = read('js/models.js');
+  assert.match(src, /\(tab !== "add" \|\| matchesQuery\(m, query\)\)/);
+});
+test('focusAction looks in the drawer first when focus came from it, and in the list otherwise', () => {
+  const button = (where, log) => ({ dataset: { modelAction: 'delete', modelValue: 'x' }, focus: () => log.push(where) });
+  const log = [];
+  const scopes = { 'models-detail': { querySelectorAll: () => [button('drawer', log)] }, 'models-content': { querySelectorAll: () => [button('list', log)] } };
+  const ctx = vm.createContext({ document: { getElementById: id => scopes[id] || null, querySelectorAll: () => [] }, console });
+  ctx.window = ctx;
+  vm.runInContext(read('js/model-catalog.js') + '\n' + read('js/models.js'), ctx);
+  const want = { action: 'delete', value: 'x' };
+  ctx.modelsLogic.focusAction(want, true); ctx.modelsLogic.focusAction(want, false);
+  assert.deepEqual(log, ['drawer', 'list']);
+  scopes['models-detail'].querySelectorAll = () => [];
+  assert.equal(ctx.modelsLogic.focusAction(want, true), true);
+  scopes['models-content'].querySelectorAll = () => [];
+  assert.equal(ctx.modelsLogic.focusAction(want, true), false);
+});
+test('detailsOpener survives a return from Settings and clears on select, missing and a gone opener', () => {
+  const src = read('js/models.js');
+  assert.match(src, /if \(!start\.keep\) detailsOpener = null;/);
+  assert.match(src, /case "select": detailsOpener = null;/);
+  assert.match(src, /case "missing": \{[^}]*detailsOpener = null;/);
+  assert.match(src, /\(target \|\| \$\("models-title"\)\)\.focus/);
+  assert.doesNotMatch(src, /loaded = false; usage = undefined; detailsOpener = null/);
+});
+test('the Installed badge shows the model number, and one shared rule counts models', () => {
+  const src = read('js/models.js');
+  assert.match(src, /installedSummary\(models, usageFiles\(\), modelsRoot\(\)\)\.models/);
+  assert.equal(logic.installedSummary(catalog, []).models, js(context.modelCount(catalog)).length);
+  assert.doesNotMatch(read('js/dashboard.js'), /type !== "lora"/);
+});

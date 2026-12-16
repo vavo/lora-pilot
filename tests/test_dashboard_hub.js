@@ -19,7 +19,7 @@ function load() {
   const context = vm.createContext({document, Intl, Number, Math, console, setTimeout, clearTimeout, AbortController, DOMException, URL});
   Object.assign(context, window);
   context.window = context;
-  for (const file of ['screen-lifecycle', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
+  for (const file of ['screen-lifecycle', 'model-catalog', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
   return {context, elements, listeners, requests, emit: items => [...(listeners.get('workspace-activity') || [])].forEach(fn => fn({detail: {items}}))};
 }
 
@@ -124,7 +124,7 @@ test('Running now renders from the tray hook without a request of its own and st
 test('the Dashboard and the Models page count the same models from the same list', () => {
   const {context} = load();
   const list = [model('a', 'checkpoint', 2e9), model('v', 'vae', 1e9), model('l', 'lora', 5e8), model('n', 'checkpoint', 1e9, false)];
-  vm.runInContext(fs.readFileSync('apps/Portal/static/js/model-catalog.js', 'utf8') + fs.readFileSync('apps/Portal/static/js/models.js', 'utf8'), context);
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/models.js', 'utf8'), context);
   const page = context.modelsLogic.installedSummary(list, [{path: 'checkpoints/x.safetensors'}]);
   assert.equal(page.models, 2);
   assert.equal(context.dashboardHub({models: list, runs: runs()}).models.state, `${page.models} models ready · 3.0 GB`);
