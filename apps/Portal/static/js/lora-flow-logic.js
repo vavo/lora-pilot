@@ -66,13 +66,15 @@
     else if (fewPhotos(item)) out.dataset = {state: "warn", text: `${plural(i.images, "image", "images")}, add ${PHOTO_MIN - i.images}+`};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
-    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
+    // A locked state has "to": the stage whose work unlocks it. The locked view and its button use it.
+    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first.", to: "dataset"};
+    else if (fewPhotos(item)) out.captions = {state: "locked", text: "Locked", reason: `Add ${PHOTO_MIN - i.images} more ${PHOTO_MIN - i.images === 1 ? "image" : "images"} first.`, to: "dataset"};
     else if (captionsDone(item)) out.captions = {state: "done", text: `${i.captioned_images} captioned`};
     else if (i.captioned_images === 0) out.captions = {state: "current", text: "Ready to caption"};
     else out.captions = {state: "warn", text: `${uncaptioned(item)} without a caption`};
 
     const run = item.latest_run;
-    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: datasetError(item) || "Caption every image first."};
+    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = out.captions.state === "locked" ? {state: "locked", text: "Locked", reason: out.captions.reason, to: "dataset"} : {state: "locked", text: "Locked", reason: "Caption every image first.", to: "captions"};
     else if (runActive(item)) {
       const p = run?.progress;
       out.train = {state: "current", text: run?.status === "queued" ? "Waiting in the queue" : p != null ? `Training ${Math.round(p)}%` : "Starting training"};
@@ -82,7 +84,7 @@
     else if (run && ["stopped", "cancelled"].includes(run.status)) out.train = {state: "current", text: "Last run stopped"};
     else out.train = {state: "current", text: "Ready to start"};
 
-    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first."};
+    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first.", to: "train"};
     else if (testActive(item)) out.test = {state: "current", text: "Testing…"};
     else if (item.test?.status === "succeeded") out.test = {state: "done", text: "Tested"};
     else if (item.test?.status === "failed" || item.test?.status === "unavailable") out.test = {state: "warn", text: "Last test failed"};
@@ -90,8 +92,8 @@
     else out.test = {state: chosen(item) ? "current" : "todo", text: "Not tested yet"};
     // Images that are still being made hold back Captions and Runs, until the dataset is saved.
     if (builderOwns(item)) {
-      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
-      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
+      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
+      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
     }
     return out;
   }
@@ -444,7 +446,7 @@
     return out;
   }
   // The small check cards above Start. Each one: {id, tone: ok|warn|wait, title, text}.
-  function checkCards(item, preflight, baseModels, gpu, error) {
+  function checkCards(item, preflight, baseModels, gpu, error, pull) {
     const cards = [];
     if (error) cards.push({id: "gpu", tone: "warn", title: "Checks did not load", text: error});
     else if (!preflight) cards.push({id: "gpu", tone: "wait", title: "Checking the GPU…", text: ""});
@@ -455,7 +457,9 @@
       const base = (baseModels || []).find(m => m.id === item.base_model);
       const missing = preflight.missing || [];
       const names = missing.map(m => m.model_name || m.key).filter(Boolean);
-      cards.push(missing.length || (base && !base.installed)
+      cards.push(base && !base.installed && pull
+        ? {id: "base", tone: "wait", title: "Downloading the base model…", text: `${base.label}${Number.isFinite(pull.progress_pct) ? ` · ${Math.round(pull.progress_pct)}%` : ""}`}
+        : missing.length || (base && !base.installed)
         ? {id: "base", tone: "warn", title: "A model file is missing", text: `${names.length ? names.join(", ") : base?.label || "A required file"}. Download it in Models.`}
         : {id: "base", tone: "ok", title: "Base model is downloaded", text: base?.label || "Required model files found"});
     }

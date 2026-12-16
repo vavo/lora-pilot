@@ -126,6 +126,17 @@ window.loraRunsDone = function (core) {
         gated, cards];
     }
 
+    // Without samples: every checkpoint in a plain list. Making samples is optional help above it.
+    function plainList(run, detail) {
+      const it = core.P.item, label = F().checkpointLabel, chosen = chosenName(run, it);
+      const arts = F().sortCheckpoints(detail.artifacts || []);
+      return h("div", {class: "lw-cks lw-cks-plain"}, arts.map(art => h("div", {class: `lw-ck${chosen === art.name ? " is-chosen" : ""}`, "data-checkpoint": art.name},
+        h("div", {class: "lw-ck-h"}, h("strong", {text: label(art)}), chosen === art.name ? h("span", {class: "lp-status ok", text: "Chosen"}) : null),
+        h("div", {class: "lw-ck-a"},
+          detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", "data-focus": `test-${art.name}`, text: "Test this checkpoint", "aria-label": `Test ${label(art)}`, on: {click: () => opts.testIt(run, art)}}),
+          chosen === art.name ? null : h("button", {type: "button", class: "btn lp-quiet", "data-focus": `use-${art.name}`, text: "Use this checkpoint", "aria-label": `Use ${label(art)}`, on: {click: () => opts.pick(run, art)}})))));
+    }
+
     function compare(run, detail) {
       const it = core.P.item, label = F().checkpointLabel, chosen = chosenName(run, it);
       const cks = F().sampleCheckpoints(detail.artifacts || []).reverse();  // oldest left
@@ -149,7 +160,7 @@ window.loraRunsDone = function (core) {
           chosen ? h("a", {class: "btn primary", href: F().routeHash(it.id, "test"), text: `Test ${label((detail.artifacts || []).find(a => a && a.name === chosen) || chosen)}`}) : null),
         h("p", {class: "lw-lead", text: `Same 3 prompts and seeds on each checkpoint. Early ones are loose; later ones follow your subject more tightly but can overcook. Pick where it looks like ${it.kind === "style" ? "the style" : "your subject"} without losing variety.`}),
         C.msg && !gated ? h("p", {class: "lp-err", role: "alert", text: C.msg}) : null,
-        gated, table];
+        gated, gated ? plainList(run, detail) : table];
     }
     return {setRun, poll, finished, compare};
   }

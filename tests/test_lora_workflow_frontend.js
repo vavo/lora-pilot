@@ -33,9 +33,9 @@ test('dataset stage: none, missing, empty, and with images', () => {
   assert.equal(state(item({dataset_info: {...full, missing: true, images: 0}}), 'dataset').state, 'warn');
   assert.equal(state(item({dataset_info: {...full, images: 0, captioned_images: 0}}), 'dataset').text, 'No images in it');
   assert.deepEqual(state(item(), 'dataset'), {state: 'done', text: '12 images'});
-  // Below 10 images the step warns like v6 ("8 images, add 2+"), and Captions still opens.
+  // Below 10 images the step warns like v6 ("8 images, add 2+"), and Captions stays locked.
   assert.deepEqual(state(item({dataset_info: {...full, images: 1, captioned_images: 1}}), 'dataset'), {state: 'warn', text: '1 image, add 9+'});
-  assert.equal(state(item({dataset_info: {...full, images: 8, captioned_images: 0}}), 'captions').state === 'locked', false);
+  assert.equal(state(item({dataset_info: {...full, images: 8, captioned_images: 0}}), 'captions').state, 'locked');
   assert.equal(state(item({dataset_info: {...full, images: 10, captioned_images: 10}}), 'dataset').state, 'done');
 });
 
@@ -58,7 +58,7 @@ test('the Captions done rule: every image has a caption, and there is at least o
 
 test('train stage: locked, ready, training, waiting, failed, pick one, chosen', () => {
   const partial = item({dataset_info: {...full, captioned_images: 3}});
-  assert.deepEqual(state(partial, 'train'), {state: 'locked', text: 'Locked', reason: 'Caption every image first.'});
+  assert.deepEqual(state(partial, 'train'), {state: 'locked', text: 'Locked', reason: 'Caption every image first.', to: 'captions'});
   assert.deepEqual(state(item(), 'train'), {state: 'current', text: 'Ready to start'});
   assert.equal(state(item({status: 'training', latest_run: {status: 'running', progress: 69}}), 'train').text, 'Training 69%');
   assert.equal(state(item({status: 'training', latest_run: {status: 'running', progress: null}}), 'train').text, 'Starting training');
@@ -71,7 +71,7 @@ test('train stage: locked, ready, training, waiting, failed, pick one, chosen', 
 });
 
 test('test stage: locked, not tested, chosen, running, done, failed', () => {
-  assert.deepEqual(state(item(), 'test'), {state: 'locked', text: 'Locked', reason: 'Finish a run first.'});
+  assert.deepEqual(state(item(), 'test'), {state: 'locked', text: 'Locked', reason: 'Finish a run first.', to: 'train'});
   const ready = {status: 'ready', checkpoint: checkpoint()};
   assert.deepEqual(state(item(ready), 'test'), {state: 'todo', text: 'Not tested yet'});
   assert.equal(state(item({...ready, checkpoint: checkpoint({chosen: true})}), 'test').state, 'current');
@@ -227,7 +227,7 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
   const page = file('js/lora-page.js');
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 37);
+  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 38);
   assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
@@ -408,4 +408,34 @@ test('Advanced: untouched sends today\'s body, a change adds only that field, ou
   assert.deepEqual(plain(L.hardwareProblems('flux1', {blocks_to_swap: '35'})), {});
   assert.equal(L.estimateBlockers(null, {network_dim: 'x'}).length, 1);
   assert.deepEqual(plain(L.hardwareFields('sdxl').map(f => f.key)), ['train_batch_size', 'gradient_accumulation_steps', 'network_dim']);
+});
+
+test('a locked stage names the stage that unlocks it, and the list row says the same', () => {
+  const img = (n, c, extra = {}) => item({dataset_info: {...full, images: n, captioned_images: c}, ...extra});
+  const few = img(8, 0);
+  assert.deepEqual(state(few, 'captions'), {state: 'locked', text: 'Locked', reason: 'Add 2 more images first.', to: 'dataset'});
+  assert.deepEqual(state(few, 'train'), {state: 'locked', text: 'Locked', reason: 'Add 2 more images first.', to: 'dataset'});
+  assert.deepEqual(plain(L.nextStep(few)), {label: 'Add 2 more photos', stage: 'dataset'});
+  assert.equal(state(img(9, 0), 'captions').reason, 'Add 1 more image first.');
+  const uncaptioned = img(12, 0);
+  assert.equal(state(uncaptioned, 'train').to, 'captions');
+  assert.equal(L.nextStep(uncaptioned).stage, 'captions');
+  assert.equal(state(item({dataset: null, dataset_info: null}), 'train').to, 'dataset');
+  assert.equal(state(item({dataset: null, dataset_info: null}), 'test').to, 'train');
+  // Boundary: 9 locks, 10 and 11 do not.
+  assert.equal(state(img(9, 0), 'captions').state, 'locked');
+  assert.equal(state(img(10, 0), 'captions').state, 'current');
+  assert.equal(state(img(11, 0), 'captions').state, 'current');
+  // A LoRA that already has a checkpoint or a run is not locked out.
+  assert.equal(state(img(9, 9, {status: 'ready', checkpoint: checkpoint()}), 'captions').state, 'done');
+  assert.equal(state(img(9, 0, {run_count: 1}), 'captions').state, 'current');
+});
+
+test('the Runs check says Downloading while a pull of the base model runs', () => {
+  const it = item(), bases = [{id: 'base-a', label: 'A', installed: false}];
+  const pf = {conflicts: [], missing: []};
+  const card = pull => L.checkCards({...it, base_model: 'base-a'}, pf, bases, null, '', pull).find(c => c.id === 'base');
+  assert.equal(card(null).title, 'A model file is missing');
+  assert.equal(card({name: 'base-a', progress_pct: 41.6}).title, 'Downloading the base model…');
+  assert.match(card({name: 'base-a', progress_pct: 41.6}).text, /42%/);
 });

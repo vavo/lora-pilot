@@ -3,8 +3,8 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {boot, settle, pending, answer, item} = require('./runs_stage_harness.js');
 
-const partial = {images: 3, captioned_images: 2, preview_files: [], missing: false, name: '1_ds'};
-const full = {images: 3, captioned_images: 3, preview_files: [], missing: false, name: '1_ds'};
+const partial = {images: 12, captioned_images: 11, preview_files: [], missing: false, name: '1_ds'};
+const full = {images: 12, captioned_images: 12, preview_files: [], missing: false, name: '1_ds'};
 const booted = [];
 test.afterEach(() => { for (const B of booted.splice(0)) { try { B.page.hide(); } catch (e) { /* already hidden */ } B.screen.dispose(); } });
 

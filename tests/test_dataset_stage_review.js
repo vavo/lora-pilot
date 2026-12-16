@@ -403,7 +403,7 @@ test('finish to saved to Captions: Save sends the kept files, and a saved job gi
   assert.ok(lib, 'the LoRA is read again');
   answer(lib, item(A, {dataset: '1_x', dataset_info: {name: '1_x', images: 6, captioned_images: 0, preview_files: [], missing: false}, builder: {id: JOB, status: 'saved', phase: 'variations', made: 6, total: 6}})); await settle();
   const F = B.ctx.loraFlowLogic;
-  const it = item(A, {dataset: '1_x', dataset_info: {name: '1_x', images: 6, captioned_images: 0, preview_files: [], missing: false}, builder: {id: JOB, status: 'saved'}});
+  const it = item(A, {dataset: '1_x', dataset_info: {name: '1_x', images: 12, captioned_images: 0, preview_files: [], missing: false}, builder: {id: JOB, status: 'saved'}});
   assert.notEqual(F.stageStates(it).captions.state, 'locked');
   assert.equal(F.builderOwns(it), false);
   assert.match(text(B), /Caption 6 images|6 images/);
@@ -488,4 +488,47 @@ test('R5: GET /jobs never answers (slow): New LoRA still reaches the LoRA page w
   assert.ok(B.went && /dataset/.test(B.went), 'reached the LoRA page without GET /jobs');
   assert.match(B.ctx.pendingLorasNote, /Maya/);
   assert.equal(B.calls.filter(x => x.url === '/api/dataset-builder/jobs' && x.method === 'GET').length, 0, 'New LoRA does not wait for the look-up');
+});
+
+// ---- New LoRA: the base model downloads when the LoRA is created ----
+const ILLUSTRATION = [{id: 'sdxl-base', label: 'SDXL base', installed: false, size_bytes: 6 * 1024 ** 3}, {id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true, size_bytes: 1}];
+async function createIllustration(B) {
+  B.ctx.formatBytes = n => n + ' B';
+  B.went = null;
+  await openNew(B);
+  for (const c of pending(B.calls, '/api/training/base-models')) answer(c, {models: ILLUSTRATION});
+  await settle();
+  const nameIn = B.root.findAll(n => n.tagName === 'INPUT').find(n => n.id === 'lw-name');
+  nameIn.value = 'Maya'; nameIn.dispatch('input'); await settle();
+  B.root.find(n => n.getAttribute && n.getAttribute('data-base-card') === 'illustration').click(); await settle();
+  assert.match(B.root.textContent, /Downloads when you create/);
+  assert.doesNotMatch(B.root.textContent, /Open Models|Will download/);
+  B.root.find(n => n.id === 'lw-create').click(); await settle();
+  answer(pending(B.calls, '/api/lora-library', 'POST')[0], item(A, {name: 'Maya', dataset: null, dataset_info: null, base_model: 'sdxl-base'})); await settle();
+}
+test('Illustration not installed: create starts the pull after the LoRA, then opens the LoRA', async () => {
+  const B = boot();
+  await createIllustration(B);
+  const pull = pending(B.calls, '/api/models/sdxl-base/pull/start', 'POST');
+  assert.equal(pull.length, 1);
+  assert.equal(B.went, null, 'waits for the pull start');
+  answer(pull[0], {name: 'sdxl-base', state: 'running'}); await settle();
+  assert.ok(B.went && B.went.startsWith(`#loras/${A}`), String(B.went));
+  assert.ok(!B.ctx.pendingLorasNote);
+});
+test('Illustration: a failed pull start still makes the LoRA and leaves a note', async () => {
+  const B = boot();
+  await createIllustration(B);
+  const pull = pending(B.calls, '/api/models/sdxl-base/pull/start', 'POST')[0];
+  pull.done = true; pull.reject(new Error('No space left')); await settle();
+  assert.ok(B.went && B.went.startsWith(`#loras/${A}`), String(B.went));
+  assert.match(B.ctx.pendingLorasNote, /did not start to download.*No space left.*Download it in Models/);
+});
+test('Illustration: a late pull answer after leaving the page does not navigate', async () => {
+  const B = boot();
+  await createIllustration(B);
+  const pull = pending(B.calls, '/api/models/sdxl-base/pull/start', 'POST')[0];
+  B.page.hide(); B.screen.dispose();
+  answer(pull, {name: 'sdxl-base', state: 'running'}); await settle();
+  assert.equal(B.went, null);
 });
