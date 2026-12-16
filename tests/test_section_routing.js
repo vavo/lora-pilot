@@ -116,7 +116,7 @@ test('a page that allows leaving lets the section load, already asked once', () 
 });
 
 test('loadSection asks the page first, so Generate with this LoRA is covered too', () => {
-  assert.match(main, /if \(currentSection && !checked && window\.beforeSectionLeave\?\.\(`#\$\{section\}`\) === false\) return false;/);
+  assert.match(main, /if \(currentSection && !checked && window\.beforeSectionLeave\?\.\(`#\$\{section\}`\) === false\) \{/);
 });
 
 test('the real hook from lora-page.js survives main.js (script order of index.html): sidebar, typed #models and #loras/<other> ask', () => {
@@ -146,4 +146,22 @@ test('the real hook from lora-page.js survives main.js (script order of index.ht
   assert.equal(ctx.window.beforeSectionLeave('#models'), false, 'a sidebar click goes through loadSection, which asks the same hook');
   assert.equal(asked, 3);
   assert.ok(mainText.length > 0);
+});
+
+test('a refused loadSection clears the one-shot hand-offs, so a later visit does not use them', async () => {
+  const names = ['pendingGenerateLora', 'pendingTrainingRun', 'pendingGenerateJob', 'pendingDatasetJob'];
+  const ctx = vm.createContext({sectionOfHash: () => 'loras', location: {hash: '#loras'}, history: {pushState() {}, replaceState() {}}, controlPilotUnlocked: true, contentEl: {}, currentSection: 'loras', viewMap: {models: {}}});
+  ctx.window = ctx;
+  const start = main.indexOf('async function loadSection');
+  vm.runInContext(main.slice(start, main.indexOf('\n  activeScreen?.dispose();', start)) + '\n  return true;\n}', ctx);
+  let answer = false;
+  ctx.beforeSectionLeave = () => answer;
+  for (const name of names) ctx[name] = `${name}-value`;
+  assert.equal(await ctx.loadSection('models'), false);
+  for (const name of names) assert.equal(ctx[name], null, `${name} is cleared`);
+  // when the user agrees, nothing is cleared here: the section reads them
+  answer = true;
+  for (const name of names) ctx[name] = 'keep';
+  assert.equal(await ctx.loadSection('models'), true);
+  for (const name of names) assert.equal(ctx[name], 'keep');
 });

@@ -172,7 +172,11 @@ async function loadSection(section, {checked = false} = {}) {
   if (section === "mediapilot") section = "gallery";
   if (typeof section !== "string" || !Object.hasOwn(viewMap, section)) section = "dashboard";
   // One place every way out passes: a page can ask the user first. A hash change has asked already (checked).
-  if (currentSection && !checked && window.beforeSectionLeave?.(`#${section}`) === false) return false;
+  if (currentSection && !checked && window.beforeSectionLeave?.(`#${section}`) === false) {
+    // The user stayed. A hand-off that was set for the section they did not open must not fire on a later visit.
+    for (const name of ["pendingGenerateLora", "pendingTrainingRun", "pendingGenerateJob", "pendingDatasetJob"]) window[name] = null;
+    return false;
+  }
   // A move to another section adds a history entry, so Back and Forward return to it. The first page load adds none,
   // and a hash that names no section (an empty one on the first load) is replaced, so Back never stops on it.
   if (currentSection && sectionOfHash(location.hash) !== section) history[sectionOfHash(location.hash) ? "pushState" : "replaceState"](null, "", `#${section}`);
