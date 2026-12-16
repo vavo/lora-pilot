@@ -87,12 +87,15 @@ function dashboardHardware(telemetry, runpod) {
   return cells;
 }
 
-// The four workflow cards. `start` names the one that gets "Start here": a base model first, then a first LoRA.
+// The four workflow cards. A base model comes first on a fresh box. After that Generate leads, because most people generate.
+// `start` names the card that gets "Start here". `order` is the card order. Only one card is primary.
 function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
   const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
-  const start = fresh ? "models" : total === 0 ? "train" : "";
+  const known = Array.isArray(models);
+  const start = fresh ? "models" : known && total === 0 ? "generate" : "";
+  const primary = fresh ? "models" : known ? "generate" : "train";
   const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 
   const download = jobs.find(job => job.kind === "download" && job.state === "running");
@@ -115,10 +118,11 @@ function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   return {
     intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",
     start,
-    generate: {state: generateState, cta: "Open Generate", primary: false},
-    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: start !== "models"},
+    order: fresh ? ["models", "generate", "train", "gallery"] : ["generate", "train", "gallery", "models"],
+    generate: {state: generateState, cta: "Open Generate", primary: primary === "generate"},
+    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: primary === "train"},
     gallery: {state: Number.isFinite(gallery?.total) ? (gallery.total ? `${gallery.total.toLocaleString("en-US")} file${gallery.total === 1 ? "" : "s"}` : "No images yet") : "Status unavailable", cta: "Open gallery", primary: false},
-    models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: start === "models"},
+    models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: primary === "models"},
   };
 }
 
@@ -145,10 +149,11 @@ function renderDashboardHub() {
   const hub = dashboardHub(dashboardData);
   const intro = document.getElementById("dash-intro");
   if (intro) intro.textContent = hub.intro;
-  for (const name of ["generate", "train", "gallery", "models"]) {
+  for (const name of hub.order) {
     const card = document.getElementById(`dash-card-${name}`);
     if (!card) continue;
-    const start = hub.start === (name === "train" ? "train" : name);
+    card.parentNode?.append(card);
+    const start = hub.start === name;
     card.classList.toggle("rec", start);
     card.querySelector(".n").textContent = start ? "Start here" : card.dataset.kicker;
     card.querySelector(".st").textContent = hub[name].state;

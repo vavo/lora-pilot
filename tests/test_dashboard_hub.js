@@ -35,17 +35,19 @@ test('Start here: a fresh box starts with Models', () => {
   const hub = context.dashboardHub({models: [], runs: runs()});
   assert.equal(hub.start, 'models');
   assert.deepEqual(primaries(hub), ['models']);
+  assert.deepEqual([...hub.order], ['models', 'generate', 'train', 'gallery']);
   assert.equal(hub.models.cta, 'Get a base model');
   assert.match(hub.intro, /^Welcome\. Nothing works without a base model/);
   // A LoRA file alone is not a base model.
   assert.equal(context.dashboardHub({models: [model('x-lora', 'lora')], runs: runs()}).start, 'models');
 });
 
-test('Start here: a base model and no training runs points at Train a LoRA', () => {
+test('Start here: a base model and no training runs points at Generate, which comes first', () => {
   const {context} = load();
   const hub = context.dashboardHub({models: [model('base', 'checkpoint')], runs: runs()});
-  assert.equal(hub.start, 'train');
-  assert.deepEqual(primaries(hub), ['train']);
+  assert.equal(hub.start, 'generate');
+  assert.deepEqual(primaries(hub), ['generate']);
+  assert.deepEqual([...hub.order], ['generate', 'train', 'gallery', 'models']);
   assert.equal(hub.train.cta, 'Train a LoRA');
   assert.equal(hub.intro, 'Your GPU box at a glance, and where to go next.');
 });
@@ -54,7 +56,8 @@ test('with a base model and runs there is no Start here and exactly one primary 
   const {context} = load();
   const hub = context.dashboardHub({models: [model('base', 'checkpoint')], runs: runs('running', 'succeeded', 'succeeded')});
   assert.equal(hub.start, '');
-  assert.deepEqual(primaries(hub), ['train']);
+  assert.deepEqual(primaries(hub), ['generate']);
+  assert.equal(hub.generate.cta, 'Open Generate');
   assert.equal(hub.train.state, '3 runs · 1 training · 2 succeeded');
   assert.equal(hub.train.cta, 'Open LoRAs');
 });
@@ -98,6 +101,8 @@ test('card state lines use real numbers only', () => {
   const busy = context.dashboardHub({models: [], runs: runs(), jobs: [{kind: 'download', state: 'running', progress: 41.6}]});
   assert.equal(busy.models.state, 'Downloading · 42%');
   assert.equal(context.dashboardHub({models: null, runs: null}).start, '');
+  // With the model list unknown, one primary remains.
+  assert.deepEqual(primaries(context.dashboardHub({models: null, runs: null})), ['train']);
 });
 
 test('Running now renders from the tray hook without a request of its own and stops after dispose', async () => {
