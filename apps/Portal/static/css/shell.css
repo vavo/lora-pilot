@@ -65,7 +65,7 @@ body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; 
 .theme-segments button:hover { color:var(--text); }
 .theme-segments button[aria-pressed="true"] { background:var(--segon); color:var(--text); box-shadow:0 1px 2px rgba(0,0,0,.08); }
 .theme-segments svg { width:15px; height:15px; }
-@media (max-width:640px) { .theme-segments button { width:36px; height:40px; } .statusbar { gap:8px; padding:0 12px; } }
+@media (max-width:640px) { .theme-segments button { width:36px; height:40px; } }
 
 
 /* ---------- shared page chrome ---------- */

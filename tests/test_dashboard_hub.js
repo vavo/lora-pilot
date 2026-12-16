@@ -101,8 +101,10 @@ test('card state lines use real numbers only', () => {
   const busy = context.dashboardHub({models: [], runs: runs(), jobs: [{kind: 'download', state: 'running', progress: 41.6}]});
   assert.equal(busy.models.state, 'Downloading · 42%');
   assert.equal(context.dashboardHub({models: null, runs: null}).start, '');
-  // With the model list unknown, one primary remains.
-  assert.deepEqual(primaries(context.dashboardHub({models: null, runs: null})), ['train']);
+  // With no model list ever known, Generate is first and primary.
+  const unknown = context.dashboardHub({models: null, runs: null});
+  assert.deepEqual(primaries(unknown), ['generate']);
+  assert.equal(unknown.order[0], 'generate');
 });
 
 test('Running now renders from the tray hook without a request of its own and stops after dispose', async () => {
@@ -123,4 +125,45 @@ test('Running now renders from the tray hook without a request of its own and st
   emit([{id: 'x', kind: 'training', label: 'Late', state: 'running'}]);
   assert.equal(elements.get('dash-running-title').textContent, 'Nothing running');
   assert.equal(requests.some(url => url.includes('/api/activity')), false);
+});
+
+test('a poll with the same order moves no card, so focus stays; a changed order moves only what differs', () => {
+  const {context} = load();
+  const stub = () => ({textContent: '', classList: {toggle() {}}});
+  const box = {children: [], moves: 0, activeElement: null, insertBefore(card, ref) {
+    this.moves++; const had = this.activeElement === card;
+    this.children = this.children.filter(c => c !== card);
+    this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, card);
+    if (had) this.activeElement = null; }};  // a real browser drops focus when a node moves
+  for (const name of ['models', 'generate', 'train', 'gallery']) {
+    const card = context.document.getElementById(`dash-card-${name}`);
+    card.parentNode = box; card.dataset = {kicker: 'x'}; card.querySelector = stub; box.children.push(card);
+  }
+  const ids = () => box.children.map(c => c.id.replace('dash-card-', ''));
+  const render = fixture => { context.fixture = fixture; vm.runInContext('Object.assign(dashboardData, fixture); renderDashboardHub();', context); };
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  assert.deepEqual(ids(), ['generate', 'train', 'gallery', 'models']);
+  box.activeElement = box.children[0];
+  const moved = box.moves;
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  assert.equal(box.moves, moved);
+  assert.equal(box.activeElement, box.children[0]);
+  // The box loses its model: the order flips and only then do cards move.
+  render({models: [], lastModels: null, runs: runs()});
+  assert.deepEqual(ids(), ['models', 'generate', 'train', 'gallery']);
+  assert.ok(box.moves > moved);
+});
+
+test('one failed models read keeps the last known order', () => {
+  const {context} = load();
+  const lastModels = [model('base', 'checkpoint')];
+  assert.deepEqual([...context.dashboardHub({models: null, lastModels, runs: runs()}).order], ['generate', 'train', 'gallery', 'models']);
+  assert.equal(context.dashboardHub({models: null, lastModels: [], runs: runs()}).order[0], 'models');
+  assert.equal(context.dashboardHub({models: null, lastModels: [], runs: runs()}).models.primary, true);
+  // The primary button always sits on the first card.
+  for (const args of [{models: null}, {models: []}, {models: [model('b', 'checkpoint')]}, {models: null, lastModels: []}]) {
+    const hub = context.dashboardHub({...args, runs: runs()});
+    assert.deepEqual(primaries(hub), [hub.order[0]]);
+  }
 });

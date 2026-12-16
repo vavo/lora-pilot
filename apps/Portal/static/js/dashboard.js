@@ -2,7 +2,7 @@ let dashboardScreen = null;
 const DASHBOARD_POLL_MS = 8000;
 const DASHBOARD_HUB_POLL_MS = 15000;
 // What the hub shows now: the last answer of each API (null: not known) and the tray's running jobs.
-const dashboardData = {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []};
+const dashboardData = {telemetry: null, runpod: null, models: null, lastModels: null, runs: null, gallery: null, images: null, jobs: []};
 
 window.stopDashboard = function () {
   dashboardScreen?.dispose();
@@ -17,7 +17,7 @@ window.initDashboard = async function (screen = window.createScreenLifecycle()) 
   const status = document.getElementById("telemetry-status");
   const content = document.getElementById("telemetry-content");
   if (!status || !content) return;
-  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []});
+  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, lastModels: null, runs: null, gallery: null, images: null, jobs: []});
 
   applyShutdownDefaults();
   bindShutdownInputs();
@@ -89,13 +89,15 @@ function dashboardHardware(telemetry, runpod) {
 
 // The four workflow cards. A base model comes first on a fresh box. After that Generate leads, because most people generate.
 // `start` names the card that gets "Start here". `order` is the card order. Only one card is primary.
-function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
+// `lastModels` is the last good model list. One failed poll uses it for the order and the primary button, so they do not jump.
+function dashboardHub({models, lastModels = null, runs, gallery, jobs = [], images = null}) {
+  const basis = Array.isArray(models) ? models : lastModels;
   const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
-  const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
+  const fresh = Array.isArray(basis) && !basis.some(m => m.installed && m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
-  const known = Array.isArray(models);
+  const known = Array.isArray(basis);
   const start = fresh ? "models" : known && total === 0 ? "generate" : "";
-  const primary = fresh ? "models" : known ? "generate" : "train";
+  const primary = fresh ? "models" : "generate";
   const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 
   const download = jobs.find(job => job.kind === "download" && job.state === "running");
@@ -149,10 +151,12 @@ function renderDashboardHub() {
   const hub = dashboardHub(dashboardData);
   const intro = document.getElementById("dash-intro");
   if (intro) intro.textContent = hub.intro;
-  for (const name of hub.order) {
+  hub.order.forEach((name, index) => {
     const card = document.getElementById(`dash-card-${name}`);
-    if (!card) continue;
-    card.parentNode?.append(card);
+    if (!card) return;
+    // Move a card only when its place changed, so the poll keeps the focus.
+    const box = card.parentNode;
+    if (box && box.children[index] !== card) box.insertBefore(card, box.children[index] || null);
     const start = hub.start === name;
     card.classList.toggle("rec", start);
     card.querySelector(".n").textContent = start ? "Start here" : card.dataset.kicker;
@@ -160,7 +164,7 @@ function renderDashboardHub() {
     const button = card.querySelector(".btn");
     button.textContent = hub[name].cta;
     button.classList.toggle("primary", hub[name].primary);
-  }
+  });
 }
 
 function renderDashboardRunning() {
@@ -192,6 +196,7 @@ async function refreshDashboardHub(screen) {
   // Images in Generate's history; null when the list did not load.
   const images = Array.isArray(made?.jobs) ? made.jobs.filter(job => job.status === "succeeded").length : null;
   Object.assign(dashboardData, {models: Array.isArray(models) ? models : null, runs, gallery, images});
+  if (Array.isArray(models)) dashboardData.lastModels = models;
   renderDashboardHub();
 }
 
