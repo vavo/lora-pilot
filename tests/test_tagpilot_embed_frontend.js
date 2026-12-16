@@ -189,7 +189,7 @@ function autosave({fetchImpl, trigger = ''} = {}) {
   const dom = {};
   const el = id => dom[id] || (dom[id] = {hidden: true, textContent: '', classList: {toggle() {}}});
   const context = vm.createContext({
-    JSON, Map, Promise, Error, console: {error() {}}, clearTimeout: t => { if (t) t.cleared = true; },
+    plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, JSON, Map, Promise, Error, console: {error() {}}, clearTimeout: t => { if (t) t.cleared = true; },
     setTimeout: (fn, ms) => { if (ms === 50) return setTimeout(fn, 1); const t = {fn, cleared: false}; timers.push(t); return t; },
     SAVE_DELAY_MS: 600, currentTriggerWord: trigger, dataset: [{}],
     fetchWithTimeout: (url, options) => { const call = {url, body: JSON.parse(options.body)}; calls.push(call); return fetchImpl(call); },
@@ -240,7 +240,7 @@ test('a failed save shows "Not saved", keeps the item dirty and the host count, 
   const t = autosave({fetchImpl: async () => ({ok})});
   t.adapter.changed(item('typed')); t.fire();
   await settle();
-  assert.equal(t.dom['embed-save-text'].textContent, 'Not saved');
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
   assert.equal(t.dom['embed-save-retry'].hidden, false);
   assert.equal(t.adapter.unsaved(), 1);
   assert.equal(t.adapter.messages.at(-1).count, 1);
@@ -322,7 +322,7 @@ test('a timer that fires while a save runs and then fails does not hang saveAll'
   t.adapter.changed(it); t.fire();            // save 1 runs
   it.tags = 'two'; t.adapter.changed(it); t.fire(); // the timer fires while it runs and returns early
   await settle(); await settle();
-  assert.equal(t.dom['embed-save-text'].textContent, 'Not saved');
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
   const done = await Promise.race([t.adapter.saveAll(), new Promise(r => setTimeout(() => r('hang'), 1500))]);
   assert.equal(done, false);
   fail = false;
@@ -339,16 +339,17 @@ test('a late answer of dataset A changes nothing in dataset B, and a save keeps 
   t.adapter.changed(a); t.fire();
   assert.deepEqual(JSON.parse(JSON.stringify(t.calls[0].body)), {dataset: 'A', image: 'a.png', text: ''});
   name = 'B';
-  t.adapter.resetSaves();                       // dataset B opens
-  assert.equal(t.adapter.unsaved(), 0);
+  t.adapter.resetSaves();                       // dataset B opens; A's running save is parked
+  assert.equal(t.adapter.saves.size, 0);
   const b = item('b caption');
   t.adapter.changed(b);
   const before = t.adapter.messages.length;
   pending[0]({ok: false});                      // the answer of A arrives late, as a failure
   await settle();
-  assert.equal(t.adapter.unsaved(), 1, 'B keeps its own count');
-  assert.equal(t.dom['embed-save-text'].textContent, 'Saving…');
-  assert.equal(t.adapter.messages.slice(before).filter(m => m.count !== 1).length, 0);
+  assert.equal(t.adapter.saves.size, 1, 'B keeps its own entry');
+  assert.equal(t.adapter.unsaved(), 2, 'the failed A save stays counted as parked, for the host');
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saving…', 'B shows its own status, not A\'s failure');
+  assert.ok(before > 0);
 });
 
 test('a save is sent with the trigger word of its own dataset', async () => {
@@ -372,19 +373,39 @@ test('the frame loses its inline height when the viewport turns wide', () => {
   assert.match(source, /if \(!narrow\.matches\) iframe\.style\.height = ""/);
 });
 
-test('a failed save of dataset A is parked when B opens: B shows only its own status and count', async () => {
-  const t = autosave({fetchImpl: async () => ({ok: false})});
+test('a failed save of dataset A is parked when B opens: B is not told "All changes saved", and leaving still asks', async () => {
+  let ok = false;
+  const t = autosave({fetchImpl: async () => ({ok})});
   let name = 'A';
   t.adapter.datasetName = () => name;
   t.adapter.changed(item('a text')); t.fire();
   await settle();
-  assert.equal(t.dom['embed-save-text'].textContent, 'Not saved');
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
   name = 'B';
   t.adapter.resetSaves();
-  assert.equal(t.adapter.unsaved(), 0);
-  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
   assert.equal(t.adapter.parked.length, 1);
   assert.equal(t.adapter.parked[0].dataset, 'A');
+  assert.equal(t.adapter.unsaved(), 1, 'the host count includes the parked entry');
+  assert.equal(t.adapter.messages.at(-1).count, 1);
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saved · 1 caption of another dataset is not saved');
+  assert.equal(t.dom['embed-save-retry'].hidden, false);
+  ok = true;
+  assert.equal(await t.adapter.saveAll(), true, 'Retry sends the parked entry');
+  assert.equal(t.calls.at(-1).body.dataset, 'A');
+  assert.equal(t.adapter.unsaved(), 0);
+  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+});
+
+test('a server refusal shows its reason, shortened, with the whole text in the title', async () => {
+  const reason = 'A training run is using this dataset, so its captions cannot change now. Wait for it or stop it first.';
+  const t = autosave({fetchImpl: async () => ({ok: false})});
+  t.ctx.parseResponseError = async () => reason;
+  t.adapter.changed(item('x')); t.fire();
+  await settle();
+  const text = t.dom['embed-save-text'];
+  assert.match(text.textContent, /^Not saved: A training run is using this dataset/);
+  assert.ok(text.textContent.length < reason.length);
+  assert.equal(text.title, reason);
 });
 
 test('tagpilot:open saves first, a server refusal shows "Not saved"', () => {

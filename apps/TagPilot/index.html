@@ -1572,6 +1572,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             // one request at a time, and always with the newest text. A failed save stays dirty until Retry or the next change.
             saves: new Map(),
             parked: [], // not saved, from a dataset that is closed
+            parkedSends: [],
             lastDirty: -1,
 
             saveKey(item) {
@@ -1607,7 +1608,6 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 entry.timer = null;
                 entry.running = true;
                 this.saveState();
-                let saved = false;
                 try {
                     // A change during the request sets dirty again; the loop sends it next, so the last text lands last.
                     while (entry.dirty) {
@@ -1621,26 +1621,32 @@ Expected outcome is a human-readable continuous text consisting of several sente
                             entry.dirty = true;
                             throw error;
                         }
-                        if (this.saves.get(key) !== entry) return; // Another dataset is open now.
+                        if (this.saves.get(key) !== entry) { // Another dataset is open now: this one is saved, so it is no longer parked.
+                            this.parked = this.parked.filter(parked => parked !== entry);
+                            return;
+                        }
                     }
                     this.saves.delete(key);
-                    saved = true;
                 } catch (error) {
                     console.error('Caption save failed:', error);
                     entry.failed = true;
                     entry.error = error?.message || 'unknown error';
                 } finally {
                     entry.running = false;
-                    if (saved || this.saves.get(key) === entry) this.saveState();
+                    this.saveState();
                 }
             },
 
+            // Open images and the parked ones of another dataset: leaving the page asks while any is not saved.
             unsaved() {
-                return this.saves.size;
+                return this.saves.size + this.parked.length;
             },
 
             // Saves every waiting caption now and answers true when all of them are on disk.
             async saveAll() {
+                const parked = this.parked.splice(0);
+                parked.forEach(entry => this.sendParked(entry));
+                await Promise.all(this.parkedSends.splice(0));
                 for (const [key, entry] of this.saves) {
                     if (entry.running) continue;
                     entry.failed = false;
@@ -1648,7 +1654,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 }
                 while ([...this.saves.values()].some(entry => entry.running || entry.timer)) await new Promise(resolve => setTimeout(resolve, 50));
                 this.saveState();
-                return this.saves.size === 0;
+                return this.saves.size === 0 && this.parked.length === 0;
             },
 
             // Another dataset opens: nothing of the old one may save, count or show any more.
@@ -1666,9 +1672,11 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
             sendParked(entry) {
                 entry.parked = true;
-                fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                const done = fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})}, 30000)
-                    .then(response => { if (!response.ok) this.parked.push(entry); }, () => this.parked.push(entry));
+                    .then(response => { if (!response.ok) this.parked.push(entry); }, () => this.parked.push(entry))
+                    .then(() => this.saveState());
+                this.parkedSends.push(done);
             },
 
             // The page closes: send what is left with keepalive, so the browser finishes the requests.
@@ -1688,12 +1696,20 @@ Expected outcome is a human-readable continuous text consisting of several sente
             saveState() {
                 if (!this.embed) return;
                 const count = this.unsaved();
-                const failed = [...this.saves.values()].some(entry => entry.failed);
+                const failedEntry = [...this.saves.values()].find(entry => entry.failed);
+                const failed = Boolean(failedEntry);
+                const away = this.parked.length;
                 const box = document.getElementById('embed-save-status');
+                const text = document.getElementById('embed-save-text');
                 box.hidden = !dataset.length;
-                box.classList.toggle('bad', failed);
-                document.getElementById('embed-save-text').textContent = failed ? 'Not saved' : count ? 'Saving…' : 'All changes saved';
-                document.getElementById('embed-save-retry').hidden = !failed;
+                box.classList.toggle('bad', failed || away > 0);
+                // The server's reason shows short; the whole text is in the title.
+                const reason = failedEntry?.error ? String(failedEntry.error) : '';
+                const short = reason.length > 70 ? `${reason.slice(0, 67)}…` : reason;
+                const awayText = away && !(this.saves.size) ? `Saved · ${plural(away, 'caption')} of another dataset ${away === 1 ? 'is' : 'are'} not saved` : '';
+                text.textContent = failed ? (short ? `Not saved: ${short}` : 'Not saved') : this.saves.size ? 'Saving…' : awayText || 'All changes saved';
+                text.title = failed ? reason : awayText;
+                document.getElementById('embed-save-retry').hidden = !(failed || away > 0);
                 if (count !== this.lastDirty) {
                     this.lastDirty = count;
                     this.send({type: 'tagpilot:dirty', count});

@@ -118,3 +118,32 @@ test('a page that allows leaving lets the section load, already asked once', () 
 test('loadSection asks the page first, so Generate with this LoRA is covered too', () => {
   assert.match(main, /if \(currentSection && !checked && window\.beforeSectionLeave\?\.\(`#\$\{section\}`\) === false\) return false;/);
 });
+
+test('the real hook from lora-page.js survives main.js (script order of index.html): sidebar, typed #models and #loras/<other> ask', () => {
+  const html = fs.readFileSync('apps/Portal/static/index.html', 'utf8');
+  const order = [...html.matchAll(/<script src="\/js\/([a-z-]+\.js)/g)].map(m => m[1]);
+  assert.ok(order.indexOf('lora-page.js') < order.indexOf('main.js'), 'lora-page.js loads before main.js');
+  const lora = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
+  // main.js is run second, after lora-page.js has set the hook, with the page on its Captions stage and 2 unsaved captions.
+  const hook = lora.slice(lora.indexOf('  function leaving(hash)'), lora.indexOf('  window.loraPage = {show, hide};'));
+  const {ctx, loaded, go, replaced} = page('loras');
+  let asked = 0;
+  const run = code => vm.runInContext(code, ctx);
+  ctx.confirm = () => { asked++; return false; };
+  ctx.P = {stage: 'captions', unsaved: () => 2, item: {id: 'abc'}};
+  ctx.F = () => ({parseRoute: h => { const m = /^#loras\/(\w+)\/(\w+)/.exec(h); return m ? {view: 'item', id: m[1], stage: m[2]} : {view: 'list'}; }});
+  ctx.window.confirm = ctx.confirm;
+  run(hook.replace('window.beforeSectionLeave', 'window.beforeSectionLeave'));
+  // the order of index.html: the hook is set first, then main.js runs and must not erase it
+  const mainText = main.slice(main.indexOf('// A page may refuse to be left'));
+  assert.doesNotMatch(main, /window\.beforeSectionLeave\s*=\s*null/);
+  assert.equal(typeof ctx.window.beforeSectionLeave, 'function');
+  go('#models');
+  go('#loras/other/captions');
+  assert.equal(asked, 2);
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(replaced, ['#loras', '#loras']);
+  assert.equal(ctx.window.beforeSectionLeave('#models'), false, 'a sidebar click goes through loadSection, which asks the same hook');
+  assert.equal(asked, 3);
+  assert.ok(mainText.length > 0);
+});

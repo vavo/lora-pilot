@@ -259,8 +259,7 @@ function sectionOfHash(hash) {
 
 // Back, Forward, a bookmark or a typed hash: open the section that the hash names.
 // #loras/… and #datasets/… open that page of the section.
-// A page may refuse to be left (window.beforeSectionLeave answers false): the old hash returns and nothing else hears the change.
-window.beforeSectionLeave = null;
+// A page may refuse to be left: window.beforeSectionLeave (set by that page, never reset here) answers false. The old hash returns.
 window.addEventListener("hashchange", event => {
   if (window.beforeSectionLeave?.(location.hash) === false) {
     history.replaceState(null, "", new URL(event.oldURL).hash || `#${currentSection}`);
