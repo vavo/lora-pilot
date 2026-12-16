@@ -532,3 +532,28 @@ test('Illustration: a late pull answer after leaving the page does not navigate'
   answer(pull, {name: 'sdxl-base', state: 'running'}); await settle();
   assert.equal(B.went, null);
 });
+
+test('Illustration: a pull answer with state error, a strange 200 or a hang sets the note and still opens the LoRA', async () => {
+  for (const answerWith of [{name: 'sdxl-base', state: 'error', error: 'Disk full'}, 'ok', null, 'hang']) {
+    const B = boot();
+    await createIllustration(B);
+    const pull = pending(B.calls, '/api/models/sdxl-base/pull/start', 'POST')[0];
+    if (answerWith === 'hang') { await new Promise(r => setTimeout(r, 15100)); }
+    else answer(pull, answerWith);
+    await settle();
+    assert.ok(B.went && B.went.startsWith(`#loras/${A}`), `${JSON.stringify(answerWith)}: ${B.went}`);
+    assert.match(B.ctx.pendingLorasNote, /did not start to download/, JSON.stringify(answerWith));
+    if (answerWith === 'hang') assert.match(B.ctx.pendingLorasNote, /did not answer in time/);
+    B.ctx.pendingLorasNote = null;
+  }
+});
+
+test('New LoRA: an unknown installed state says "Checked when you create", never "Downloads"', async () => {
+  const B = boot(); B.ctx.formatBytes = n => n + ' B';
+  await openNew(B);
+  for (const c of pending(B.calls, '/api/training/base-models')) answer(c, {models: [{id: 'sdxl-base', label: 'SDXL base', installed: null}, {id: 'realvisxl-v5', label: 'R', installed: true}]});
+  await settle();
+  B.root.find(n => n.getAttribute && n.getAttribute('data-base-card') === 'illustration').click(); await settle();
+  assert.match(B.root.textContent, /Checked when you create/);
+  assert.doesNotMatch(B.root.textContent, /ownloads when you create/);
+});

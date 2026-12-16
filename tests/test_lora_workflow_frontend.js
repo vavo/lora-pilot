@@ -227,7 +227,7 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
   const page = file('js/lora-page.js');
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 38);
+  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 39);
   assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
@@ -436,6 +436,28 @@ test('the Runs check says Downloading while a pull of the base model runs', () =
   const pf = {conflicts: [], missing: []};
   const card = pull => L.checkCards({...it, base_model: 'base-a'}, pf, bases, null, '', pull).find(c => c.id === 'base');
   assert.equal(card(null).title, 'A model file is missing');
-  assert.equal(card({name: 'base-a', progress_pct: 41.6}).title, 'Downloading the base model…');
-  assert.match(card({name: 'base-a', progress_pct: 41.6}).text, /42%/);
+  const run = {name: 'base-a', state: 'running', progress_pct: 41.6};
+  assert.equal(card(run).title, 'Downloading the base model…');
+  assert.match(card(run).text, /42%/);
+  // A pull of another model, or a pull that ended, is not "Downloading".
+  assert.equal(card({...run, name: 'other'}).title, 'A model file is missing');
+  assert.equal(card({...run, state: 'done'}).title, 'A model file is missing');
+  const failed = card({...run, state: 'error', error: 'No space left'});
+  assert.equal(failed.title, 'The base model did not download');
+  assert.match(failed.text, /No space left.*Get it in Models/);
+});
+
+test('too few images lock Runs even when every image has a caption, unless the LoRA has runs', () => {
+  const few = item({dataset_info: {...full, images: 8, captioned_images: 8}});
+  assert.deepEqual(state(few, 'train'), {state: 'locked', text: 'Locked', reason: 'Add 2 more images first.', to: 'dataset'});
+  assert.equal(state(item({dataset_info: {...full, images: 10, captioned_images: 10}}), 'train').state, 'current');
+  assert.equal(state(item({dataset_info: {...full, images: 8, captioned_images: 8}, run_count: 1}), 'train').state, 'current');
+  assert.equal(state(item({dataset_info: {...full, images: 8, captioned_images: 8}, status: 'training', latest_run: {status: 'running'}}), 'train').state, 'current');
+  assert.equal(L.PHOTO_MIN, 10);
+  assert.match(L.countNote(6), /add more photos before captions/);
+});
+
+test('the next step says "1 more photo" in the singular', () => {
+  assert.equal(L.nextStep(item({dataset_info: {...full, images: 9, captioned_images: 9}})).label, 'Add 1 more photo');
+  assert.equal(L.nextStep(item({dataset_info: {...full, images: 8, captioned_images: 8}})).label, 'Add 2 more photos');
 });
