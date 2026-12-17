@@ -166,7 +166,7 @@ window.loraPhotosStage = function (core) {
     }
     function line() {
       const parts = window.loraFlowLogic.usedParts(others());
-      return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name)}),
+      return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name), title: dsLabel(name)}),
         parts.length ? h("span", {}, "· also used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : null,
         h("span", {class: "lw-sp"}),
         o.onChange ? h("button", {type: "button", class: "btn lp-quiet", text: "Change dataset", on: {click: o.onChange}}) : null,

@@ -24,6 +24,15 @@ from apps.Portal.mcp_server.store import Store
 from apps.Portal.services.training_runs import TrainingRuns
 
 
+def popen_here():
+    """Patch Popen for this thread only. Portal's telemetry sampler thread may run nvidia-smi meanwhile."""
+    here, real = threading.get_ident(), subprocess.Popen
+    launch = Mock()
+    def popen(*args, **kwargs):
+        return launch(*args, **kwargs) if threading.get_ident() == here else real(*args, **kwargs)
+    return patch('subprocess.Popen', side_effect=popen), launch
+
+
 class Immediate:
     def submit(self, function, *args):
         function(*args)
@@ -115,7 +124,8 @@ class OperationsTests(Workspace):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(image.stat().st_nlink, 1)
         self.queue.mcp_conflicts = lambda: []
-        with patch('apps.Portal.services.training_performance.sample'), patch('subprocess.Popen') as launch:
+        popen, launch = popen_here()
+        with patch('apps.Portal.services.training_performance.sample'), popen:
             self.queue.tick()
             launch.assert_not_called()
         self.assertEqual(self.queue.get(run['id'])['status'], 'failed')
@@ -153,7 +163,8 @@ class OperationsTests(Workspace):
             with self.subTest(path=path.name):
                 original = path.read_bytes()
                 path.write_bytes(original + b'changed')
-                with patch('subprocess.Popen') as launch, self.assertRaises(Rejected):
+                popen, launch = popen_here()
+                with popen, self.assertRaises(Rejected):
                     self.execution.launch(run, io.BytesIO())
                 launch.assert_not_called()
                 path.write_bytes(original)
