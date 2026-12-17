@@ -1,9 +1,11 @@
 import base64
 import io
 import json
+import os
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -455,6 +457,24 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         self.save(text=" ")
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
         self.assertEqual(self.count(), 0)
+
+    def test_old_spelling_that_names_the_new_caption_is_kept(self):
+        # On a case-insensitive filesystem (macOS, Windows) a.TXT and the new a.txt are one entry.
+        # A hard link gives the same identity here, so the test also fails on case-sensitive CI.
+        (self.root / "a.TXT").write_text("old")
+        (self.root / "a.Caption").write_text("older")
+        real_replace = portal_app.os.replace
+
+        def replace_then_alias(source, target):
+            real_replace(source, target)
+            os.unlink(self.root / "a.TXT")
+            os.link(target, self.root / "a.TXT")
+
+        with mock.patch.object(portal_app.os, "replace", replace_then_alias):
+            self.save(text="new text")
+        self.assertEqual((self.root / "a.txt").read_text(), "new text")
+        self.assertEqual((self.root / "a.TXT").read_text(), "new text")
+        self.assertFalse((self.root / "a.Caption").exists())
 
     def test_lone_surrogate_answers_400(self):
         self.refused(400, text="\ud800x")

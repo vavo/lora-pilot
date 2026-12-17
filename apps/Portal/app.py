@@ -2136,8 +2136,14 @@ def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) 
                 if os.path.lexists(temp):
                     os.unlink(temp)
             # The one file that holds the caption now is a.txt; an old copy in another case or kind goes.
+            # Compare by identity, not by name: on a case-insensitive filesystem a.TXT names the new a.txt.
+            kept = os.lstat(sidecar)
             for path in sidecars:
-                if path != sidecar and os.path.lexists(path):
+                try:
+                    old = os.lstat(path)
+                except FileNotFoundError:
+                    continue
+                if (old.st_dev, old.st_ino) != (kept.st_dev, kept.st_ino):
                     os.unlink(path)
         else:
             for path in sidecars:
