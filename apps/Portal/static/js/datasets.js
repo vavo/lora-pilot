@@ -21,7 +21,7 @@ window.stopDatasets = function () { window.datasetPage?.hide(); const dialog = d
 window.datasetsOpen = function (hash) {
   if (datasetsScreen?.active && document.getElementById("dp-root")) { if (location.hash === hash) applyDatasetsRoute(); else location.hash = hash; return; }
   window.pendingDatasetsRoute = hash;
-  history.replaceState(null, "", hash);  // loadSection keeps a "#datasets/…" hash.
+  history.pushState(null, "", hash);  // loadSection keeps a "#datasets/…" hash. Back returns to the section before.
   window.loadSection("datasets");
 };
 // The list, or the page of one dataset (#datasets/<folder>, #datasets/<folder>/captions).

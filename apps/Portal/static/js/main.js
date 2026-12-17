@@ -171,6 +171,13 @@ async function loadSection(section) {
   if (section === "storage") { window.pendingSettingsTab = "storage"; section = "settings"; }
   if (section === "mediapilot") section = "gallery";
   if (typeof section !== "string" || !Object.hasOwn(viewMap, section)) section = "dashboard";
+  // A move to another section adds a history entry, so Back and Forward return to it. The first page load adds none,
+  // and a hash that names no section (an empty one on the first load) is replaced, so Back never stops on it.
+  if (currentSection && sectionOfHash(location.hash) !== section) history[sectionOfHash(location.hash) ? "pushState" : "replaceState"](null, "", `#${section}`);
+  // A route for a section that the user left before it loaded must not open later.
+  if (section !== "settings") window.pendingSettingsTab = null;
+  if (section !== "loras") window.pendingLorasRoute = null;
+  if (section !== "datasets") window.pendingDatasetsRoute = null;
   activeScreen?.dispose();
   const screen = window.createScreenLifecycle();
   activeScreen = screen;
@@ -242,10 +249,28 @@ contentEl?.addEventListener("click", async event => {
   if (mounted && control.dataset.openBuilder !== undefined) { document.getElementById('db-fold')?.setAttribute('open', ''); document.getElementById('db-open')?.click(); }
 });
 
-// Back and Forward between a LoRA page and another section: #loras/… opens the LoRAs section with that route.
+// The section that a hash names, or null. "#storage" is Settings, "#mediapilot" is the Gallery.
+function sectionOfHash(hash) {
+  const name = String(hash || "").slice(1).split(/[/?]/)[0].replace(/^mediapilot$/, "gallery");
+  return name === "storage" ? "settings" : sections.includes(name) ? name : null;
+}
+
+// Back, Forward, a bookmark or a typed hash: open the section that the hash names.
+// #loras/… and #datasets/… open that page of the section.
 window.addEventListener("hashchange", () => {
-  if (currentSection !== "loras" && /^#loras\//.test(location.hash)) { window.pendingLorasRoute = location.hash; loadSection("loras"); }
-  if (/^#datasets(\/|$)/.test(location.hash)) { if (currentSection === "datasets") window.datasetsRoute?.(); else if (location.hash !== "#datasets") { window.pendingDatasetsRoute = location.hash; loadSection("datasets"); } }
+  const section = sectionOfHash(location.hash);
+  if (!section) return;
+  // While the LoRAs or Datasets section still loads, its route is not read yet: the newest hash replaces it.
+  if (section === "loras") { if (currentSection !== "loras") { window.pendingLorasRoute = location.hash; loadSection("loras"); } else if (window.pendingLorasRoute) window.pendingLorasRoute = location.hash; return; }
+  if (section === "datasets") {
+    if (currentSection !== "datasets") { if (location.hash !== "#datasets") window.pendingDatasetsRoute = location.hash; loadSection("datasets"); }
+    else if (window.pendingDatasetsRoute) window.pendingDatasetsRoute = location.hash;
+    else window.datasetsRoute?.();
+    return;
+  }
+  if (section === currentSection) return;
+  if (location.hash === "#storage") window.pendingSettingsTab = "storage";
+  loadSection(section);
 });
 
 // expose for other modules

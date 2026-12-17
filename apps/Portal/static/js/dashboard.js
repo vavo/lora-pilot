@@ -2,7 +2,7 @@ let dashboardScreen = null;
 const DASHBOARD_POLL_MS = 8000;
 const DASHBOARD_HUB_POLL_MS = 15000;
 // What the hub shows now: the last answer of each API (null: not known) and the tray's running jobs.
-const dashboardData = {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []};
+const dashboardData = {telemetry: null, runpod: null, models: null, lastModels: null, runs: null, gallery: null, images: null, jobs: []};
 
 window.stopDashboard = function () {
   dashboardScreen?.dispose();
@@ -17,7 +17,7 @@ window.initDashboard = async function (screen = window.createScreenLifecycle()) 
   const status = document.getElementById("telemetry-status");
   const content = document.getElementById("telemetry-content");
   if (!status || !content) return;
-  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, runs: null, gallery: null, images: null, jobs: []});
+  Object.assign(dashboardData, {telemetry: null, runpod: null, models: null, lastModels: null, runs: null, gallery: null, images: null, jobs: []});
 
   applyShutdownDefaults();
   bindShutdownInputs();
@@ -87,19 +87,25 @@ function dashboardHardware(telemetry, runpod) {
   return cells;
 }
 
-// The four workflow cards. `start` names the one that gets "Start here": a base model first, then a first LoRA.
-function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
-  const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
-  const fresh = Array.isArray(models) && !installed.some(m => m.type === "checkpoint");
+// The four workflow cards. A base model comes first on a fresh box. After that Generate leads, because most people generate.
+// `start` names the card that gets "Start here". `order` is the card order. Only one card is primary.
+// `lastModels` is the last good model list. One failed poll uses it for the order and the primary button, so they do not jump.
+function dashboardHub({models, lastModels = null, runs, gallery, jobs = [], images = null}) {
+  const basis = Array.isArray(models) ? models : lastModels;
+  // Base and helper models, like the Models page: LoRAs are counted apart there.
+  const ready = window.modelCount(models);
+  const fresh = Array.isArray(basis) && !basis.some(m => m.installed && m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
-  const start = fresh ? "models" : total === 0 ? "train" : "";
+  const known = Array.isArray(basis);
+  const start = fresh ? "models" : known && total === 0 ? "generate" : "";
+  const primary = fresh ? "models" : "generate";
   const gb = bytes => `${(bytes / 1e9).toFixed(1)} GB`;
 
   const download = jobs.find(job => job.kind === "download" && job.state === "running");
   const suggested = Array.isArray(models) ? models.find(m => m.name === "realvisxl-v5" && m.expected_size_bytes) : null;
   const modelState = download ? `Downloading${Number.isFinite(download.progress) ? ` · ${Math.round(download.progress)}%` : ""}`
     : !Array.isArray(models) ? "Status unavailable"
-    : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
+    : ready.length ? `${ready.length} model${ready.length > 1 ? "s" : ""} ready · ${gb(ready.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
     : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
 
   const running = jobs.filter(job => job.kind === "generate").length;
@@ -115,10 +121,11 @@ function dashboardHub({models, runs, gallery, jobs = [], images = null}) {
   return {
     intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",
     start,
-    generate: {state: generateState, cta: "Open Generate", primary: false},
-    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: start !== "models"},
+    order: fresh ? ["models", "generate", "train", "gallery"] : ["generate", "train", "gallery", "models"],
+    generate: {state: generateState, cta: "Open Generate", primary: primary === "generate"},
+    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: primary === "train"},
     gallery: {state: Number.isFinite(gallery?.total) ? (gallery.total ? `${gallery.total.toLocaleString("en-US")} file${gallery.total === 1 ? "" : "s"}` : "No images yet") : "Status unavailable", cta: "Open gallery", primary: false},
-    models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: start === "models"},
+    models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: primary === "models"},
   };
 }
 
@@ -145,17 +152,20 @@ function renderDashboardHub() {
   const hub = dashboardHub(dashboardData);
   const intro = document.getElementById("dash-intro");
   if (intro) intro.textContent = hub.intro;
-  for (const name of ["generate", "train", "gallery", "models"]) {
+  hub.order.forEach((name, index) => {
     const card = document.getElementById(`dash-card-${name}`);
-    if (!card) continue;
-    const start = hub.start === (name === "train" ? "train" : name);
+    if (!card) return;
+    // Move a card only when its place changed, so the poll keeps the focus.
+    const box = card.parentNode;
+    if (box && box.children[index] !== card) box.insertBefore(card, box.children[index] || null);
+    const start = hub.start === name;
     card.classList.toggle("rec", start);
     card.querySelector(".n").textContent = start ? "Start here" : card.dataset.kicker;
     card.querySelector(".st").textContent = hub[name].state;
     const button = card.querySelector(".btn");
     button.textContent = hub[name].cta;
     button.classList.toggle("primary", hub[name].primary);
-  }
+  });
 }
 
 function renderDashboardRunning() {
@@ -187,6 +197,7 @@ async function refreshDashboardHub(screen) {
   // Images in Generate's history; null when the list did not load.
   const images = Array.isArray(made?.jobs) ? made.jobs.filter(job => job.status === "succeeded").length : null;
   Object.assign(dashboardData, {models: Array.isArray(models) ? models : null, runs, gallery, images});
+  if (Array.isArray(models)) dashboardData.lastModels = models;
   renderDashboardHub();
 }
 
