@@ -485,6 +485,24 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         self.assertEqual((self.root / "a.txt").read_text(), "new text")
         self.assertEqual(self.count(), 1)
 
+    def test_a_failed_rename_to_lowercase_keeps_the_caption_and_leaves_no_temp_file(self):
+        (self.root / "a.TXT").write_text("old")
+        real_replace = portal_app.os.replace
+        alias = str(self.root / "a.TXT")
+        calls = []
+
+        def replace(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                # The save: keep the old spelling, as a case-insensitive filesystem does.
+                return real_replace(source, alias if target == str(self.root / "a.txt") else target)
+            raise PermissionError("locked")
+
+        with mock.patch.object(portal_app.os, "replace", replace):
+            self.refused(500, text="new text")
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.TXT", "a.png"])
+        self.assertEqual((self.root / "a.TXT").read_text(), "new text")
+
     def test_both_counts_agree_after_save_and_clear_for_every_spelling(self):
         for spelling in ("a.txt", "a.TXT", "a.Txt", "a.caption", "a.Caption", "a.CAPTION"):
             with self.subTest(spelling=spelling):

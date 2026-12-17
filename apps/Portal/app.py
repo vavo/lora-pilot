@@ -2150,7 +2150,11 @@ def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) 
                     raise OSError(f"{target} is missing after the save")
                 fd, temp = tempfile.mkstemp(dir=folder, prefix=".caption-", suffix=".tmp")
                 os.close(fd)
-                os.replace(os.path.join(folder, alias), temp)
+                try:
+                    os.replace(os.path.join(folder, alias), temp)
+                except OSError:
+                    os.unlink(temp)
+                    raise
                 try:
                     os.replace(temp, sidecar)
                 except OSError:
