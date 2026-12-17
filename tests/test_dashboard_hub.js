@@ -19,7 +19,7 @@ function load() {
   const context = vm.createContext({document, Intl, Number, Math, console, setTimeout, clearTimeout, AbortController, DOMException, URL});
   Object.assign(context, window);
   context.window = context;
-  for (const file of ['screen-lifecycle', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
+  for (const file of ['screen-lifecycle', 'model-catalog', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
   return {context, elements, listeners, requests, emit: items => [...(listeners.get('workspace-activity') || [])].forEach(fn => fn({detail: {items}}))};
 }
 
@@ -35,17 +35,19 @@ test('Start here: a fresh box starts with Models', () => {
   const hub = context.dashboardHub({models: [], runs: runs()});
   assert.equal(hub.start, 'models');
   assert.deepEqual(primaries(hub), ['models']);
+  assert.deepEqual([...hub.order], ['models', 'generate', 'train', 'gallery']);
   assert.equal(hub.models.cta, 'Get a base model');
   assert.match(hub.intro, /^Welcome\. Nothing works without a base model/);
   // A LoRA file alone is not a base model.
   assert.equal(context.dashboardHub({models: [model('x-lora', 'lora')], runs: runs()}).start, 'models');
 });
 
-test('Start here: a base model and no training runs points at Train a LoRA', () => {
+test('Start here: a base model and no training runs points at Generate, which comes first', () => {
   const {context} = load();
   const hub = context.dashboardHub({models: [model('base', 'checkpoint')], runs: runs()});
-  assert.equal(hub.start, 'train');
-  assert.deepEqual(primaries(hub), ['train']);
+  assert.equal(hub.start, 'generate');
+  assert.deepEqual(primaries(hub), ['generate']);
+  assert.deepEqual([...hub.order], ['generate', 'train', 'gallery', 'models']);
   assert.equal(hub.train.cta, 'Train a LoRA');
   assert.equal(hub.intro, 'Your GPU box at a glance, and where to go next.');
 });
@@ -54,7 +56,8 @@ test('with a base model and runs there is no Start here and exactly one primary 
   const {context} = load();
   const hub = context.dashboardHub({models: [model('base', 'checkpoint')], runs: runs('running', 'succeeded', 'succeeded')});
   assert.equal(hub.start, '');
-  assert.deepEqual(primaries(hub), ['train']);
+  assert.deepEqual(primaries(hub), ['generate']);
+  assert.equal(hub.generate.cta, 'Open Generate');
   assert.equal(hub.train.state, '3 runs · 1 training · 2 succeeded');
   assert.equal(hub.train.cta, 'Open LoRAs');
 });
@@ -94,10 +97,15 @@ test('card state lines use real numbers only', () => {
   assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).models.state, 'None yet');
   assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).gallery.state, 'Status unavailable');
   const ready = context.dashboardHub({models: [model('a', 'checkpoint', 2e9), model('b', 'lora', 5e8), model('c', 'vae', 1e9, false)], runs: runs()});
-  assert.equal(ready.models.state, '2 models ready · 2.5 GB');
+  // LoRAs are not counted as models here; the Models page counts them apart.
+  assert.equal(ready.models.state, '1 model ready · 2.0 GB');
   const busy = context.dashboardHub({models: [], runs: runs(), jobs: [{kind: 'download', state: 'running', progress: 41.6}]});
   assert.equal(busy.models.state, 'Downloading · 42%');
   assert.equal(context.dashboardHub({models: null, runs: null}).start, '');
+  // With no model list ever known, Generate is first and primary.
+  const unknown = context.dashboardHub({models: null, runs: null});
+  assert.deepEqual(primaries(unknown), ['generate']);
+  assert.equal(unknown.order[0], 'generate');
 });
 
 test('Running now renders from the tray hook without a request of its own and stops after dispose', async () => {
@@ -118,4 +126,60 @@ test('Running now renders from the tray hook without a request of its own and st
   emit([{id: 'x', kind: 'training', label: 'Late', state: 'running'}]);
   assert.equal(elements.get('dash-running-title').textContent, 'Nothing running');
   assert.equal(requests.some(url => url.includes('/api/activity')), false);
+});
+
+test('a poll with the same order moves no card, so focus stays; a changed order moves only what differs', () => {
+  const {context} = load();
+  const stub = () => ({textContent: '', classList: {toggle() {}}});
+  const box = {children: [], moves: 0, activeElement: null, insertBefore(card, ref) {
+    this.moves++; const had = this.activeElement === card;
+    this.children = this.children.filter(c => c !== card);
+    this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, card);
+    if (had) this.activeElement = null; }};  // a real browser drops focus when a node moves
+  for (const name of ['models', 'generate', 'train', 'gallery']) {
+    const card = context.document.getElementById(`dash-card-${name}`);
+    card.parentNode = box; card.dataset = {kicker: 'x'}; card.querySelector = stub; box.children.push(card);
+  }
+  const ids = () => box.children.map(c => c.id.replace('dash-card-', ''));
+  const render = fixture => { context.fixture = fixture; vm.runInContext('Object.assign(dashboardData, fixture); renderDashboardHub();', context); };
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  assert.deepEqual(ids(), ['generate', 'train', 'gallery', 'models']);
+  box.activeElement = box.children[0];
+  const moved = box.moves;
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  render({models: [model('base', 'checkpoint')], runs: runs('succeeded')});
+  assert.equal(box.moves, moved);
+  assert.equal(box.activeElement, box.children[0]);
+  // The box loses its model: the order flips and only then do cards move.
+  render({models: [], lastModels: null, runs: runs()});
+  assert.deepEqual(ids(), ['models', 'generate', 'train', 'gallery']);
+  assert.ok(box.moves > moved);
+});
+
+test('one failed models read keeps the last known order', () => {
+  const {context} = load();
+  const lastModels = [model('base', 'checkpoint')];
+  assert.deepEqual([...context.dashboardHub({models: null, lastModels, runs: runs()}).order], ['generate', 'train', 'gallery', 'models']);
+  assert.equal(context.dashboardHub({models: null, lastModels: [], runs: runs()}).order[0], 'models');
+  assert.equal(context.dashboardHub({models: null, lastModels: [], runs: runs()}).models.primary, true);
+  // The primary button always sits on the first card.
+  for (const args of [{models: null}, {models: []}, {models: [model('b', 'checkpoint')]}, {models: null, lastModels: []}]) {
+    const hub = context.dashboardHub({...args, runs: runs()});
+    assert.deepEqual(primaries(hub), [hub.order[0]]);
+  }
+});
+
+test('the Dashboard and the Models page count the same models from the same list', () => {
+  const {context} = load();
+  const list = [model('a', 'checkpoint', 2e9), model('v', 'vae', 1e9), model('l', 'lora', 5e8), model('n', 'checkpoint', 1e9, false)];
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/models.js', 'utf8'), context);
+  const page = context.modelsLogic.installedSummary(list, [{path: 'checkpoints/x.safetensors'}]);
+  assert.equal(page.models, 2);
+  assert.equal(context.dashboardHub({models: list, runs: runs()}).models.state, `${page.models} models ready · 3.0 GB`);
+  assert.equal(context.modelsLogic.ledeText(list, true, [{path: 'checkpoints/x.safetensors'}]), '2 models · 1 LoRA · 1 other file');
+});
+
+test('a failed models request shows no count on the Dashboard', () => {
+  const {context} = load();
+  assert.equal(context.dashboardHub({models: null, runs: runs()}).models.state, 'Status unavailable');
 });

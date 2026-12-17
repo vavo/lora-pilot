@@ -46,7 +46,8 @@
   const captionsDone = item => hasImages(item) && info(item).captioned_images === info(item).images;
   const PHOTO_MIN = 10;
   // A LoRA asks for more photos only before its first run: one that has trained keeps its run and checkpoint steps.
-  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !runActive(item) && !hasCheckpoint(item) && !(item.run_count > 0) && !(item.checkpoint_count > 0);
+  const hadRuns = item => runActive(item) || hasCheckpoint(item) || item.run_count > 0 || item.checkpoint_count > 0;
+  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !hadRuns(item);
   const runActive = item => item.status === "training" || ACTIVE_RUN.includes(item.latest_run?.status);
   const hasCheckpoint = item => !!item.checkpoint && item.status !== "empty" && item.status !== "failed";
   const chosen = item => !!item.checkpoint?.chosen;
@@ -66,13 +67,17 @@
     else if (fewPhotos(item)) out.dataset = {state: "warn", text: `${plural(i.images, "image", "images")}, add ${PHOTO_MIN - i.images}+`};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
-    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
+    // A locked state has "to": the stage whose work unlocks it. The locked view and its button use it.
+    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first.", to: "dataset"};
+    else if (fewPhotos(item)) out.captions = {state: "locked", text: "Locked", reason: `Add ${PHOTO_MIN - i.images} more ${PHOTO_MIN - i.images === 1 ? "image" : "images"} first.`, to: "dataset"};
     else if (captionsDone(item)) out.captions = {state: "done", text: `${i.captioned_images} captioned`};
     else if (i.captioned_images === 0) out.captions = {state: "current", text: "Ready to caption"};
     else out.captions = {state: "warn", text: `${uncaptioned(item)} without a caption`};
 
     const run = item.latest_run;
-    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: datasetError(item) || "Caption every image first."};
+    // Too few images lock Runs too, even when every image has a caption. Same rule as Captions.
+    if (hasImages(item) && fewPhotos(item)) out.train = {state: "locked", text: "Locked", reason: out.captions.reason, to: "dataset"};
+    else if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = out.captions.state === "locked" ? {state: "locked", text: "Locked", reason: out.captions.reason, to: "dataset"} : {state: "locked", text: "Locked", reason: "Caption every image first.", to: "captions"};
     else if (runActive(item)) {
       const p = run?.progress;
       out.train = {state: "current", text: run?.status === "queued" ? "Waiting in the queue" : p != null ? `Training ${Math.round(p)}%` : "Starting training"};
@@ -82,7 +87,7 @@
     else if (run && ["stopped", "cancelled"].includes(run.status)) out.train = {state: "current", text: "Last run stopped"};
     else out.train = {state: "current", text: "Ready to start"};
 
-    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first."};
+    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first.", to: "train"};
     else if (testActive(item)) out.test = {state: "current", text: "Testing…"};
     else if (item.test?.status === "succeeded") out.test = {state: "done", text: "Tested"};
     else if (item.test?.status === "failed" || item.test?.status === "unavailable") out.test = {state: "warn", text: "Last test failed"};
@@ -90,8 +95,8 @@
     else out.test = {state: chosen(item) ? "current" : "todo", text: "Not tested yet"};
     // Images that are still being made hold back Captions and Runs, until the dataset is saved.
     if (builderOwns(item)) {
-      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
-      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
+      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
+      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
     }
     return out;
   }
@@ -109,7 +114,7 @@
     if (builderOwns(item)) return buildNext(item);
     if (item.builder?.error && !item.dataset) return {label: "Check the build", stage: "dataset"};
     if (datasetError(item)) return {label: "Check the dataset", stage: "dataset"};
-    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more photos` : "Add photos", stage: "dataset"};
+    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more ${PHOTO_MIN - info(item).images === 1 ? "photo" : "photos"}` : "Add photos", stage: "dataset"};
     if (!item.dataset || !hasImages(item)) return {label: "Add a dataset", stage: "dataset"};
     if (!captionsDone(item)) { const n = uncaptioned(item); return {label: `Caption ${plural(n, "image", "images")}`, stage: "captions"}; }
     if (runActive(item)) return {label: "Watch the run", stage: "train"};
@@ -367,7 +372,7 @@
   // ---- The job request ----
   const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const countProblem = n => Number.isInteger(Number(n)) && Number(n) >= 4 && Number(n) <= 100 && String(n).trim() !== "" ? "" : "Use a whole number from 4 to 100.";
-  const countNote = n => !countProblem(n) && Number(n) < 10 ? "Fewer than 10 images rarely teach a LoRA well. You can still make them." : "";
+  const countNote = n => !countProblem(n) && Number(n) < PHOTO_MIN ? `Fewer than ${PHOTO_MIN} images rarely teach a LoRA well. You then add more photos before captions.` : "";
   const slugName = text => String(text || "").normalize("NFKD").replace(/[^\x00-\x7F]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 60).toLowerCase();
   // The dataset name: the LoRA's output slug, then _2, _3 … while a dataset of that name exists. taken holds names without the "1_" prefix.
   function buildName(item, taken) {
@@ -444,7 +449,7 @@
     return out;
   }
   // The small check cards above Start. Each one: {id, tone: ok|warn|wait, title, text}.
-  function checkCards(item, preflight, baseModels, gpu, error) {
+  function checkCards(item, preflight, baseModels, gpu, error, pull) {
     const cards = [];
     if (error) cards.push({id: "gpu", tone: "warn", title: "Checks did not load", text: error});
     else if (!preflight) cards.push({id: "gpu", tone: "wait", title: "Checking the GPU…", text: ""});
@@ -455,7 +460,12 @@
       const base = (baseModels || []).find(m => m.id === item.base_model);
       const missing = preflight.missing || [];
       const names = missing.map(m => m.model_name || m.key).filter(Boolean);
-      cards.push(missing.length || (base && !base.installed)
+      const mine = base && !base.installed && pull && pull.name === base.id ? pull : null;
+      cards.push(mine && ["running", "queued"].includes(mine.state)
+        ? {id: "base", tone: "wait", title: "Downloading the base model…", text: `${base.label}${Number.isFinite(mine.progress_pct) ? ` · ${Math.round(mine.progress_pct)}%` : ""}`}
+        : mine && mine.state === "error"
+        ? {id: "base", tone: "warn", title: "The base model did not download", text: `${base.label}. ${mine.error || mine.last_line || "The download stopped."} Get it in Models.`}
+        : missing.length || (base && !base.installed)
         ? {id: "base", tone: "warn", title: "A model file is missing", text: `${names.length ? names.join(", ") : base?.label || "A required file"}. Download it in Models.`}
         : {id: "base", tone: "ok", title: "Base model is downloaded", text: base?.label || "Required model files found"});
     }
@@ -611,7 +621,7 @@
   }
 
   window.loraFlowLogic = {usedParts, usedText, pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
-    newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
+    newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, PHOTO_MIN, hadRuns, fewPhotos, currentStage, defaultStage, landingStage,
     nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages, samplesValid,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
     suggestionPrompt, testProblem, testImagePath, gallerySaveError, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,

@@ -11,7 +11,7 @@
   const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   const previewUrl = (dataset, file) => `/api/datasets/${enc(dataset)}/preview?file=${enc(file)}`;
-  const MIN = 10;
+  const MIN = window.loraFlowLogic.PHOTO_MIN;
   const BUILD_FOLDER = /^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // BuildSpec.dataset on the server: <repeats>_<name>.
   // The folder a job saves into: its exact folder, or 1_<name> for a job that has none (destination() on the server).
   const jobFolder = spec => typeof spec?.dataset === "string" ? spec.dataset : typeof spec?.name === "string" ? `1_${spec.name}` : null;
