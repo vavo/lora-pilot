@@ -757,6 +757,12 @@ _DATASET_ZIP_ROOT = WORKSPACE_ROOT / "datasets" / "ZIPs"
 _OUTPUT_ROOT = WORKSPACE_ROOT / "outputs"
 
 
+def _dataset_caption_stem(filename: str) -> Optional[str]:
+    """The image stem a caption file belongs to (a.txt, a.TXT, a.Caption), or None. The one rule for every caption read."""
+    stem, ext = os.path.splitext(filename)
+    return stem if ext.lower() in _DATASET_TAG_EXTS else None
+
+
 def _scan_dataset_dir(dataset_dir: Path) -> DatasetEntry:
     images = 0
     size_bytes = 0
@@ -786,7 +792,7 @@ def _scan_dataset_dir(dataset_dir: Path) -> DatasetEntry:
                             image_stems.append(relative.with_suffix("").as_posix())
                             if len(preview_files) < 3:
                                 preview_files.append(relative.as_posix())
-                        elif suffix in _DATASET_TAG_EXTS and stat_result.st_size > 0:
+                        elif _dataset_caption_stem(entry.name) is not None and stat_result.st_size > 0:
                             has_tags = True
                             relative = Path(entry.path).relative_to(dataset_dir)
                             caption_stems.add(relative.with_suffix("").as_posix())
@@ -1522,8 +1528,8 @@ _DATASET_BUSY_DETAIL = "A training run is using this dataset. Wait for it or sto
 def _dataset_captions_by_stem(filenames):
     captions = {}
     for filename in filenames:
-        stem, ext = os.path.splitext(filename)
-        if ext == ".txt" or ext.lower() == ".caption":
+        stem = _dataset_caption_stem(filename)
+        if stem is not None:
             captions.setdefault(stem, []).append(filename)
     return captions
 
@@ -2122,8 +2128,7 @@ def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) 
         if entry != os.path.basename(image_path) and entry_ext.lower() in _DATASET_IMAGE_EXTS and entry_stem == stem:
             raise HTTPException(status_code=409, detail=f"{os.path.basename(image_path)} and {entry} share the caption file {stem}.txt")
     # Every sidecar of this stem in any letter case (a.TXT, a.Caption): the dataset count reads them all.
-    sidecars = [os.path.join(folder, name) for name in siblings
-                if os.path.splitext(name)[0] == stem and os.path.splitext(name)[1].lower() in _DATASET_TAG_EXTS]
+    sidecars = [os.path.join(folder, name) for name in siblings if _dataset_caption_stem(name) == stem]
     sidecar = os.path.join(folder, stem + ".txt")
     try:
         if text.strip():
@@ -2135,16 +2140,27 @@ def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) 
             finally:
                 if os.path.lexists(temp):
                     os.unlink(temp)
-            # The one file that holds the caption now is a.txt; an old copy in another case or kind goes.
-            # Compare by identity, not by name: on a case-insensitive filesystem a.TXT names the new a.txt.
-            kept = os.lstat(sidecar)
-            for path in sidecars:
+            target = os.path.basename(sidecar)
+            names = os.listdir(folder)
+            if target not in names:
+                # A case-insensitive filesystem (macOS, Windows) kept the old spelling, a.TXT, for the new caption.
+                # Two renames give the entry the name a.txt; one rename that changes only the case may do nothing.
+                alias = next((name for name in names if name.lower() == target.lower()), None)
+                if alias is None:
+                    raise OSError(f"{target} is missing after the save")
+                fd, temp = tempfile.mkstemp(dir=folder, prefix=".caption-", suffix=".tmp")
+                os.close(fd)
+                os.replace(os.path.join(folder, alias), temp)
                 try:
-                    old = os.lstat(path)
-                except FileNotFoundError:
-                    continue
-                if (old.st_dev, old.st_ino) != (kept.st_dev, kept.st_ino):
-                    os.unlink(path)
+                    os.replace(temp, sidecar)
+                except OSError:
+                    os.replace(temp, os.path.join(folder, alias))
+                    raise
+                names = os.listdir(folder)
+            # The one file that holds the caption now is a.txt; an old copy in another case or kind goes.
+            for name in names:
+                if name != target and _dataset_caption_stem(name) == stem:
+                    os.unlink(os.path.join(folder, name))
         else:
             for path in sidecars:
                 if os.path.lexists(path):

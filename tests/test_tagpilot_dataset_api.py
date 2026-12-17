@@ -458,23 +458,44 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
         self.assertEqual(self.count(), 0)
 
-    def test_old_spelling_that_names_the_new_caption_is_kept(self):
-        # On a case-insensitive filesystem (macOS, Windows) a.TXT and the new a.txt are one entry.
-        # A hard link gives the same identity here, so the test also fails on case-sensitive CI.
+    def case_insensitive(self):
+        probe = self.root / "Probe.TMP"
+        probe.write_text("")
+        try:
+            return (self.root / "probe.tmp").exists()
+        finally:
+            probe.unlink()
+
+    def test_old_spelling_that_names_the_new_caption_becomes_lowercase(self):
+        # On a case-insensitive filesystem (macOS, Windows) the save over a.TXT keeps the old spelling a.TXT.
+        # There the real filesystem runs. On a case-sensitive one, os.replace is made to act the same way.
         (self.root / "a.TXT").write_text("old")
         (self.root / "a.Caption").write_text("older")
         real_replace = portal_app.os.replace
+        alias = str(self.root / "a.TXT")
 
-        def replace_then_alias(source, target):
+        def replace_keeping_the_old_spelling(source, target):
+            if target == str(self.root / "a.txt") and os.path.lexists(alias):
+                target = alias
             real_replace(source, target)
-            os.unlink(self.root / "a.TXT")
-            os.link(target, self.root / "a.TXT")
 
-        with mock.patch.object(portal_app.os, "replace", replace_then_alias):
+        with mock.patch.object(portal_app.os, "replace", real_replace if self.case_insensitive() else replace_keeping_the_old_spelling):
             self.save(text="new text")
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.png", "a.txt"])
         self.assertEqual((self.root / "a.txt").read_text(), "new text")
-        self.assertEqual((self.root / "a.TXT").read_text(), "new text")
-        self.assertFalse((self.root / "a.Caption").exists())
+        self.assertEqual(self.count(), 1)
+
+    def test_both_counts_agree_after_save_and_clear_for_every_spelling(self):
+        for spelling in ("a.txt", "a.TXT", "a.Txt", "a.caption", "a.Caption", "a.CAPTION"):
+            with self.subTest(spelling=spelling):
+                (self.root / spelling).write_text("old")
+                self.assertEqual(self.count(), 1, "an old caption in any spelling counts")
+                self.save(text="new text")
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.png", "a.txt"])
+                self.assertEqual(self.count(), 1)
+                self.save(text="")
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.png"])
+                self.assertEqual(self.count(), 0)
 
     def test_lone_surrogate_answers_400(self):
         self.refused(400, text="\ud800x")
