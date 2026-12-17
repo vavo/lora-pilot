@@ -28,14 +28,50 @@ test('the latest navigation wins even when older fetches finish later',async()=>
   const pending={},links=['models','datasets'].map(name=>({name,classList:{remove(){},add(){page.highlight=name;}},removeAttribute(){},setAttribute(){}}));
   const page=vm.createContext({activeScreen:null,controlPilotUnlocked:true,contentEl:{innerHTML:'',querySelectorAll:()=>[]},currentSection:'dashboard',viewCache:{},
     viewMap:{models:{view:'models',init(){}},datasets:{view:'datasets',init(){}}},window:{stopDashboard(){},scrollTo(){}},
-    document:{querySelectorAll:()=>links,querySelector:s=>links.find(l=>s.includes(l.name))},history:{replaceState(a,b,hash){page.hash=hash;}},
+    document:{querySelectorAll:()=>links,querySelector:s=>links.find(l=>s.includes(l.name))},location:{hash:'#dashboard'},
+    history:{replaceState(a,b,hash){page.hash=hash;page.location.hash=hash;},pushState(a,b,hash){page.pushed.push(hash);page.location.hash=hash;}},pushed:[],
     setCopilotSectionVisibility(){},closeSidebar(){},fetch:path=>new Promise(resolve=>pending[path]=resolve)});
   lifecycle(page);
+  vm.runInContext(extract('main','const sections','\n'),page);
+  vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
   vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
   const first=page.loadSection('models'),last=page.loadSection('datasets');
   pending.datasets({ok:true,text:async()=>'DATASETS'});await last;
   pending.models({ok:true,text:async()=>'MODELS'});await first;
   assert.equal(page.contentEl.innerHTML,'DATASETS');assert.equal(page.hash,'#datasets');assert.equal(page.highlight,'datasets');
+  // Each move adds one history entry, so Back returns through models to the dashboard.
+  assert.deepEqual(page.pushed,['#models','#datasets']);
+});
+
+test('a route for a section the user left before it loaded does not open later',async()=>{
+  const page=vm.createContext({activeScreen:null,controlPilotUnlocked:true,contentEl:{innerHTML:'',querySelectorAll:()=>[]},currentSection:'dashboard',viewCache:{},
+    viewMap:{settings:{view:'settings',init(){}},loras:{view:'loras',init(){}},datasets:{view:'datasets',init(){}},models:{view:'models',init(){}}},
+    window:{scrollTo(){}},document:{querySelectorAll:()=>[],querySelector:()=>null},location:{hash:'#dashboard'},
+    history:{replaceState(a,b,hash){page.location.hash=hash;},pushState(a,b,hash){page.location.hash=hash;}},
+    setCopilotSectionVisibility(){},closeSidebar(){},fetch:()=>new Promise(()=>{})});
+  lifecycle(page);
+  vm.runInContext(extract('main','const sections','\n'),page);
+  vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
+  vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+  page.window.pendingSettingsTab='storage';page.window.pendingLorasRoute='#loras/abc/train';page.window.pendingDatasetsRoute='#datasets/1_robot';
+  page.loadSection('models');
+  assert.equal(page.window.pendingSettingsTab,null);assert.equal(page.window.pendingLorasRoute,null);assert.equal(page.window.pendingDatasetsRoute,null);
+  page.window.pendingLorasRoute='#loras/abc/train';page.loadSection('loras');
+  assert.equal(page.window.pendingLorasRoute,'#loras/abc/train');
+});
+
+test('an empty first hash is replaced, not kept as a Back stop',async()=>{
+  const calls=[];
+  const page=vm.createContext({activeScreen:null,controlPilotUnlocked:true,contentEl:{innerHTML:'',querySelectorAll:()=>[]},currentSection:'dashboard',viewCache:{},
+    viewMap:{models:{view:'models',init(){}}},window:{scrollTo(){}},document:{querySelectorAll:()=>[],querySelector:()=>null},location:{hash:''},
+    history:{replaceState(a,b,hash){calls.push(['replace',hash]);},pushState(a,b,hash){calls.push(['push',hash]);}},
+    setCopilotSectionVisibility(){},closeSidebar(){},fetch:()=>new Promise(()=>{})});
+  lifecycle(page);
+  vm.runInContext(extract('main','const sections','\n'),page);
+  vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
+  vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+  page.loadSection('models');
+  assert.deepEqual(calls,[['replace','#models']]);
 });
 
 test('login loads saved settings before unlocking and opening a screen',async()=>{
