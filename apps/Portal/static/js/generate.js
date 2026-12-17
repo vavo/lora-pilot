@@ -516,7 +516,7 @@
   function buildEmpty() {
     const f = G.form, size = f.w && f.h ? {width: f.w, height: f.h} : null;
     return {kind: "empty", node: h("div", {class: "gen-card gen-stage"}, h("div", {class: "gen-sh"}, h("b", {text: "Your image appears here"})),
-      h("div", {class: "gen-frame empty", style: frameStyle(size)}, h("div", {class: "gen-ph"}, h("span", {text: "Describe it on the left, then press Generate."}))))};
+      h("div", {class: "gen-frame empty", style: frameStyle(size)}, h("div", {class: "gen-ph"}, h("span", {text: "Describe your image in the form, then press Generate."}))))};
   }
   function pillsFor(job) {
     const r = job.request;

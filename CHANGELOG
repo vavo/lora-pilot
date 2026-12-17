@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- The Dashboard puts Generate first, as PRODUCT.md says: most people generate. With a base model installed, the order is Generate, Train a LoRA, Gallery, Models, and "Open Generate" is the one main button. On a fresh box, Models comes first with "Get a base model". A failed model list keeps the last known order. The 15 s poll no longer moves keyboard focus. On a phone, the Settings tabs wrap, so Spending, Access and MCP stay in view. Dataset names break at word ends, and a very long name stays inside its row. The empty Generate result says "Describe your image in the form", which is right at any width.
+
 - Browser Back and Forward now move between ControlPilot sections. Before, Back changed the URL but the page stayed the same. A typed or bookmarked hash such as `#models` or `#settings/spending` opens that section too. Each move to another section adds one history entry. A route for a section that you left before it loaded no longer opens later.
 
 - Small v6 fixes: an empty Gallery with no filter says "No images yet", also when the counts did not load. An empty page that still has a next page offers "Load more", also with a filter on, for example after you delete the last loaded file. "Used by" shows two LoRAs and a count ("A, B and 122 more"). LoRA list rows show four columns, each with a bar and its status. The theme buttons and breadcrumb links are 40 px high on a phone, the LoRA page header keeps the picture beside the title, and "New seed" stays on one line.
