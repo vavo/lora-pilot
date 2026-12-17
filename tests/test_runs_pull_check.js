@@ -66,3 +66,18 @@ test('a pull answer for an old base model, or after a preflight error, shows not
   assert.doesNotMatch(text(C), /Downloading/);
   assert.equal(pending(C.calls, '/api/models/pulls').length, 0, 'no pulls read after a preflight error');
 });
+
+test('Runs downloads the missing VAE and rechecks before unlocking Start', async () => {
+  const B = await open();
+  const id = 'sdxl-base-0.9vae';
+  answer(pending(B.calls, '/api/training/preflight')[0], {missing: [{model_name: id, key: 'vae'}]});
+  await settle();
+  assert.equal(H.startButton(B).disabled, true);
+  B.root.find(n => n.textContent === 'Download ' + id).click(); await settle();
+  answer(pending(B.calls, '/api/models/' + id + '/pull/start', 'POST')[0], {state: 'done'});
+  await settle();
+  answer(pending(B.calls, '/api/training/base-models')[0], {models: on}); await settle();
+  answer(pending(B.calls, '/api/training/preflight')[0], pf); await settle();
+  assert.equal(H.startButton(B).disabled, false);
+  assert.doesNotMatch(text(B), /Download sdxl-base-0.9vae/);
+});

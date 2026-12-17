@@ -312,6 +312,7 @@ The guided interface uses `/api/training`. These routes follow ControlPilot auth
 
 | Method | Path | Behavior |
 |---|---|---|
+| `GET` | `/api/training/model-requirements?family=sdxl&base_model=sdxl-base` | Lists distinct training files and the optional local captioner before dataset creation. Each item includes its role (`key`), catalog ID, installation status and expected size in bytes when known. |
 | `GET` | `/api/training/base-models?family=sdxl` | Lists compatible catalog IDs, labels, installation status and expected sizes for the selected family. |
 | `POST` | `/api/training/preflight` | Checks recipe model files and reports detected GPU conflicts. |
 | `GET` | `/api/training/runs` | Returns filtered, paginated run summaries, total matches, queued count, pause state, conflicts, and active run ID. |
