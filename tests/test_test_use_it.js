@@ -27,6 +27,36 @@ async function openTest(B, id, state = done(), extra = {}, detail = {}) {
   await settle();
 }
 
+for (const result of [done(), {status: 'failed', images: []}]) {
+  test(`Generate can run again after polling reports ${result.status}`, async () => {
+    const B = boot(), url = `/api/training/runs/${RUN}/comparison`;
+    let poll;
+    B.ctx.setTimeout = (fn, delay) => { if (delay === 2500) poll = fn; };
+    await openTest(B, A, {status: 'none', images: []});
+    const generate = () => button(B, 'lw-generate');
+    generate().click(); await settle();
+    answer(pending(B.calls, url, 'POST')[0], {status: 'queued', images: []});
+    await settle();
+    const prompt = button(B, 'lw-prompt');
+    const running = poll();
+    answer(pending(B.calls, url, 'GET')[0], {status: 'running', images: []});
+    await running;
+    assert.equal(button(B, 'lw-prompt'), prompt);
+    assert.equal(generate().disabled, true);
+    assert.equal(generate().textContent, 'Generating…');
+
+    const finished = poll();
+    answer(pending(B.calls, url, 'GET')[0], result);
+    await settle();
+    pending(B.calls, `/api/lora-library/${A}`)[0].reject(new Error('Refresh failed'));
+    await finished;
+    assert.equal(generate().disabled, false);
+    assert.equal(generate().textContent, 'Generate: same seed, with and without');
+    generate().click(); await settle();
+    assert.equal(pending(B.calls, url, 'POST').length, 1);
+  });
+}
+
 test('flow logic: only an output image of this run in LoRA-Pilot/<run>/ is a Gallery path', () => {
   const B = boot();
   const F = B.ctx.loraFlowLogic;
