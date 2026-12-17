@@ -1,4 +1,5 @@
 import tempfile
+import time
 import unittest
 from collections import namedtuple
 from pathlib import Path
@@ -93,8 +94,23 @@ class ModelRequirementsTests(unittest.TestCase):
         self.assertEqual(next(j for j in first if j["name"] == "flux1-ae")["started_at"],
                          next(j for j in second if j["name"] == "flux1-ae")["started_at"])
         # Only the new files are checked again; the running AE download is reused.
-        self.assertEqual(["org/lumina:lumina.safetensors", "org/lumina:gemma.safetensors"],
-                         [call.args[0] for call in self.check.call_args_list])
+        # The checks run on a thread pool, so the calls arrive in any order.
+        self.assertCountEqual(["org/lumina:lumina.safetensors", "org/lumina:gemma.safetensors"],
+                              [call.args[0] for call in self.check.call_args_list])
+
+    def test_checks_that_finish_out_of_order_keep_each_file_its_answer(self):
+        def late(source, token):
+            if source.endswith("lumina.safetensors"):
+                time.sleep(0.2)
+                return {"error": "lumina is gated"}
+            return {"size_bytes": 10}
+        self.check.side_effect = late
+        response = self.client.post("/api/models/lumina2-base/get-missing")
+        self.assertEqual(409, response.status_code)
+        self.assertIn("lumina2-base: lumina is gated", response.json()["detail"])
+        self.assertNotIn("lumina2-gemma2:", response.json()["detail"])
+        self.assertNotIn("flux1-ae:", response.json()["detail"])
+        self.assertEqual([], self.started)
 
     def test_a_failed_file_starts_again(self):
         self.client.post("/api/models/flux1-dev/get-missing")
