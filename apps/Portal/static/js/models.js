@@ -5,7 +5,7 @@
   let reviewPlan = null, reviewOptional = [], installing = false;
   let tab = "installed", task = "all", query = "", familyFilter = "all", typeFilter = "all", sort = "rec", familyId = null, selectedKey = null, visible = PAGE;
   let storage;  // undefined while loading, null when it could not be read
-  let modelScreen = null, statusUnavailable = false, deleting = null;
+  let detailsOpener = null, modelScreen = null, statusUnavailable = false, deleting = null;
   let requires = {};  // base model name -> required file names; a name that is missing means unknown
   const basePick = new Map(), gettingMissing = new Set(), missingErrors = new Map();
   const starting = new Set();
@@ -25,7 +25,9 @@
   const typeLabel = m => TYPES.find(t => t[0] === typeKey(m))[1];
   const sizeOf = m => (m.installed ? m.size_bytes : m.expected_size_bytes) || 0;
   const BASE_DIRS = ["checkpoints", "diffusion_models"];
-  const FEATURED = ["ltx25", "minimax", "flux", "qwen", "sdxl"];
+  // First choices for a beginner: SDXL, then FLUX and Qwen. Other image families follow, and video families (large files) come last.
+  const FEATURED = ["sdxl", "flux", "qwen"];
+  const FIRST_MODELS = [RECOMMENDED];
   const familiesOf = m => { const own = window.modelFamilyFor(m); return window.modelFamilies.filter(f => f.id === own.id || f.components?.includes(m.name)); };
   const taskMatches = (f, value) => value === "all" || f.task === value || (value === "editing" && f.editing) || (value === "training" && f.training);
   function matchesQuery(m, text) {
@@ -35,7 +37,11 @@
   }
   // The Add new list: filter, then sort. Sorting is stable, so ties keep the manifest order.
   function filterModels(list, o) {
-    const rank = m => { const i = FEATURED.indexOf(window.modelFamilyFor(m).id); return i < 0 ? FEATURED.length : i; };
+    const rank = m => {
+      if (FIRST_MODELS.includes(m.name)) return -1;
+      const family = window.modelFamilyFor(m), i = FEATURED.indexOf(family.id);
+      return i >= 0 ? i : family.task === "video" ? FEATURED.length + 1 : FEATURED.length;
+    };
     const out = list.filter(m => matchesQuery(m, o.query) && (o.type === "all" || typeKey(m) === o.type) &&
       (o.family === "all" || familiesOf(m).some(f => f.id === o.family)) && (o.task === "all" || familiesOf(m).some(f => taskMatches(f, o.task))));
     const bySize = (a, b) => (sizeOf(a) || Infinity) - (sizeOf(b) || Infinity);
@@ -63,6 +69,20 @@
     (Array.isArray(files) ? files : []).filter(file => file && typeof file.path === "string").forEach(file =>
       isLoraFile(file) && !/^loras\/training_adapters\//.test(file.path) ? group.lora.push({ file, generate: fileLoraName(file) }) : group.other.push({ file }));
     return group;
+  }
+  // The same fact for the Models page and the Dashboard: base and helper models from the catalog, then LoRAs, then other files.
+  function installedSummary(list, files, root = "") {
+    const group = groupInstalled(list, files, root);
+    return { models: window.modelCount(list).length, loras: group.lora.length, other: group.other.length };
+  }
+  // Without a readable file list the LoRA and other-file counts are unknown, so the line gives the model count only.
+  function ledeText(list, usageKnown, files, root = "") {
+    const sum = installedSummary(list, usageKnown ? files : [], root);
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    if (!usageKnown) return sum.models ? plural(sum.models, "model", "models") : "";
+    const total = sum.models + sum.loras + sum.other;
+    if (!total) return "Nothing downloaded yet. Everything starts with a base model.";
+    return [plural(sum.models, "model", "models"), plural(sum.loras, "LoRA", "LoRAs"), ...(sum.other ? [plural(sum.other, "other file", "other files")] : [])].join(" · ");
   }
   // The chip after a name: a base model shows its look ("Recommended" for the first choice), a LoRA shows where it came from.
   // A LoRA file with no readable usage gets no chip, so nothing is called "Downloaded" by guess.
@@ -201,7 +221,7 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
-  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!(bytes >= 1)) return "0 B";
@@ -484,39 +504,49 @@
     if (shown.length < list.length) container.append(button(`Show ${Math.min(PAGE, list.length - shown.length)} more`, "more", "", "btn models-more"));
   }
   function setTab(next, focus) {
+    if (next !== tab) { familyId = null; selectedKey = null; detailsOpener = null; }
     tab = next;
     window.history?.replaceState(null, "", tab === "add" ? "#models/add" : "#models");
     render();
     if (focus) document.querySelector(`[data-model-tab="${tab}"]`)?.focus();
   }
+  // Put focus on the button for an action. With the drawer open over a list, the same model has buttons in both: look in the place the focus came from first.
+  function focusAction(want, drawerFirst) {
+    const scopes = [$("models-detail"), $("models-content")];
+    if (!drawerFirst) scopes.reverse();
+    for (const scope of scopes) {
+      const target = Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === want.action && b.dataset.modelValue === want.value);
+      if (target) { target.focus({ preventScroll: true }); return true; }
+    }
+    return false;
+  }
   function render() {
     if (!$("models-page")) return;
     const expanded = new Map(Array.from(document.querySelectorAll("details[data-model-details]")).map(d => [d.dataset.modelDetails, d.open]));
     const active = document.activeElement;
-    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue } : null;
+    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue, inDrawer: !!active.closest("#models-detail") } : null;
     const adding = tab === "add";
     document.querySelectorAll("[data-model-tab]").forEach(b => {
       const on = b.dataset.modelTab === tab;
       b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
     });
-    $("models-tab-installed-count").textContent = loaded ? String(installedCount()) : "";
+    $("models-tab-installed-count").textContent = loaded && usage ? String(installedSummary(models, usageFiles(), modelsRoot()).models) : "";
     $("models-tab-add-count").textContent = loaded ? String(models.length) : "";
     $("models-panel").setAttribute("aria-labelledby", `models-tab-${tab}`);
     $("models-controls").hidden = !adding;
-    $("models-lede").textContent = !loaded ? "" : installedCount() ? `${installedCount()} model${installedCount() === 1 ? "" : "s"} on this box` : "Nothing downloaded yet. Everything starts with a base model.";
+    $("models-lede").textContent = !loaded ? "" : ledeText(models, !!usage, usageFiles(), modelsRoot());
     document.querySelectorAll("[data-type-chip]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.typeChip === typeFilter)));
     const downloads = $("models-downloads"), content = $("models-content");
     downloads.replaceChildren(); content.replaceChildren();
     if (!adding && loaded) renderDownloads(downloads);
     if (loaded) (adding ? renderAdd : renderInstalled)(content);
-    const showDetail = adding && !!familyId && models.length > 0;
+    const showDetail = !!familyId && models.length > 0;
     $("models-workspace").classList.toggle("models-workspace--detail", showDetail);
     $("models-detail").hidden = !showDetail;
     if (showDetail) renderDetail();
     document.querySelectorAll("details[data-model-details]").forEach(d => { if (expanded.has(d.dataset.modelDetails)) d.open = expanded.get(d.dataset.modelDetails); });
     if (focus) {
-      const scope = $("models-page");
-      Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === focus.action && b.dataset.modelValue === focus.value)?.focus({ preventScroll: true });
+      focusAction(focus, focus.inDrawer);
     }
   }
   // ---- Delete dialog ----
@@ -557,10 +587,10 @@
     // The body was rebuilt: put focus back on the same action, or on Cancel.
     (again && !go.disabled || again === "close-delete" ? Array.from(actions.children).find(b => b.dataset.modelAction === again) : null)?.focus();
   }
-  async function openDelete(kind, value) {
+  async function openDelete(kind, value, from) {
     const screen = modelScreen;
     // The dialog reads usage on its own, so a page refresh cannot hand it old or empty usage.
-    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value } };
+    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value, inDrawer: !!from?.closest("#models-detail") } };
     renderDelete();
     const next = await fetchUsage(screen, "delete-usage");
     if (!screen.active || deleting !== current) return;
@@ -578,8 +608,7 @@
     deleting = null;
     if (!$("models-page")) return;
     if (!opener) { $("models-title").focus({ preventScroll: true }); return; }
-    const target = Array.from($("models-page").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === opener.action && b.dataset.modelValue === opener.value);
-    (target || $("models-title")).focus({ preventScroll: true });
+    if (!focusAction(opener, opener.inDrawer)) $("models-title").focus({ preventScroll: true });
   }
   async function confirmDelete() {
     const screen = modelScreen, current = deleting;
@@ -665,7 +694,7 @@
       }
     }
     const requiredNames = new Set(refs.map(r => r.model?.name));
-    const variants = members(family).filter(m => !requiredNames.has(m.name) && matchesQuery(m, query));
+    const variants = members(family).filter(m => !requiredNames.has(m.name) && (tab !== "add" || matchesQuery(m, query)));
     if (variants.length) {
       const section = element("details", "models-variants");
       section.dataset.modelDetails = `${family.id}:variants`;
@@ -888,9 +917,9 @@
     const value = control.dataset.modelValue;
     switch (control.dataset.modelAction) {
       case "tab": setTab(value); break;
-      case "select": openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
+      case "select": detailsOpener = null; openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
       case "details":
-        tab = "add"; window.history?.replaceState(null, "", "#models/add");
+        detailsOpener = value;
         openFamily(control.dataset.modelFamily, null);
         $("models-detail-close").focus({ preventScroll: true });
         break;
@@ -920,6 +949,7 @@
       case "get-missing": if (control.getAttribute("aria-disabled") !== "true") await getMissing(value); break;
       case "missing": {
         const model = models.find(m => m.name === value);
+        detailsOpener = null;
         tab = "add"; window.history?.replaceState(null, "", "#models/add");
         openFamily(window.modelFamilyFor(model).id, value);
         $("models-detail-close").focus({ preventScroll: true });
@@ -933,8 +963,8 @@
           control.textContent = "Copied";
         } catch (error) { if (!screen.active) return; control.textContent = "Copy unavailable"; }
         break;
-      case "delete": await openDelete("model", value); break;
-      case "delete-file": await openDelete("file", value); break;
+      case "delete": await openDelete("model", value, control); break;
+      case "delete-file": await openDelete("file", value, control); break;
       case "close-delete": closeDelete(); break;
       case "confirm-delete": await confirmDelete(); break;
     }
@@ -951,14 +981,17 @@
     installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
+    if (!start.keep) detailsOpener = null;
     tab = start.tab; familyId = start.familyId; selectedKey = start.selectedKey;
     if (!start.keep) visible = PAGE;
     window.history?.replaceState(null, "", tab === "add" ? "#models/add" : "#models");
     $("models-page").addEventListener("click", action);
     $("models-detail-close").onclick = () => {
-      const selected = selectedKey;
-      familyId = null; selectedKey = null; render();
-      Array.from($("models-content").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelValue === selected)?.focus({ preventScroll: true });
+      const selected = selectedKey, opener = detailsOpener;
+      familyId = null; selectedKey = null; detailsOpener = null; render();
+      const target = opener ? Array.from($("models-content").querySelectorAll("[data-model-action=details]")).find(b => b.dataset.modelValue === opener)
+        : Array.from($("models-content").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelValue === selected);
+      (target || $("models-title")).focus({ preventScroll: true });
     };
     $("models-delete-dialog").addEventListener("close", afterDeleteClosed);
     $("models-family-filter").replaceChildren(new Option("All families", "all"));

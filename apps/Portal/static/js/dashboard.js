@@ -92,7 +92,8 @@ function dashboardHardware(telemetry, runpod) {
 // `lastModels` is the last good model list. One failed poll uses it for the order and the primary button, so they do not jump.
 function dashboardHub({models, lastModels = null, runs, gallery, jobs = [], images = null}) {
   const basis = Array.isArray(models) ? models : lastModels;
-  const installed = Array.isArray(models) ? models.filter(m => m.installed) : [];
+  // Base and helper models, like the Models page: LoRAs are counted apart there.
+  const ready = window.modelCount(models);
   const fresh = Array.isArray(basis) && !basis.some(m => m.installed && m.type === "checkpoint");
   const total = Number.isFinite(runs?.total) ? runs.total : null;
   const known = Array.isArray(basis);
@@ -104,7 +105,7 @@ function dashboardHub({models, lastModels = null, runs, gallery, jobs = [], imag
   const suggested = Array.isArray(models) ? models.find(m => m.name === "realvisxl-v5" && m.expected_size_bytes) : null;
   const modelState = download ? `Downloading${Number.isFinite(download.progress) ? ` · ${Math.round(download.progress)}%` : ""}`
     : !Array.isArray(models) ? "Status unavailable"
-    : installed.length ? `${installed.length} model${installed.length > 1 ? "s" : ""} ready · ${gb(installed.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
+    : ready.length ? `${ready.length} model${ready.length > 1 ? "s" : ""} ready · ${gb(ready.reduce((sum, m) => sum + (m.size_bytes || 0), 0))}`
     : `None yet${suggested ? ` · RealVisXL v5 is ${gb(suggested.expected_size_bytes)}` : ""}`;
 
   const running = jobs.filter(job => job.kind === "generate").length;

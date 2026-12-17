@@ -19,7 +19,7 @@ function load() {
   const context = vm.createContext({document, Intl, Number, Math, console, setTimeout, clearTimeout, AbortController, DOMException, URL});
   Object.assign(context, window);
   context.window = context;
-  for (const file of ['screen-lifecycle', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
+  for (const file of ['screen-lifecycle', 'model-catalog', 'dashboard']) vm.runInContext(fs.readFileSync(`apps/Portal/static/js/${file}.js`, 'utf8'), context);
   return {context, elements, listeners, requests, emit: items => [...(listeners.get('workspace-activity') || [])].forEach(fn => fn({detail: {items}}))};
 }
 
@@ -97,7 +97,8 @@ test('card state lines use real numbers only', () => {
   assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).models.state, 'None yet');
   assert.equal(context.dashboardHub({models: [], runs: runs(), gallery: null}).gallery.state, 'Status unavailable');
   const ready = context.dashboardHub({models: [model('a', 'checkpoint', 2e9), model('b', 'lora', 5e8), model('c', 'vae', 1e9, false)], runs: runs()});
-  assert.equal(ready.models.state, '2 models ready · 2.5 GB');
+  // LoRAs are not counted as models here; the Models page counts them apart.
+  assert.equal(ready.models.state, '1 model ready · 2.0 GB');
   const busy = context.dashboardHub({models: [], runs: runs(), jobs: [{kind: 'download', state: 'running', progress: 41.6}]});
   assert.equal(busy.models.state, 'Downloading · 42%');
   assert.equal(context.dashboardHub({models: null, runs: null}).start, '');
@@ -166,4 +167,19 @@ test('one failed models read keeps the last known order', () => {
     const hub = context.dashboardHub({...args, runs: runs()});
     assert.deepEqual(primaries(hub), [hub.order[0]]);
   }
+});
+
+test('the Dashboard and the Models page count the same models from the same list', () => {
+  const {context} = load();
+  const list = [model('a', 'checkpoint', 2e9), model('v', 'vae', 1e9), model('l', 'lora', 5e8), model('n', 'checkpoint', 1e9, false)];
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/models.js', 'utf8'), context);
+  const page = context.modelsLogic.installedSummary(list, [{path: 'checkpoints/x.safetensors'}]);
+  assert.equal(page.models, 2);
+  assert.equal(context.dashboardHub({models: list, runs: runs()}).models.state, `${page.models} models ready · 3.0 GB`);
+  assert.equal(context.modelsLogic.ledeText(list, true, [{path: 'checkpoints/x.safetensors'}]), '2 models · 1 LoRA · 1 other file');
+});
+
+test('a failed models request shows no count on the Dashboard', () => {
+  const {context} = load();
+  assert.equal(context.dashboardHub({models: null, runs: runs()}).models.state, 'Status unavailable');
 });
