@@ -49,7 +49,7 @@ function answer(call, value) { call.done = true; call.resolve(JSON.parse(JSON.st
 
 const GIB = 1024 ** 3;
 const item = (id, extra = {}) => ({id, name: 'Maya ' + id.slice(0, 4), source: 'trained', status: 'empty', family: 'flux1', base_model: 'base-a', trigger: 'mayaxp',
-  dataset: '1_ds', dataset_info: {images: 3, captioned_images: 3, preview_files: [], missing: false, name: '1_ds'}, output_names: ['maya'], runs: [], run_count: 0,
+  dataset: '1_ds', dataset_info: {images: 12, captioned_images: 12, preview_files: [], missing: false, name: '1_ds'}, output_names: ['maya'], runs: [], run_count: 0,
   checkpoint: null, checkpoint_count: 0, latest_run: null, test: null, ...extra});
 const bases = [{id: 'base-a', label: 'A', installed: true}, {id: 'base-b', label: 'B', installed: true}];
 const est = (seconds, extra = {}) => ({profile: 'regular', family: 'flux1', gpu: 'RTX 3090', hourly_usd: null,

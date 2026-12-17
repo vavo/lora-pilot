@@ -63,7 +63,7 @@ test('while a build runs the Dataset stage is working and Captions stays locked 
   assert.equal(F.stageStates(lora({id: JOB, status: 'trial_review', phase: 'variations', made: 3, total: 30, trial_approved: false})).dataset.state, 'current');
   assert.equal(F.stageStates(lora({id: JOB, status: 'paused', phase: 'variations', made: 13, total: 30, trial_approved: true})).captions.state, 'locked');
   // A saved build gives the LoRA its dataset: Captions opens.
-  const saved = F.stageStates(item(A, {builder: {id: JOB, status: 'saved', phase: 'variations', made: 3, total: 3}}));
+  const saved = F.stageStates(item(A, {dataset_info: {images: 12, captioned_images: 12, preview_files: [], missing: false, name: '1_ds'}, builder: {id: JOB, status: 'saved', phase: 'variations', made: 3, total: 3}}));
   assert.notEqual(saved.captions.state, 'locked');
   // A paused build of a LoRA that has its own dataset does not hold it back.
   assert.equal(F.builderOwns(item(A, {builder: {id: JOB, status: 'paused'}})), false);

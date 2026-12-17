@@ -28,6 +28,15 @@
   const KINDS = [["person", "Person", "A real face or a likeness"], ["character", "Character", "A creature, robot, mascot"], ["style", "Style", "A look across many subjects"]];
   const TRIGGER = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
+  // One call with an end: after ms the request is dropped and the error says so. A page that is left drops it too.
+  async function bounded(screen, key, ms, url, options) {
+    const read = screen.latest(key);
+    let timer;
+    const end = new Promise((_, reject) => { timer = setTimeout(() => { read.dispose(); reject(new Error("ControlPilot did not answer in time.")); }, ms); });
+    try { return await Promise.race([read.json(url, options), end]); }
+    finally { clearTimeout(timer); }
+  }
+  const PULL_LIVE = ["running", "queued"];
   async function getBases(screen, family) {
     try { return ((await screen.json(`/api/training/base-models?family=${encodeURIComponent(family || "sdxl")}`)).models || []).filter(m => m && typeof m === "object").map((m, i) => [m, i]).sort((a, b) => (b[0].installed - a[0].installed) || (a[1] - b[1])).map(x => x[0]); } catch (error) { return null; }
   }
@@ -109,7 +118,7 @@
     if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {}, P.note, P.noteLink ? [" ", h("a", {href: P.noteLink.href, text: P.noteLink.text})] : null))); P.note = ""; }
     const st = F().stageStates(item)[stage];
     if (st.state === "locked") {
-      const to = F().defaultStage(item);
+      const to = st.to || F().defaultStage(item);
       P.host.append(h("div", {class: "lw-locked"}, P.sh.svg('<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>'), h("h2", {text: `${F().STAGE_TITLES[stage]} is locked`}), h("p", {text: st.reason}),
         h("a", {class: "btn primary", href: F().routeHash(item.id, to), text: `Go to ${F().STAGE_TITLES[to]}`})));
       return;
@@ -393,7 +402,7 @@
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: "",
-      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0};
+      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0, pull: null, pullSeq: 0};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
@@ -468,6 +477,31 @@
     buildAdvanced();
     const activeRun = () => (S.runs || []).find(r => ["queued", "running", "stopping"].includes(r.status));
 
+    // The running download of the base model, from GET /api/models/pulls. A failed read means no download is shown.
+    // The newest job of the base model, any state. null: no job, or the read failed or timed out.
+    async function basePull(id) {
+      if (!id || (S.bases || []).find(b => b.id === id)?.installed !== false) return null;
+      try {
+        const jobs = (await bounded(page.screen, "base-pull", 8000, "/api/models/pulls")).jobs;
+        return (Array.isArray(jobs) ? jobs : []).find(j => j && typeof j === "object" && j.name === id) || null;
+      } catch (error) { return null; }
+    }
+    const pullLive = () => !!S.pull && PULL_LIVE.includes(S.pull.state);
+    // Reads the pull again. When it ended, the base models are read again and the checks run again, so Start unlocks.
+    async function pullTick() {
+      const seq = ++S.pullSeq, base = S.base, was = pullLive();
+      const job = await basePull(base);
+      if (P !== page || !page.screen.active || seq !== S.pullSeq || base !== S.base) return;
+      const same = JSON.stringify(job) === JSON.stringify(S.pull);
+      S.pull = job;
+      if (was && (!job || job.state === "done")) {
+        const fresh = await getBases(page.screen, item().family);
+        if (P !== page || !page.screen.active || base !== S.base) return;
+        if (fresh) S.bases = fresh;
+        drawStart(); checks(); return;
+      }
+      if (!same) drawStart();
+    }
     async function checks() {
       if (!F().captionsDone(item())) return;
       const seq = ++S.pfSeq;  // A preflight for an older base model must not show on the new one.
@@ -475,9 +509,10 @@
         const pf = await send(P.screen, "/api/training/preflight", "POST", spec());
         if (P !== page || !page.screen.active || seq !== S.pfSeq) return;
         S.pf = pf; S.pfError = "";
-      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); }
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); S.pull = null; }
       drawStart();
       suggest();
+      if (S.pf) pullTick();
     }
     async function loadRuns() {
       try {
@@ -512,7 +547,7 @@
     }
     function baseSelect() {
       if (!S.bases.length) return null;
-      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; S.sug = null; drawAdvanced(); drawStart(); checks(); estimate(); }}},
+      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; S.pull = null; S.pullSeq++; S.sug = null; drawAdvanced(); drawStart(); checks(); estimate(); }}},
         S.bases.map(b => h("option", {value: b.id, text: `${b.label}${b.installed ? "" : " (not installed)"}`, selected: b.id === S.base})));
       select.value = S.base;
       return h("div", {class: "lw-field"}, h("label", {for: "lw-base", class: "lw-label", text: "Base model"}), select);
@@ -528,7 +563,7 @@
       const state = estState();
       const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
       const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
-      const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
+      const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError, S.pull), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
       const estBlock = F().estimateBlockers(state === "ok" ? S.est : null, problems());
       const blockers = [...F().startBlockers({...it, base_model: S.base}, S.pf, S.bases), ...estBlock];
       const view = F().presetView(S.profile, S.est, state, S.estError);
@@ -633,7 +668,7 @@
       const fresh = el.querySelector?.(".lw-cmpwrap");
       if (fresh && scroll) fresh.scrollLeft = scroll;
     }
-    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); }, update: it => {
+    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); P.screen.poll(() => pullLive() ? pullTick() : null, 3000); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
       // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.
@@ -847,17 +882,32 @@
           dataset = String(JSON.parse(text).extracted_to || "").split("/").filter(Boolean).pop() || "";
         }
         S.status = "Creating your LoRA…"; draw();
+        const base = baseOf();
         const item = await send(screen, "/api/lora-library", "POST", F().createBody({name: S.name, kind: S.kind, trigger: S.trigger, family: S.family, base_model: S.base, dataset}));
+        // The LoRA exists now. A base model that is not installed starts to download. A failed start is a note, not a stop.
+        let pullNote = "";
+        if (base && base.installed === false) {
+          S.status = "Starting the base model download…"; draw();
+          let why = "";
+          try {
+            const job = await bounded(screen, "pull-start", 15000, `/api/models/${encodeURIComponent(base.id)}/pull/start`, {method: "POST", headers: $json, body: "{}"});
+            // Only a running, queued or done job counts. An error job or a strange answer is a note.
+            if (!job || typeof job !== "object" || ![...PULL_LIVE, "done"].includes(job.state)) why = job && typeof job === "object" && job.state === "error" ? job.error || job.last_line || "The download stopped at once." : "ControlPilot sent an answer it cannot read.";
+          } catch (error) { why = P?.sh ? P.sh.errorText(error) : String(error); }
+          if (P !== page || !screen.active) return;
+          if (why) pullNote = `The base model “${base.label}” did not start to download. ${why} Download it in Models before you train.`;
+        }
         if (S.source === "generate") {
           // The LoRA exists now. When the build does not start, its Dataset stage opens with the reason and the form to try again.
           S.status = "Starting your build…"; draw();
           try { await startBuild(page, item, S.gen); }
           catch (error) {
             if (P !== page || !screen.active) return;
-            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}${pullNote ? ` ${pullNote}` : ""}`;
             P.ctx.go(F().routeHash(item.id, "dataset")); return;
           }
           if (P !== page || !screen.active) return;
+          if (pullNote) window.pendingLorasNote = pullNote;
           P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
@@ -867,12 +917,14 @@
           try { await makeOwnDataset(page, item); }
           catch (error) {
             if (P !== page || !screen.active) return;
-            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its photo dataset was not. ${P.sh.errorText(error)} Choose “Add my photos” to try again.`;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its photo dataset was not. ${P.sh.errorText(error)} Choose “Add my photos” to try again.${pullNote ? ` ${pullNote}` : ""}`;
           }
           if (P !== page || !screen.active) return;
+          if (pullNote && !window.pendingLorasNote) window.pendingLorasNote = pullNote;
           P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
+        if (pullNote) window.pendingLorasNote = pullNote;
         P.ctx.go(F().routeHash(item.id, F().landingStage(item)));
       } catch (error) { if (!screen.active) return; S.busy = false; S.status = ""; S.error = P.sh.errorText(error); draw(); }
     }
@@ -904,7 +956,7 @@
       const cards = S.family !== "sdxl" ? null : h("div", {class: "lw-cards lw-cards-2", role: "radiogroup", "aria-label": "Base model"}, BASE_CARDS.map(c => {
         const b = known(c.base), off = !S.basesFailed && S.bases != null && !b, on = S.base === c.base;
         return h("button", {type: "button", role: "radio", class: `lw-opt${on ? " is-on" : ""}`, "aria-checked": String(on), "data-base-card": c.id, id: `lw-base-${c.id}`, disabled: off, on: {click: () => { S.baseTouched = true; setBase(c.base); draw(); }}},
-          h("strong", {text: c.title}), h("small", {text: c.text}), h("small", {text: off ? "Not in the catalog." : b ? (b.installed ? "Installed" : "Will download") : ""}));
+          h("strong", {text: c.title}), h("small", {text: c.text}), h("small", {text: off ? "Not in the catalog." : b ? (b.installed === true ? "Installed" : b.installed === false ? `Downloads when you create${b.size_bytes ? ` · ${window.formatBytes(b.size_bytes)}` : ""}` : "Checked when you create") : ""}));
       }));
       const sel = h("select", {class: "lw-select", id: "lw-model", "aria-label": "Model", on: {change: () => { S.baseTouched = true; setBase(sel.value); draw(); }}},
         (S.bases || []).some(b => b.id === S.base) ? null : h("option", {value: S.base, text: S.base ? S.base : "Choose a model…"}),
@@ -929,10 +981,9 @@
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
           S.bases == null ? line("wait", "Checking base models…", "") : S.basesFailed ? line("wait", "Base model", "The model list did not load. ControlPilot checks it when you create.") : !base ? line("warn", "No base model", "Install one in Models before you train.")
-            : base.installed ? line("ok", "Base model is installed", base.label) : line("warn", "Base model is not installed", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}. Download it in Models before you train.`),
+            : base.installed === true ? line("ok", "Base model is installed", base.label) : base.installed !== false ? line("wait", "Base model", `${base.label}. Checked when you create.`) : line("wait", "Base model downloads when you create", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}`),
           ds ? line("ok", "Images", ds) : line("wait", "Images", "Choose them on the next screen."),
           triggerBad() ? line("warn", "Trigger word", triggerBad()) : S.trigger ? line("ok", "Trigger word", S.trigger) : line("wait", "Trigger word", "Optional. You can set it later.")),
-        base && !base.installed ? h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Open Models"}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : S.source === "generate" ? "Create LoRA and make images" : "Create LoRA", on: {click: create}}));

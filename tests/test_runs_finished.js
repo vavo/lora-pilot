@@ -14,6 +14,8 @@ const arts = n => [...Array.from({length: n}, (_, i) => ({name: `maya-${String(i
 const state = (status, images = [], extra = {}) => ({status, images, ...extra});
 const img = (checkpoint, prompt_index) => ({checkpoint, prompt_index, url: `/proxy/comfy/view?filename=${checkpoint}-${prompt_index}`});
 const text = B => B.root.textContent;
+const buttonsNamed = (B, label) => B.root.findAll(n => n.tagName === 'BUTTON' && n.textContent === label);
+const patchCalls = B => pending(B.calls, `/api/lora-library/${A}`, 'PATCH');
 const samples = (B, id = RUN) => pending(B.calls, `/api/training/runs/${id}/samples`);
 
 async function open(B, sub, {runs = [run(RUN)], detail = {artifacts: arts(3), timing: {elapsed_seconds: 720}}, chosen = false, extra = {}} = {}) {
@@ -121,9 +123,22 @@ test('compare grid without samples offers Make samples', async () => {
   assert.ok(B.root.find(n => n.id === 'lw-make-samples'));
 });
 
+test('compare without samples lists every checkpoint with Use buttons, and Use picks it', async () => {
+  const B = boot();
+  await open(B, 'compare');
+  answer(samples(B)[0], state('none'));
+  await settle();
+  assert.ok(B.root.find(n => n.id === 'lw-make-samples'), 'making samples stays offered');
+  assert.equal(B.root.findAll(n => /(^| )lw-ck( |$)/.test(n.className)).length, 4);
+  const use = buttonsNamed(B, 'Use this checkpoint');
+  assert.equal(use.length, 4);
+  assert.equal(buttonsNamed(B, 'Test this checkpoint').length, 4);
+  use[1].click(); await settle();
+  assert.equal(patchCalls(B).length, 1);
+  assert.match(JSON.stringify(patchCalls(B)[0].body), /safetensors/);
+});
+
 // ---- review round ----
-const buttonsNamed = (B, label) => B.root.findAll(n => n.tagName === 'BUTTON' && n.textContent === label);
-const patchCalls = B => pending(B.calls, `/api/lora-library/${A}`, 'PATCH');
 
 test('a failed "Use this checkpoint" shows its reason in the finished view and in the compare view', async () => {
   for (const sub of [null, 'compare']) {
