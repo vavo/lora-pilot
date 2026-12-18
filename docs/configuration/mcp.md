@@ -1,6 +1,6 @@
 # Connect an assistant with MCP
 
-_Documentation updated: 2026-11-22._
+_Documentation updated: 2026-12-18._
 
 LoRA Pilot provides Streamable HTTP at `/mcp`, using the official Python SDK `mcp==2.3.0`. It starts disabled. Each connection has its own expiring bearer token, permissions, and selected datasets/runs. A ControlPilot browser cookie, Comfy token or Hugging Face token cannot authenticate MCP.
 
@@ -31,7 +31,7 @@ The bundled **lora-pilot** skill helps agents review dataset quality counts, che
 
 Copy the complete [`apps/Portal/mcp_server/skills/lora-pilot` directory](https://github.com/vavo/lora-pilot/tree/main/apps/Portal/mcp_server/skills/lora-pilot) into your agent's skill directory. For Codex, use `~/.codex/skills/lora-pilot`, including `SKILL.md`, `agents/` and `references/`. Restart Codex to discover it, then ask: “Use $lora-pilot to review my shared dataset and help choose a prompt and comparison plan.” Keep connection credentials in the client's private MCP configuration, outside the skill.
 
-Agents that can read MCP resources can use the same guidance without installing files. With `workspace:read`, read `lorapilot://skills/lora-pilot`; it links to the workflow, image-model, video-model and inference references exposed by that build. Older images will not list the skill resources until upgraded. The skill does not create a connection, expand grants or enable write gates. General inference settings are recommendations; the current MCP can execute only its fixed SDXL training/comparison recipes, while broader inference uses the matching ControlPilot or ComfyUI workflow.
+Agents that can read MCP resources can use the same guidance without installing files. With `workspace:read`, read `lorapilot://skills/lora-pilot`; it links to the workflow, image-model, video-model and inference references exposed by that build. Older images will not list the skill resources until upgraded. The skill does not create a connection, expand grants or enable write gates. General inference settings are recommendations; MCP supports approved Dataset Builder jobs and fixed SDXL training and comparison recipes. Use ControlPilot or ComfyUI for broader inference.
 
 ### Automatic address setup
 
@@ -58,13 +58,14 @@ One configured origin is accepted. Browser `Origin: null` and foreign origins ar
 | `models:read` | Bundled catalog identifiers, installed status and size; no downloads or filesystem paths |
 | `runs:read` | Selected run summaries and checkpoint handles; no raw configuration, logs or image previews |
 | `operations:read` | Operations created by this connection, including retry/unknown status |
+| `datasets:create` | Create a new dataset from a prompt, preview generated candidates and save a reviewed selection. Requires `datasets:inspect`, `operations:read` and explicit approval for each build |
 | `training:submit` | Approved SDXL quick-test plans; requires all five read scopes above |
 | `training:cancel` | Cancel selected managed runs; requires `runs:read` and `operations:read` |
 | `comparison:submit` | Approved fixed baseline/LoRA comparison; requires `runs:read`, `models:read`, `operations:read` |
 | `artifacts:export` | Create an approved private archive; requires `runs:read`, `operations:read` |
 | `artifacts:read` | Download its own created artifacts for currently granted runs; also requires `operations:read` |
 
-The last five scopes appear only when execution gates are enabled. Existing runs and datasets are explicitly selected; future datasets are not automatically shared. A newly created MCP training run is added to its creator's run grant. Grants are authorization to named workspace objects, not a multi-user filesystem sandbox.
+The last six scopes appear only when execution gates are enabled. Existing runs and datasets are explicitly selected; future datasets are not automatically shared. A newly created MCP training run is added to its creator's run grant. Grants are authorization to named workspace objects, not a multi-user filesystem sandbox.
 
 **Edit grants** preserves the connection identity/token, renews its expiry, and invalidates outstanding plans and queued authorization. Unchanged dataset selections keep their handles. **Rotate token** invalidates the old token while preserving grants and operation identity. **Revoke** is permanent for that connection. Expiry is 1–30 days; an expired connection can be renewed by editing, but a revoked connection cannot.
 
@@ -81,6 +82,27 @@ After approval, call `training_start`, `comparison_start` or `export_create` wit
 A plan consumes its approval once. On a timeout, retry the same request; never invent a new ID to bypass an uncertain outcome. States are `accepted`, `dispatching`, `running`, `succeeded`, `failed`, `cancelled`, and `unknown`. A successful tool response can describe queued or failed work: inspect `state` and `error`. Errors expose safe codes, not provider responses or stack traces.
 
 An owner can enable **Unattended operations** for a connection's selected write scopes and objects. Each plan is auto-approved only within its step, wall-time and byte limits; larger plans return to explicit approval. This policy permits repeated operations within the total deployment storage budget. It is not a monetary or daily spending cap. Cancellation is controlled by its separate scope and can lose progress since the last checkpoint.
+
+### Create a dataset with MCP
+
+Enable **Create approved datasets and review their generated images** under **Settings → MCP → Connections → Edit grants**. Keep **Inspect selected datasets** and **Operation status** enabled. No existing dataset needs to be shared. This permission is off by default and subject to the [execution gates](#execution-release-gates-and-limits). Even with unattended operations enabled, the owner approves each build, including disclosure of the generated previews to the connection.
+
+Start ComfyUI and install the [Dataset Builder models](../user-guide/dataset-preparation.md#models-and-runtime-requirements) first. A missing model returns `MODELS_MISSING` during planning. The MCP recipe accepts a description and a new name. It cannot upload a photo, fill an existing folder, target a LoRA record, download weights or start training.
+
+1. Call `dataset_build_plan` with a name, trigger and prompt. For example, use `{"name":"botanist","trigger":"qzbotanist","prompt":"A botanist in a greenhouse, denim shirt, soft daylight","count":30}`. The count is 4–100. The defaults are a photo of a person, with varied clothing and fixed hair. The tool schema includes illustration, character and variation options.
+2. Review the prompt, count, four references, storage reservation and disclosure under **Pending approvals**. After approval, call `dataset_build_start` with the plan ID and a fresh UUIDv4 request ID. Keep the returned **build operation ID**. Poll `operation_get` at the returned interval. A running build can be waiting for review.
+3. At each review, use `dataset_build_preview` with the build's `operation_id`, current `revision` and a zero-based `index`. Only this connection's current generated candidates are available as JPEG thumbnails up to 448 pixels. Inspect the images before deciding. The `flagged` indices identify advisory warnings.
+4. Call `dataset_build_advance` with the build's `operation_id`, current `revision`, a fresh `request_id`, `action` and `indices` from the table below. Each decision returns a separate operation. Check its result, then keep polling the original build. Reuse the same ID and arguments for transport retries. For `PLAN_STALE`, fetch the latest build and review it again.
+
+| Build stage | Action | Indices |
+|---|---|---|
+| `reference_review` | `choose_reference` | One reference, e.g. `[2]` |
+| `trial_review` | `approve_trial` | `[0,1,2]` after reviewing all three |
+| `trial_review` or `review` | `save` | A nonempty selection, e.g. `[0,2]` |
+
+The three trials count toward the requested total. A save publishes just the selected PNGs and provenance to `1_<name>`. Verify the original operation reports `succeeded`, `stage=saved`, `dataset` and `exported_count`. Open TagPilot for captions. Share the saved folder explicitly to enable later inspection. For pauses, regeneration or interrupted jobs, open **Datasets → Saved creation jobs**. An agent cannot undo a manual exclusion.
+
+### Training, comparisons and exports
 
 The training recipe is SDXL `quick_test`, rank 16, AdamW, up to 600 steps and 3,600 seconds, using the owner-installed `models/checkpoints/sd_xl_base_1.0.safetensors`. It uses private verified dataset copies and fixed trainer configuration. Source dataset, snapshots, configuration and model changes before launch block execution. No arbitrary TOML, imports, commands, URLs or environment overrides are accepted.
 

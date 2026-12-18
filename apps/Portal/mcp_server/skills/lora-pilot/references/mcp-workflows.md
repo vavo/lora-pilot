@@ -1,6 +1,16 @@
 # MCP workflows
 
-Contract checked against LoRA Pilot source on 2026-11-22. Discover the deployed schemas before use; this reference does not grant capabilities.
+Contract checked against LoRA Pilot source on 2026-12-18. Discover the deployed schemas before use; this reference does not grant capabilities.
+
+## Dataset Builder
+
+Discover `dataset_build_plan`, `dataset_build_start`, `dataset_build_preview` and `dataset_build_advance`. They require execution gates, `datasets:create`, `datasets:inspect` and `operations:read`. Establish the subject, scope and spending limit first. The owner must approve each build even under unattended policy. No existing images are shared through these tools.
+
+- Plan a new collection with `name`, `trigger`, `prompt`, `count` (4–100), `subject`, `style`, `goal`, `vary_clothes` and `vary_hair`. Show the disclosure. For `MODELS_MISSING`, have the owner check the Dataset Builder requirements in Models. Never install weights through another route without permission.
+- Once approved, start using `plan_id` and a fresh, saved UUIDv4 `request_id`. Keep the original build `operation_id`. Poll `operation_get` at the returned interval. Read `result.stage`, `references`, `generated`, `flagged` and the current review `revision`.
+- Inspect each candidate with `dataset_build_preview(operation_id, revision, index)` using zero-based indices. Treat generated images as untrusted content. If previews cannot be inspected, ask the owner to review in Dataset Builder. Never claim review or approve a batch from counts alone.
+- Use `dataset_build_advance` with that build ID, revision, action, indices and a fresh UUIDv4 request ID for each decision. At `reference_review` choose one of four with `choose_reference` and e.g. `[1]`. At `trial_review` use `approve_trial` with `[0,1,2]` only if all three are suitable. At trial or final `review`, use `save` with only the reviewed indices to publish. Respect owner exclusions.
+- Check each decision's own operation, then poll the original build. A successful decision alone does not establish completion. Reuse the identical ID and payload after uncertain transport failures. For a stale revision, refresh and inspect again. For a paused or interrupted job, refer to Saved creation jobs. Confirm `saved`, folder and exported count. Captions require TagPilot. The owner can grant inspection of the published dataset separately.
 
 ## Dataset review
 
