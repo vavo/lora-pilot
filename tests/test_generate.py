@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from apps.Portal.services import gpu_guard
 from apps.Portal.services.activity import create_router as create_activity_router, wait_reason
-from apps.Portal.services.generate import Generator, create_router, generate_graph, lora_family, lora_triggers, with_triggers
+from apps.Portal.services.generate import (FAMILIES, FAMILY_LABELS, Generator, create_router, generate_graph, lora_family,
+                                             lora_triggers, with_triggers)
 import test_guided_training
 from comfy_queue_shapes import job as comfy_job, malformed_queues
 
@@ -510,6 +511,14 @@ class GraphAndFeedTests(unittest.TestCase):
         self.assertEqual(lora_family({}, ['lora_te2_text_model.weight']), 'sdxl')
         self.assertEqual(lora_family({}, ['lora_unet_down_blocks_0.weight']), 'sd15')
         self.assertIsNone(lora_family({}, []))
+
+    def test_lora_family_tells_flux2_from_flux1(self):
+        # FLUX.2 uses the same double_blocks key names as FLUX.1, so only the metadata can tell them apart.
+        self.assertEqual(lora_family({'ss_base_model_version': 'flux2'}, []), 'flux2')
+        self.assertEqual(lora_family({'ss_base_model_version': 'flux1'}, []), 'flux1')
+        self.assertEqual(lora_family({}, ['diffusion_model.double_blocks.0.weight']), 'flux1')
+        self.assertEqual(FAMILY_LABELS['flux2'], 'FLUX.2')
+        self.assertNotIn('flux2', FAMILIES)  # Generate cannot run FLUX.2, so it offers no such base model.
 
     def test_the_feed_says_why_the_next_training_run_waits(self):
         self.assertEqual(wait_reason(['ComfyUI has running or queued generation jobs.']),
