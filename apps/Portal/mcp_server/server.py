@@ -128,7 +128,9 @@ class Runtime:
                         for _ in range(8):
                             self.observed_peer = None
                             self.challenge = secrets.token_hex(32)
-                            response = await client.get(self.runpod_proxy + '/mcp/proxy-check',
+                            # Vary the routing key across probes. Keep the challenge out of access logs.
+                            url = self.runpod_proxy + '/mcp/proxy-check?route=' + secrets.token_hex(8)
+                            response = await client.get(url,
                                 headers={'X-Pilot-Challenge': self.challenge})
                             if response.status_code != 204 or not self.observed_peer:
                                 break

@@ -144,8 +144,13 @@ class SetupTests(Workspace):
         rt = self.runtime
         peers = iter(['100.64.1.90', '100.64.1.91'])
         seen = []
+        routes = set()
         async def probe(client, url, headers):
-            self.assertEqual(url, rt.origin + '/mcp/proxy-check')
+            self.assertEqual(url.split('?')[0], rt.origin + '/mcp/proxy-check')
+            self.assertRegex(urlsplit(url).query, r'^route=[a-f0-9]{16}$')
+            self.assertNotIn(headers['X-Pilot-Challenge'], url)
+            self.assertNotIn(url, routes)
+            routes.add(url)
             self.assertEqual(list(headers), ['X-Pilot-Challenge'])
             self.assertFalse(client.follow_redirects)
             peer = next(peers)
