@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import os
 import re
+import secrets
 import threading
 import time
 from collections import OrderedDict
@@ -11,6 +12,7 @@ from contextlib import AsyncExitStack
 from urllib.parse import urlsplit
 
 import anyio
+import httpx
 from pydantic import ValidationError
 from starlette.responses import JSONResponse
 
@@ -71,6 +73,11 @@ class Runtime:
         self.facade, self.store = facade, facade.store
         self.failure = None
         self.runpod_proxy = None
+        self.discover_peers = 'MCP_RUNPOD_PROXY_PEERS' not in os.environ
+        self.verified_peers = {}
+        self.probe_lock = anyio.Lock()
+        self.probe_limit = RateLimit(limit=4)
+        self.challenge = self.observed_peer = None
         self.proxy_peers = {ip.strip() for ip in os.environ.get(
             'MCP_RUNPOD_PROXY_PEERS', '100.64.1.64,100.64.1.67,100.64.1.68').split(',') if ip.strip()}
         try:
@@ -105,11 +112,62 @@ class Runtime:
         origin = origin or self.origin
         return not origin or not origin.startswith('https://') or scope.get('scheme') == 'https'
 
+    async def verify_peer(self, address):
+        # Only a request returning through our own TLS endpoint can prove the
+        # socket peer. Never send credentials or follow a redirect on a probe.
+        async with self.probe_lock:
+            now = time.monotonic()
+            self.verified_peers = {ip: expiry for ip, expiry in self.verified_peers.items() if expiry > now}
+            if address in self.verified_peers or not self.probe_limit.allow('runpod'):
+                return
+            try:
+                with anyio.fail_after(4):
+                    async with httpx.AsyncClient(trust_env=False, follow_redirects=False,
+                            limits=httpx.Limits(max_keepalive_connections=0)) as client:
+                        for _ in range(8):
+                            self.observed_peer = None
+                            self.challenge = secrets.token_hex(32)
+                            response = await client.get(self.runpod_proxy + '/mcp/proxy-check',
+                                headers={'X-Pilot-Challenge': self.challenge})
+                            if response.status_code != 204 or not self.observed_peer:
+                                break
+                            self.verified_peers[self.observed_peer] = time.monotonic() + 600
+                            if address in self.verified_peers:
+                                break
+            except (httpx.HTTPError, TimeoutError):
+                pass
+            finally:
+                self.challenge = self.observed_peer = None
+
+    def accept_probe(self, scope):
+        peer = scope.get('client')
+        values = [v for k, v in scope['headers'] if k.lower() == b'x-pilot-challenge']
+        if (self.challenge and scope['method'] == 'GET' and peer and peer[1]
+                and len(values) == 1 and secrets.compare_digest(values[0], self.challenge.encode())
+                and ipaddress.ip_address(peer[0]) in RUNPOD_UPSTREAM_NET):
+            self.challenge, self.observed_peer = None, peer[0]
+            return 204
+        return 404
+
+    async def verified_scope(self, scope, headers):
+        peer = scope.get('client')
+        if (self.discover_peers and self.runpod_proxy and self.origin == self.runpod_proxy
+                and scope.get('scheme') == 'http' and peer and peer[1] and peer[0] not in self.proxy_peers
+                and self.verified_peers.get(peer[0], 0) <= time.monotonic()
+                and (headers.get(b'host') == self.host or headers.get(b'x-forwarded-host') == self.host)):
+            try:
+                if ipaddress.ip_address(peer[0]) in RUNPOD_UPSTREAM_NET:
+                    await self.verify_peer(peer[0])
+            except ValueError:
+                pass
+        return self.proxy_scope(scope, headers)
+
     def proxy_scope(self, scope, headers):
         # The packaged RunPod launcher preserves the socket peer.
         peer = scope.get('client')
         if (not self.runpod_proxy or self.origin != self.runpod_proxy or not peer
-                or not peer[1] or peer[0] not in self.proxy_peers):
+                or not peer[1] or (peer[0] not in self.proxy_peers
+                and self.verified_peers.get(peer[0], 0) <= time.monotonic())):
             return scope
         host = headers.get(b'host', '')
         if host == self.host and not ({b'x-forwarded-host', b'x-forwarded-proto'} & headers.keys()):
@@ -280,7 +338,7 @@ class Runtime:
                                           b'x-forwarded-host', b'x-forwarded-proto'}:
                 return await reject(400, 'INVALID_REQUEST')
             headers[key] = value.decode('latin1')
-        scope = self.proxy_scope(scope, headers)
+        scope = await self.verified_scope(scope, headers)
         if headers.get(b'host') != self.host or (b'origin' in headers and headers[b'origin'] != self.origin):
             return await reject(403, 'NOT_AUTHORIZED')
         if not self.accepts_transport(scope):
@@ -461,6 +519,10 @@ class Boundary:
         self.app, self.runtime = app, runtime
 
     async def __call__(self, scope, receive, send):
+        if scope['type'] == 'http' and scope['path'] == '/mcp/proxy-check':
+            from starlette.responses import Response
+            return await Response(status_code=self.runtime.accept_probe(scope),
+                                  headers={'Cache-Control': 'no-store'})(scope, receive, send)
         if scope['type'] == 'http' and scope['path'] == '/api/settings/mcp-diagnostics':
             # Owner-authenticated, read-only diagnostics remain reachable when
             # the stricter MCP host/transport boundary rejects normal setup.
@@ -473,7 +535,7 @@ class Boundary:
                                               b'x-forwarded-host', b'x-forwarded-proto'}:
                     return await JSONResponse({'detail': 'Invalid request'}, status_code=400)(scope, receive, send)
                 headers[key] = value.decode('latin1')
-            scope = self.runtime.proxy_scope(scope, headers)
+            scope = await self.runtime.verified_scope(scope, headers)
             if ((self.runtime.host and headers.get(b'host') != self.runtime.host) or headers.get(b'content-encoding')
                     or scope.get('query_string')
                     or not self.runtime.accepts_transport(scope)):

@@ -101,9 +101,9 @@ def create_app(runtime, enabled, authenticated, session_value, verify_password):
         return dict(datasets=datasets, runs=runs)
 
     @app.get('/api/settings/mcp-diagnostics')
-    def setup_diagnostics(request: Request):
+    async def setup_diagnostics(request: Request):
         diagnostic_owner(request, enabled, authenticated)
-        return JSONResponse(diagnostics(runtime, request), headers={'Cache-Control': 'no-store'})
+        return JSONResponse(await diagnostics(runtime, request), headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/settings/mcp/test')
     async def connection_test(request: Request, payload: ConnectionTest):

@@ -20,7 +20,7 @@ def owner(request, enabled, authenticated):
             raise HTTPException(403, 'Invalid request origin')
 
 
-def diagnostics(runtime, request):
+async def diagnostics(runtime, request):
     try:
         from ..services.diagnostics import build_identity
     except ImportError:
@@ -28,7 +28,7 @@ def diagnostics(runtime, request):
 
     headers = {key.lower(): value for key, value in request.headers.items()}
     normalized = {key.encode(): value for key, value in headers.items()}
-    scope = runtime.proxy_scope(request.scope, normalized)
+    scope = await runtime.verified_scope(request.scope, normalized)
     checks = []
 
     def check(name, label, passed, success, failure):

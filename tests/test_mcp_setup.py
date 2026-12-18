@@ -137,6 +137,52 @@ class SetupTests(Workspace):
         with patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': '34567'}):
             self.assertFalse(Runtime(self.facade, '').accepts_transport({'scheme': 'http'}))
 
+    def test_rotating_runpod_peers_require_a_returning_https_probe(self):
+        with patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': ''}):
+            self.runtime = Runtime(self.facade, '')
+            self.runtime.setup_sdk()
+        rt = self.runtime
+        peers = iter(['100.64.1.90', '100.64.1.91'])
+        seen = []
+        async def probe(client, url, headers):
+            self.assertEqual(url, rt.origin + '/mcp/proxy-check')
+            self.assertEqual(list(headers), ['X-Pilot-Challenge'])
+            self.assertFalse(client.follow_redirects)
+            peer = next(peers)
+            seen.append(peer)
+            transport = httpx2.ASGITransport(app=app, client=(peer, 55001))
+            async with httpx2.AsyncClient(transport=transport) as proxy:
+                self.assertEqual((await proxy.get(url, headers={'X-Pilot-Challenge': 'wrong'})).status_code, 404)
+                response = await proxy.get(url, headers=headers)
+                self.assertEqual(response.status_code, 204)
+                self.assertEqual((await proxy.get(url, headers=headers)).status_code, 404)
+                return response
+        app = self.app()
+        with TestClient(app, base_url='http://' + rt.host, client=('100.64.1.91', 55002)) as client:
+            client.cookies.set('owner', 'session')
+            with patch('httpx.AsyncClient.get', new=probe):
+                self.assertEqual(client.get('/api/settings/mcp').status_code, 200)
+                self.assertTrue(client.get('/api/settings/mcp-diagnostics').json()['ready'])
+                self.assertEqual(client.post('/mcp', json={}).status_code, 401)
+                self.assertEqual(client.post('/mcp', headers={'X-Forwarded-Proto': 'http'}).status_code, 426)
+                self.assertEqual(seen, ['100.64.1.90', '100.64.1.91'])
+            rt.verified_peers['100.64.1.91'] = 0
+            with patch('httpx.AsyncClient.get', return_value=httpx2.Response(204)) as empty:
+                self.assertEqual(client.post('/mcp', json={}).status_code, 426)
+                empty.assert_awaited_once()
+                self.assertIsNone(rt.challenge)
+
+    def test_no_probe_for_explicit_peers_raw_tcp_or_other_origins(self):
+        for env, origin in [({'MCP_RUNPOD_PROXY_PEERS': '100.64.1.2'}, ''),
+                            ({'RUNPOD_TCP_PORT_7878': '1234'}, ''), ({}, 'https://custom.example')]:
+            with patch.dict(os.environ, {'RUNPOD_POD_ID': 'fixturepod', **env}):
+                runtime = Runtime(self.facade, origin)
+            scope = {'scheme': 'http', 'client': ('100.64.1.91', 49152)}
+            with patch.object(runtime, 'verify_peer') as probe:
+                result = asyncio.run(runtime.verified_scope(scope, {b'host': runtime.host}))
+                self.assertEqual(result['scheme'], 'http')
+                probe.assert_not_awaited()
+
     def test_runpod_template_peers_replace_image_defaults(self):
         env = {'RUNPOD_POD_ID': 'fixturepod', 'RUNPOD_TCP_PORT_7878': '',
                'MCP_RUNPOD_PROXY_PEERS': '100.64.1.2,100.64.1.65'}
