@@ -1,11 +1,12 @@
 """Native ComfyUI comparison graphs, checked against the running node registry."""
 import re
+from typing import Annotated
 from pathlib import Path
 from urllib.parse import urlencode
 
 import httpx
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from .comfy_access import internal_headers
 from .service_registry import local_url
@@ -17,6 +18,12 @@ class ComparisonRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     seed: int = Field(default=31337, ge=0, le=2**32 - 1)
     strength: float = Field(default=1.0, ge=0, le=2)
+
+
+class SamplesRequest(BaseModel):
+    prompts: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]] = Field(min_length=1, max_length=3)
+    seed: int = Field(default=31337, ge=0, le=2**32 - 1)
+    strength: float = Field(default=0.9, ge=0, le=2)
 
 
 def comfy(method, path, **kwargs):
@@ -43,14 +50,27 @@ def comparison_unavailable(family):
 
 def node_adder(nodes, registry):
     """Return add(node_id, kind, **inputs): it checks each node and input against the live ComfyUI registry."""
+    def unreadable():
+        return HTTPException(503, 'ComfyUI sent an unreadable node list. Check Services and try again.')
+    if not isinstance(registry, dict):
+        raise unreadable()
+
     def add(node_id, kind, **inputs):
         if kind not in registry:
             raise HTTPException(400, f'ComfyUI node {kind} is unavailable. Check the installed ComfyUI version.')
-        definition = registry[kind].get('input', {})
-        known = {**definition.get('required', {}), **definition.get('optional', {})}
+        entry = registry[kind]
+        definition = entry.get('input') if isinstance(entry, dict) else None
+        if not isinstance(definition, dict):
+            raise unreadable()
+        required, optional = definition.get('required', {}), definition.get('optional', {})
+        if not isinstance(required, dict) or not isinstance(optional, dict):
+            raise unreadable()
+        known = {**required, **optional}
         for key, value in inputs.items():
             if key not in known:
                 raise HTTPException(400, f'ComfyUI node {kind} does not support {key}')
+            if not isinstance(known[key], (list, tuple)) or not known[key]:
+                raise unreadable()
             allowed = known[key][0]
             if isinstance(allowed, list) and value not in allowed:
                 raise HTTPException(400, f'{kind}: {value} is unavailable. Refresh ComfyUI models or check the training base model.')
@@ -65,7 +85,10 @@ def loaders(family, config, add):
     sd3 = family in {'sd35_medium', 'sd35_large'}
 
     def model_name(key, folder):
-        path = Path(config[key])
+        value = config.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise HTTPException(400, f'The training run does not record its {key}. Start a new run to compare it.')
+        path = Path(value)
         parts = path.parts
         try:
             return Path(*parts[parts.index(folder) + 1:]).as_posix()
@@ -95,7 +118,7 @@ def loaders(family, config, add):
                        clip_name2=model_name('clip_g', 'text_encoders'), clip_name3=model_name('t5xxl', 'text_encoders'))
             model = add('6', 'ModelSamplingSD3', model=model, shift=3.0)
         if config.get('vae'):
-            if 'checkpoints' in Path(config['vae']).parts:
+            if 'checkpoints' in Path(str(config['vae'])).parts:
                 add('3', 'CheckpointLoaderSimple', ckpt_name=model_name('vae', 'checkpoints'))
                 vae = ['3', 2]
             else:
@@ -123,12 +146,13 @@ def sampling(family):
 
 
 def lumina_prompt(config, text):
-    return config.get('system_prompt', 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
+    system = config.get('system_prompt')
+    return (system if isinstance(system, str) else 'You are an assistant designed to generate superior images with the superior degree of image-text alignment based on textual prompts or user prompts.') + ' <Prompt Start> ' + text
 
 
 def graph(run, request, lora_name, registry):
     nodes = {}
-    config = run['template']
+    config = run.get('template') if isinstance(run.get('template'), dict) else {}
     family = run['spec']['family']
     if reason := comparison_unavailable(family):
         raise HTTPException(400, reason)
@@ -162,6 +186,55 @@ def graph(run, request, lora_name, registry):
     return nodes
 
 
+MAX_SAMPLE_CHECKPOINTS = 16
+MAX_NODES = 512
+
+
+def samples_graph(run, request, names, labels, registry):
+    """One graph: for each LoRA file and prompt, a LoraLoader to SaveImage branch on shared base loaders.
+    Return (nodes, outputs) where outputs lists each SaveImage node with its checkpoint and prompt index."""
+    nodes = {}
+    config = run.get('template') if isinstance(run.get('template'), dict) else {}
+    family = run['spec']['family']
+    if reason := comparison_unavailable(family):
+        raise HTTPException(400, reason)
+    add = node_adder(nodes, registry)
+    model, clip, vae = loaders(family, config, add)
+    size, latent_type, steps, cfg, sampler, scheduler = sampling(family)
+    latent = add('5', latent_type, width=size, height=size, batch_size=1)
+    outputs = []
+    for ci, name in enumerate(names):
+        for pi, prompt in enumerate(request.prompts):
+            base = 100 + (ci * len(request.prompts) + pi) * 10
+            loader = add(str(base + 6), 'LoraLoader', model=model, clip=clip, lora_name=name,
+                         strength_model=request.strength, strength_clip=request.strength)
+            branch_clip = [str(base + 6), 1]
+            text = lumina_prompt(config, prompt) if family == 'lumina2' else prompt
+            positive = add(str(base), 'CLIPTextEncode', text=text, clip=branch_clip)
+            negative = add(str(base + 1), 'CLIPTextEncode', text='', clip=branch_clip)
+            if family == 'flux1':
+                positive = add(str(base + 2), 'FluxGuidance', conditioning=positive, guidance=3.5)
+            latents = add(str(base + 3), 'KSampler', model=loader, positive=positive, negative=negative,
+                          latent_image=latent, seed=request.seed, steps=steps, cfg=cfg,
+                          sampler_name=sampler, scheduler=scheduler, denoise=1.0)
+            image = add(str(base + 4), 'VAEDecode', samples=latents, vae=vae)
+            add(str(base + 5), 'SaveImage', images=image,
+                filename_prefix=f'LoRA-Pilot/{run["id"]}/samples/{ci:02d}-{pi}')
+            label = f'{labels[ci]} #{pi + 1}'
+            nodes[str(base + 5)]['_meta'] = {'title': label}
+            outputs.append(dict(node_id=str(base + 5), checkpoint=labels[ci], prompt_index=pi, label=label))
+    if len(nodes) > MAX_NODES:
+        raise HTTPException(400, 'The sample graph is too large. Use fewer prompts.')
+    return nodes, outputs
+
+
+def sample_images(history, outputs):
+    found = result_images(history, outputs)
+    urls = {item['label']: item['url'] for item in found}
+    return [dict(checkpoint=item['checkpoint'], prompt_index=item['prompt_index'], url=urls[item['label']])
+            for item in outputs if item['label'] in urls]
+
+
 def comparison_outputs(workflow):
     return [dict(node_id=node_id, label=node['_meta']['title'])
             for node_id, node in workflow.items() if node['class_type'] == 'SaveImage']
@@ -170,10 +243,14 @@ def comparison_outputs(workflow):
 def result_images(history, expected=None):
     images = []
     expected = expected or [dict(node_id='15', label='Without LoRA'), dict(node_id='25', label='With LoRA')]
+    all_outputs = history.get('outputs') if isinstance(history, dict) else None
+    if not isinstance(all_outputs, dict):
+        return images
     for entry in expected:
-        outputs = history.get('outputs', {}).get(entry['node_id'], {}).get('images', [])
-        if outputs:
-            item = outputs[0]
+        node = all_outputs.get(entry['node_id'])
+        found = node.get('images') if isinstance(node, dict) else None
+        item = found[0] if isinstance(found, list) and found else None
+        if isinstance(item, dict) and isinstance(item.get('filename'), str) and item['filename']:
             images.append(dict(label=entry['label'], url='/proxy/comfy/view?' + urlencode({
-                'filename': item['filename'], 'subfolder': item.get('subfolder', ''), 'type': 'output'})))
+                'filename': item['filename'], 'subfolder': str(item.get('subfolder') or ''), 'type': 'output'})))
     return images

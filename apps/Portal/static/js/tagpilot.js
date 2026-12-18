@@ -1,7 +1,8 @@
 // Hosts TagPilot in an iframe. Messages follow the TagPilot host contract, version 1.
 // mountTagpilot is shared by the #tagpilot page and the Captions stage of a LoRA.
 // With a valid dataset it shows the embedded Captions step; otherwise the full app loads.
-window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, onTrain, onHeader}) {
+// next names TagPilot's train button, like "Continue to Runs".
+window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, next, onTrain, onHeader}) {
   const origin = window.location.origin;
   const MAX_MESSAGE = 4096;
   const batchStates = new Set(['succeeded', 'failed', 'stopped']);
@@ -47,6 +48,7 @@ window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, 
     if (data.type === 'tagpilot:ready') {
       ready = true;
       const message = {dataset, trigger};
+      if (typeof next === 'string' && next) message.next = next.slice(0, 40);
       if (typeof image === 'string' && image && image.length <= 255) message.image = image;
       send({type: 'tagpilot:open', ...message});
     } else if (data.type === 'tagpilot:progress') {

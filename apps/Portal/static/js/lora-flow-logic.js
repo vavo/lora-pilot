@@ -13,18 +13,29 @@
   const ID = /^[a-f0-9]{32}$/;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-  // "#loras", "#loras/new", "#loras/<id>", "#loras/<id>/<stage>". Anything else is the list.
+  // "used by A, B and 122 more": the parts of one line. A part is a text or a LoRA {id, name}.
+  // Users without an id are skipped. A user without a name shows as "A LoRA".
+  function usedParts(list) {
+    const users = (Array.isArray(list) ? list : []).filter(u => u && u.id).map(u => ({id: u.id, name: String(u.name || "").trim() || "A LoRA"}));
+    const more = users.length - 2;
+    if (users.length <= 2) return users.flatMap((u, i) => i ? [" and ", u] : [u]);
+    return [users[0], ", ", users[1], ` and ${more} more`];
+  }
+  const usedText = parts => parts.map(p => typeof p === "string" ? p : p.name).join("");
+
+  // "#loras", "#loras/new", "#loras/<id>", "#loras/<id>/<stage>", "#loras/<id>/train/compare". Anything else is the list.
   function parseRoute(hash) {
     const parts = String(hash || "").replace(/^#/, "").split("?")[0].split("/");
     if (parts[0] !== "loras") return {view: "list"};
     if (parts[1] === "new" && parts.length === 2) return {view: "new"};
-    if (ID.test(parts[1] || "") && parts.length <= 3) {
+    if (ID.test(parts[1] || "") && parts.length <= 4) {
       if (parts[2] && !STAGES.includes(parts[2])) return {view: "list"};
+      if (parts.length === 4) return parts[2] === "train" && parts[3] === "compare" ? {view: "item", id: parts[1], stage: "train", sub: "compare"} : {view: "list"};
       return {view: "item", id: parts[1], stage: parts[2] || null};
     }
     return {view: "list"};
   }
-  const routeHash = (id, stage) => `#loras/${id}${stage ? `/${stage}` : ""}`;
+  const routeHash = (id, stage, sub) => `#loras/${id}${stage ? `/${stage}` : ""}${stage && sub ? `/${sub}` : ""}`;
 
   const info = item => item.dataset_info || null;
   // dataset_info.error: the dataset list did not load. The dataset may be there; nothing says "not found".
@@ -35,7 +46,8 @@
   const captionsDone = item => hasImages(item) && info(item).captioned_images === info(item).images;
   const PHOTO_MIN = 10;
   // A LoRA asks for more photos only before its first run: one that has trained keeps its run and checkpoint steps.
-  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !runActive(item) && !hasCheckpoint(item) && !(item.run_count > 0) && !(item.checkpoint_count > 0);
+  const hadRuns = item => runActive(item) || hasCheckpoint(item) || item.run_count > 0 || item.checkpoint_count > 0;
+  const fewPhotos = item => Number.isFinite(info(item)?.images) && info(item).images < PHOTO_MIN && !hadRuns(item);
   const runActive = item => item.status === "training" || ACTIVE_RUN.includes(item.latest_run?.status);
   const hasCheckpoint = item => !!item.checkpoint && item.status !== "empty" && item.status !== "failed";
   const chosen = item => !!item.checkpoint?.chosen;
@@ -55,13 +67,17 @@
     else if (fewPhotos(item)) out.dataset = {state: "warn", text: `${plural(i.images, "image", "images")}, add ${PHOTO_MIN - i.images}+`};
     else out.dataset = {state: "done", text: plural(i.images, "image", "images")};
 
-    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first."};
+    // A locked state has "to": the stage whose work unlocks it. The locked view and its button use it.
+    if (!hasImages(item)) out.captions = {state: "locked", text: "Locked", reason: datasetError(item) || "Add a dataset with images first.", to: "dataset"};
+    else if (fewPhotos(item)) out.captions = {state: "locked", text: "Locked", reason: `Add ${PHOTO_MIN - i.images} more ${PHOTO_MIN - i.images === 1 ? "image" : "images"} first.`, to: "dataset"};
     else if (captionsDone(item)) out.captions = {state: "done", text: `${i.captioned_images} captioned`};
     else if (i.captioned_images === 0) out.captions = {state: "current", text: "Ready to caption"};
     else out.captions = {state: "warn", text: `${uncaptioned(item)} without a caption`};
 
     const run = item.latest_run;
-    if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: datasetError(item) || "Caption every image first."};
+    // Too few images lock Runs too, even when every image has a caption. Same rule as Captions.
+    if (hasImages(item) && fewPhotos(item)) out.train = {state: "locked", text: "Locked", reason: out.captions.reason, to: "dataset"};
+    else if (!captionsDone(item) && !hasCheckpoint(item) && !runActive(item)) out.train = out.captions.state === "locked" ? {state: "locked", text: "Locked", reason: out.captions.reason, to: "dataset"} : {state: "locked", text: "Locked", reason: "Caption every image first.", to: "captions"};
     else if (runActive(item)) {
       const p = run?.progress;
       out.train = {state: "current", text: run?.status === "queued" ? "Waiting in the queue" : p != null ? `Training ${Math.round(p)}%` : "Starting training"};
@@ -71,7 +87,7 @@
     else if (run && ["stopped", "cancelled"].includes(run.status)) out.train = {state: "current", text: "Last run stopped"};
     else out.train = {state: "current", text: "Ready to start"};
 
-    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first."};
+    if (!hasCheckpoint(item)) out.test = {state: "locked", text: "Locked", reason: "Finish a run first.", to: "train"};
     else if (testActive(item)) out.test = {state: "current", text: "Testing…"};
     else if (item.test?.status === "succeeded") out.test = {state: "done", text: "Tested"};
     else if (item.test?.status === "failed" || item.test?.status === "unavailable") out.test = {state: "warn", text: "Last test failed"};
@@ -79,8 +95,8 @@
     else out.test = {state: chosen(item) ? "current" : "todo", text: "Not tested yet"};
     // Images that are still being made hold back Captions and Runs, until the dataset is saved.
     if (builderOwns(item)) {
-      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
-      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them."};
+      out.captions = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
+      if (!hasCheckpoint(item) && !runActive(item)) out.train = {state: "locked", text: "Locked", reason: "Finish making the images first. Then you can caption them.", to: "dataset"};
     }
     return out;
   }
@@ -98,7 +114,7 @@
     if (builderOwns(item)) return buildNext(item);
     if (item.builder?.error && !item.dataset) return {label: "Check the build", stage: "dataset"};
     if (datasetError(item)) return {label: "Check the dataset", stage: "dataset"};
-    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more photos` : "Add photos", stage: "dataset"};
+    if (item.dataset && info(item) && !info(item).missing && !info(item).error && fewPhotos(item)) return {label: info(item).images ? `Add ${PHOTO_MIN - info(item).images} more ${PHOTO_MIN - info(item).images === 1 ? "photo" : "photos"}` : "Add photos", stage: "dataset"};
     if (!item.dataset || !hasImages(item)) return {label: "Add a dataset", stage: "dataset"};
     if (!captionsDone(item)) { const n = uncaptioned(item); return {label: `Caption ${plural(n, "image", "images")}`, stage: "captions"}; }
     if (runActive(item)) return {label: "Watch the run", stage: "train"};
@@ -110,19 +126,37 @@
   }
 
   // Run progress for a list row: a 0-100 number, or null when the run has no number yet.
-  const rowProgress = item => runActive(item) ? (item.latest_run?.progress ?? null) : undefined;
+  // A percent from the run, 0..100. An odd value counts as no percent yet.
+  const rowProgress = item => { if (!runActive(item)) return undefined; const p = item.latest_run?.progress; return typeof p === "number" && Number.isFinite(p) ? Math.max(0, Math.min(100, p)) : null; };
+
+  // LoRAs that show on top of the list: a run that works, or images that are made. A bad answer pins nothing.
+  const pinned = list => (Array.isArray(list) ? list : []).filter(i => i && i.source === "trained" && i.status !== "deleting" && (rowProgress(i) !== undefined || !!rowBuild(i)));
+  // What a pinned card says. eta is "~12 min" only when the run gives remaining_seconds; nothing is invented.
+  function pinInfo(item) {
+    const percent = rowProgress(item);
+    if (percent !== undefined) {
+      const left = item.latest_run?.remaining_seconds;
+      return {stage: percent == null ? "Starting training" : "Training", percent, eta: Number.isFinite(left) && left >= 1 ? `~${formatDuration(left)}` : ""};
+    }
+    const b = rowBuild(item);
+    return {stage: b.text, percent: b.percent, eta: ""};
+  }
 
   // ---- Checkpoint names ----
   // Guided training saves "name-step00000200.safetensors" every 200 steps; other trainers save
   // "name-000008.safetensors" per epoch. "name.safetensors" is the final file.
   const CHECKPOINT = /-(step)?(\d+)\.safetensors$/;
-  function checkpointLabel(name) {
-    const m = String(name).match(CHECKPOINT);
+  // A checkpoint is an artifact {name, final} or a bare file name. The server marks the run's own output file
+  // final: true, so "robot-1.safetensors" is the final file, not epoch 1. A bare name falls back to the name pattern.
+  const ckName = a => String(typeof a === "object" && a !== null ? a.name : a);
+  const isFinal = a => typeof a === "object" && a !== null && typeof a.final === "boolean" ? a.final : !CHECKPOINT.test(ckName(a));
+  function checkpointLabel(a) {
+    const m = isFinal(a) ? null : ckName(a).match(CHECKPOINT);
     return m ? `${m[1] ? "Step" : "Epoch"} ${Number(m[2])}` : "Final";
   }
-  // Newest first, the final file on top.
+  // Newest first, the final file on top: the same order as the server, which samples the last 16 of it reversed.
   function sortCheckpoints(artifacts) {
-    const rank = a => { const m = String(a.name).match(CHECKPOINT); return m ? Number(m[2]) : Infinity; };
+    const rank = a => { const m = isFinal(a) ? null : ckName(a).match(CHECKPOINT); return m ? Number(m[2]) : Infinity; };
     return [...artifacts].sort((a, b) => rank(b) - rank(a) || String(a.name).localeCompare(String(b.name)));
   }
   // Runs of this LoRA, oldest first, numbered from 1.
@@ -130,6 +164,28 @@
     return runs.filter(r => r.spec?.output_name === outputName).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
       .map((r, i) => ({...r, number: i + 1}));
   }
+  // ---- Finished run: checkpoint samples and the compare grid ----
+  const SAMPLE_MAX = 16, CARD_MAX = 12;
+  const SAMPLE_ACTIVE = ["submitting", "queued", "running"];
+  // The newest run, when it succeeded and nothing is running. runs are newest first.
+  const finishedRun = (runs, item) => {
+    const run = (runs || [])[0];
+    return run && run.status === "succeeded" && !(runs || []).some(r => ["queued", "running", "stopping"].includes(r.status)) && !runActive(item) ? run : null;
+  };
+  // "Took about 12 min", or "" when the run has no usable time.
+  const tookText = detail => { const s = detail?.timing?.elapsed_seconds; return typeof s === "number" && Number.isFinite(s) && s >= 1 ? `Took about ${formatDuration(s)}` : ""; };
+  const samplePrompts = trigger => ["portrait, soft window light", "standing in a garden", "full body, city street"].map(t => [trigger, t].filter(Boolean).join(", "));
+  const sampleCheckpoints = artifacts => sortCheckpoints(artifacts).slice(0, SAMPLE_MAX);
+  const sampleCount = artifacts => sampleCheckpoints(artifacts).length * 3;
+  const samplesBody = trigger => ({prompts: samplePrompts(trigger), seed: 31337, strength: 0.9});
+  // The three images of one checkpoint, by prompt number. A missing image is null.
+  const sampleImages = (state, name, count = 3) => {
+    const found = Array.isArray(state?.images) ? state.images : [];
+    return Array.from({length: count}, (_, i) => found.find(m => m?.checkpoint === name && m.prompt_index === i && typeof m.url === "string") || null);
+  };
+  // An answer the page can draw: an object with a known string status.
+  const SAMPLE_STATES = ["none", "submitting", "queued", "running", "succeeded", "failed", "unknown", "unavailable", "unreadable"];
+  const samplesValid = state => !!state && typeof state === "object" && !Array.isArray(state) && SAMPLE_STATES.includes(state.status);
   const profileLabel = id => (PROFILES.find(p => p.id === id) || {label: "Custom"}).label;
   const runStatusText = run => ({queued: "Waiting", running: "Running", stopping: "Stopping", succeeded: "Finished", failed: "Failed", stopped: "Stopped", cancelled: "Stopped"}[run.status] || run.status);
   const runTone = run => ({queued: "run", running: "run", stopping: "warn", succeeded: "ok", failed: "bad"}[run.status] || "");
@@ -246,9 +302,11 @@
   function friendlyWarning(text) {
     const w = String(text || "");
     if (w.startsWith("Identity uncertain:")) return "The subject could not be matched with confidence. Compare it with your take before you keep it.";
-    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The subject may look different from your take. Check its defining features.";
+    if (w.startsWith("Identity different:") || w.startsWith("Identity inconsistent:")) return "The check thinks this may be someone else. It is often wrong: compare it with your take and decide.";
     return w;
   }
+  // The check said "different": a strong note on a kept image. The check is often wrong, so it never unticks.
+  const checkSaysDifferent = x => x?.review?.identity === "different";
   const shotLabel = shot => { const t = String(shot || "").split(", ")[0].trim(); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ""; };
 
   // A job answer counts only for the job and the LoRA it was asked for.
@@ -291,12 +349,30 @@
     const p = imagePace(pace);
     return {text: images > 0 ? `~${formatDuration(images * p.seconds)}` : "", basis: p.basis, seconds: images * p.seconds};
   }
+  // The local check of the trial images runs on the CPU: 23 s per image on a pod check (AMD EPYC, fp32). A slower CPU gets margin.
+  const TYPICAL_CHECK_SECONDS = 60;
+  const checkPace = job => {
+    const s = job?.check?.seconds_per_image;
+    return Number.isFinite(s) && s > 0 ? {seconds: s, basis: "the trial images checked so far"} : {seconds: TYPICAL_CHECK_SECONDS, basis: "a typical 1 min per image on a pod CPU"};
+  };
+  // "~13 min" for the checks still to run, while the job is checking. null when the answer has no usable count.
+  function checkEta(job) {
+    const c = job?.check;
+    if (job?.status !== "checking" || !isObj(c) || !Number.isInteger(c.total) || !Number.isInteger(c.done) || c.total < 1 || c.done < 0) return null;
+    const left = Math.max(0, c.total - c.done), p = checkPace(job);
+    return {done: Math.min(c.done, c.total), total: c.total, text: left ? `~${formatDuration(left * p.seconds)}` : "", basis: p.basis};
+  }
+  // Redo of trial images: make them again, then check them again.
+  function trialRedoEta(images, pace, job) {
+    const make = buildEta(images, pace), check = checkPace(job);
+    return {text: images > 0 ? `~${formatDuration(make.seconds + images * check.seconds)}` : "", basis: `${make.basis}, and ${check.basis} for the check`};
+  }
   const staleText = (okAt, now) => okAt ? `Last update ${formatDuration((now - okAt) / 1000)} ago.` : "No update yet.";
 
   // ---- The job request ----
   const BUILD_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const countProblem = n => Number.isInteger(Number(n)) && Number(n) >= 4 && Number(n) <= 100 && String(n).trim() !== "" ? "" : "Use a whole number from 4 to 100.";
-  const countNote = n => !countProblem(n) && Number(n) < 10 ? "Fewer than 10 images rarely teach a LoRA well. You can still make them." : "";
+  const countNote = n => !countProblem(n) && Number(n) < PHOTO_MIN ? `Fewer than ${PHOTO_MIN} images rarely teach a LoRA well. You then add more photos before captions.` : "";
   const slugName = text => String(text || "").normalize("NFKD").replace(/[^\x00-\x7F]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 60).toLowerCase();
   // The dataset name: the LoRA's output slug, then _2, _3 … while a dataset of that name exists. taken holds names without the "1_" prefix.
   function buildName(item, taken) {
@@ -342,6 +418,21 @@
   const defaultPrompt = (trigger, text) => [trigger, text].filter(Boolean).join(", ");
   const SUGGESTIONS = ["Portrait, soft window light", "Standing in a garden, golden hour", "Close-up, looking at the camera", "Walking on a city street, film grain"];
   const suggestionPrompt = (trigger, text) => defaultPrompt(trigger, text.charAt(0).toLowerCase() + text.slice(1));
+  // The Gallery path of a test image: "LoRA-Pilot/<run>/<file>" from its /proxy/comfy/view URL. "" for any other URL.
+  function testImagePath(url, runId) {
+    const raw = String(url || "");
+    if (!raw.startsWith("/proxy/comfy/view?") || !ID.test(String(runId || ""))) return "";
+    const q = new URLSearchParams(raw.slice(raw.indexOf("?") + 1));
+    const file = q.get("filename") || "";
+    if (q.get("type") !== "output" || q.get("subfolder") !== `LoRA-Pilot/${runId}` || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,200}\.(png|jpe?g|webp)$/.test(file)) return "";
+    return `LoRA-Pilot/${runId}/${file}`;
+  }
+  // A locked Gallery answers 403 with gallery_locked: say where to unlock it.
+  function gallerySaveError(text) {
+    try { if (JSON.parse(text).gallery_locked === true) return "The Gallery is locked. Open the Gallery and type its password, then save again."; } catch (e) { /* plain text */ }
+    try { const detail = JSON.parse(text).detail; if (typeof detail === "string") return detail; } catch (e) { /* plain text */ }
+    return text || "The image was not saved.";
+  }
   const testProblem = t => !String(t.prompt || "").trim() ? "Type a prompt." : !t.artifact ? "Pick a checkpoint." : !(Number(t.strength) >= 0 && Number(t.strength) <= 2) ? "Strength is between 0 and 2." : "";
 
   // The stage a new LoRA opens on.
@@ -358,7 +449,7 @@
     return out;
   }
   // The small check cards above Start. Each one: {id, tone: ok|warn|wait, title, text}.
-  function checkCards(item, preflight, baseModels, gpu, error) {
+  function checkCards(item, preflight, baseModels, gpu, error, pull) {
     const cards = [];
     if (error) cards.push({id: "gpu", tone: "warn", title: "Checks did not load", text: error});
     else if (!preflight) cards.push({id: "gpu", tone: "wait", title: "Checking the GPU…", text: ""});
@@ -369,7 +460,12 @@
       const base = (baseModels || []).find(m => m.id === item.base_model);
       const missing = preflight.missing || [];
       const names = missing.map(m => m.model_name || m.key).filter(Boolean);
-      cards.push(missing.length || (base && !base.installed)
+      const mine = base && !base.installed && pull && pull.name === base.id ? pull : null;
+      cards.push(mine && ["running", "queued"].includes(mine.state)
+        ? {id: "base", tone: "wait", title: "Downloading the base model…", text: `${base.label}${Number.isFinite(mine.progress_pct) ? ` · ${Math.round(mine.progress_pct)}%` : ""}`}
+        : mine && mine.state === "error"
+        ? {id: "base", tone: "warn", title: "The base model did not download", text: `${base.label}. ${mine.error || mine.last_line || "The download stopped."} Get it in Models.`}
+        : missing.length || (base && !base.installed)
         ? {id: "base", tone: "warn", title: "A model file is missing", text: `${names.length ? names.join(", ") : base?.label || "A required file"}. Download it in Models.`}
         : {id: "base", tone: "ok", title: "Base model is downloaded", text: base?.label || "Required model files found"});
     }
@@ -457,6 +553,25 @@
     if (!rows.length) return {kind: "ready", text: "The models for this are installed.", rows, lines};
     return {kind: "download", title: `${rows.length === 1 ? "1 download" : `${rows.length} downloads`}${total != null ? ` · ${bytesText(total)}` : ""}`, sub: "Once. Every LoRA after this reuses them. They download first when you start.", rows, lines};
   }
+  // The download list while the first build sets up, from job.setup and job.setup_rate. null when the job has no usable list.
+  // A row with an odd size or state gives no total and no time, never 0, NaN or a wrong sum.
+  function setupView(job) {
+    const list = Array.isArray(job?.setup) ? job.setup : null;
+    if (!list || !list.length) return null;
+    const states = ["waiting", "running", "done", "failed"];
+    const rows = list.map(r => {
+      const ok = r && goodNum(r.bytes) && r.bytes > 0, state = states.includes(r?.state) ? r.state : "waiting";
+      const pct = state === "done" ? 100 : state === "running" && goodNum(r.pct) && r.pct <= 100 ? r.pct : 0;
+      const got = ok ? r.bytes * pct / 100 : null;
+      const size = state === "running" ? (ok ? `${bytesText(got)} / ${bytesText(r.bytes)}` : "size not checked") : `${ok ? bytesText(r.bytes) : "size not checked"} · ${{done: "Done", failed: "Failed", waiting: "waiting"}[state]}`;
+      return {id: typeof r?.id === "string" ? r.id : "", name: typeof r?.name === "string" && r.name ? r.name : (typeof r?.id === "string" && r.id) || "A model", state, pct, size, bytes: ok ? r.bytes : null, got};
+    });
+    const known = rows.every(r => r.bytes != null), total = known ? rows.reduce((a, r) => a + r.bytes, 0) : null, got = known ? rows.reduce((a, r) => a + r.got, 0) : null;
+    const measured = goodNum(job.setup_rate) && job.setup_rate > 0;
+    const rate = measured ? job.setup_rate : DOWNLOAD_RATE, left = known ? total - got : null;
+    const eta = left / rate >= 1 && !rows.some(r => r.state === "failed") ? {text: approxTime(left / rate), basis: measured ? "the download speed so far" : `${DOWNLOAD_RATE_TEXT}, a guess until the first download measures your speed`} : null;
+    return {rows, total, got, pct: known && total > 0 ? Math.min(100, 100 * got / total) : null, title: known ? `${bytesText(got)} of ${bytesText(total)}` : `${plural(rows.filter(r => r.state === "done").length, "model", "models")} of ${rows.length} ready`, eta};
+  }
   const stepsText = n => n > 0 ? `${n.toLocaleString("en-US")} steps` : "";
   // What one preset card shows. state: ok (answer fits the form) | pending | invalid | error.
   // A number shows only when the answer has it. tip: where the number comes from, or why it is missing.
@@ -505,10 +620,10 @@
     return out;
   }
 
-  window.loraFlowLogic = {cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
-    newPace, paceStep, imagePace, buildEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, currentStage, defaultStage, landingStage,
-    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns,
+  window.loraFlowLogic = {usedParts, usedText, pinned, pinInfo, cleanJob, trialRedoable, buildNumbers, builderOwns, builderSummary, buildRunning, buildView, buildStatusText, buildNext, rowBuild, builderPolling, buildCounts, keptFiles, trialItems, trialToKeep, trialExcluded, shotLabel, jobAnswerFor,
+    newPace, paceStep, imagePace, buildEta, checkEta, trialRedoEta, staleText, countProblem, countNote, buildName, buildTrigger, buildBody, buildErrorText, slugName, friendlyWarning, checkSaysDifferent, BUILD_RUNNING, BUILD_WAITING, STAGES, STAGE_TITLES, PROFILES, FAMILIES, SUGGESTIONS, parseRoute, routeHash, stageStates, PHOTO_MIN, hadRuns, fewPhotos, currentStage, defaultStage, landingStage,
+    nextStep, rowProgress, captionsDone, hasImages, datasetError, uncaptioned, runActive, hasCheckpoint, testActive, checkpointLabel, sortCheckpoints, numberRuns, SAMPLE_MAX, CARD_MAX, SAMPLE_ACTIVE, finishedRun, tookText, samplePrompts, sampleCheckpoints, sampleCount, samplesBody, sampleImages, samplesValid,
     profileLabel, runStatusText, runTone, formatDuration, runProgressText, createBody, startRunBody, pickBody, testBody, defaultPrompt,
-    suggestionPrompt, testProblem, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
-    approxTime, approxCost, fmtBytes, preflightView, presetView, startLabel, estimateCards, estimateBlockers};
+    suggestionPrompt, testProblem, testImagePath, gallerySaveError, startBlockers, checkCards, HARDWARE, hardwareFields, hardwareProblems, hardwareBody, estimateBody, estimateKey,
+    approxTime, approxCost, fmtBytes, preflightView, setupView, presetView, startLabel, estimateCards, estimateBlockers};
 })();

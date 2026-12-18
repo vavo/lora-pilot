@@ -81,6 +81,7 @@ def create_router(
     queue: Optional[ModelPullQueue] = None,
     runs: Callable[[], list] = lambda: [],
     comfy_queue: Optional[Callable[[], dict]] = None,
+    lora_names: Callable[[], tuple] = lambda: ({}, {}, {}),
 ) -> APIRouter:
     router = APIRouter()
     if queue is None:
@@ -110,7 +111,7 @@ def create_router(
     def usage_for(entries, comfy, pulls=None):
         if pulls is None:
             pulls = queue.list_jobs()["jobs"]
-        usage = model_usage.Usage(entries, models_dir, runs(), comfy, pulls)
+        usage = model_usage.Usage(entries, models_dir, runs(), comfy, pulls, lora_names)
         if not usage.comfy_checked:
             raise HTTPException(status_code=409, detail="The ComfyUI queue could not be checked, so a running image job may use this file. "
                                                         "Try again, or stop ComfyUI in Services, then delete.")
@@ -119,7 +120,7 @@ def create_router(
     @router.get("/api/models/usage")
     def model_usage_report():
         return model_usage.usage_report(list_models(), models_dir, runs(),
-                                        comfy_queue or model_usage.read_comfy_queue, queue.list_jobs()["jobs"])
+                                        comfy_queue or model_usage.read_comfy_queue, queue.list_jobs()["jobs"], lora_names)
 
     @router.post("/api/models/files/delete")
     def delete_unknown_file(payload: FileDeleteRequest):

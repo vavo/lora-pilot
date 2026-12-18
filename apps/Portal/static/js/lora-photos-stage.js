@@ -4,7 +4,7 @@
 window.loraPhotosStage = function (core) {
   const {send, fill, dsLabel, previewUrl, F} = core;
   const cur = () => core.P;
-  const MIN = 10, LIMIT = 120, BATCH = 50;
+  const MIN = core.F().PHOTO_MIN, LIMIT = 120, BATCH = 50;
   const ICON = {
     plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'};
@@ -37,8 +37,9 @@ window.loraPhotosStage = function (core) {
       const done = value => { if (!open) return; open = false; unlink?.(); dialog.close(); dialog.remove(); resolve(value); };
       unlink = cur().screen.onCleanup(() => done("cancel"));
       dialog.addEventListener("cancel", event => { event.preventDefault(); done("cancel"); });
+      const who = window.loraFlowLogic.usedText(window.loraFlowLogic.usedParts(others));
       dialog.append(h("h3", {text: `Edit “${dsLabel(name)}”?`}),
-        others.length ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: others.map(o => o.name).join(", ")}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
+        who ? h("p", {class: "lp-note"}, "This dataset is also used by ", h("strong", {text: who}), ". Changes show up there too the next time it trains. LoRAs that are already trained keep their snapshot.")
           : h("p", {class: "lp-note", text: "We could not tell if other LoRAs use this dataset. If they do, changes show up there too the next time it trains."}),
         h("div", {class: "lp-dialog-actions"}, h("button", {type: "button", class: "btn", text: "Cancel", on: {click: () => done("cancel")}}),
           h("button", {type: "button", class: "btn", on: {click: () => done("copy")}}, svg(ICON.copy), h("span", {text: "Duplicate it first"})),
@@ -164,9 +165,9 @@ window.loraPhotosStage = function (core) {
         h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: String(i + 1)})));
     }
     function line() {
-      const used = others();
-      return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name)}),
-        used.length ? h("span", {}, "· also used by ", used.flatMap((u, i) => [i ? ", " : null, h("a", {href: `#loras/${u.id}`, text: u.name})])) : null,
+      const parts = window.loraFlowLogic.usedParts(others());
+      return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name), title: dsLabel(name)}),
+        parts.length ? h("span", {}, "· also used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : null,
         h("span", {class: "lw-sp"}),
         o.onChange ? h("button", {type: "button", class: "btn lp-quiet", text: "Change dataset", on: {click: o.onChange}}) : null,
         S.mode === "done" ? h("button", {type: "button", class: "btn lp-quiet", id: "lw-edit", "aria-disabled": S.busy ? "true" : null, on: {click: edit}}, svg(ICON.edit), h("span", {text: S.busy ? "Copying…" : "Edit dataset"})) : null);
@@ -186,8 +187,11 @@ window.loraPhotosStage = function (core) {
       } else {
         // The counts come from the photos on screen, not from the LoRA's older dataset_info.
         const un = S.images.filter(x => !x.captioned).length, done = n > 0 && un === 0;
+        // On the LoRA page, Captions and Runs stay locked below 10 images. The way on is to add photos, never a link that loops back.
+        const few = !o.next && n > 0 && n < MIN && !F().hadRuns(page.item);
+        const more = h("button", {type: "button", class: "btn primary", id: "lw-add-more", text: `Add ${MIN - n} more`, on: {click: edit}});
         head = h("div", {class: "lw-shead"}, h("span", {class: `lp-status ${n ? "ok" : "warn"}`, text: n ? `${n} kept` : "No photos"}), badge(n), h("span", {class: "lw-sp"}),
-          n ? nextLink(done ? "train" : "captions", done ? o.trainText || "Go to Runs" : `Caption ${plural(un, "image", "images")}`) : null);
+          few ? more : n ? nextLink(done ? "train" : "captions", done ? o.trainText || "Go to Runs" : `Caption ${plural(un, "image", "images")}`) : null);
       }
       const tiles = shown.map((x, i) => tile(x, i, photos));
       if (photos) tiles.push(h("button", {type: "button", class: "lw-tile q lw-addt", id: "lw-add-tile", "aria-label": "Add photos", "aria-disabled": working() ? "true" : null, on: {click: () => { if (working()) waitNote(); else input.click(); }}},

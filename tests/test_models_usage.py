@@ -33,13 +33,14 @@ class ModelUsageTests(unittest.TestCase):
         self.manifest.write_text(MANIFEST)
         self.runs, self.queue_data = [], {"queue_running": [], "queue_pending": []}
         self.queue_error = None
+        self.lora_names = ({}, {}, {})
         self.queue = model_downloads.ModelPullQueue(lambda: "")
         self.write("vae/ae.safetensors")
         self.write("checkpoints/base.safetensors")
         app = FastAPI()
         app.include_router(models_api.create_router(
             self.manifest, self.manifest, self.models, self.root / "config", lambda: "",
-            queue=self.queue, runs=lambda: self.runs, comfy_queue=self.comfy))
+            queue=self.queue, runs=lambda: self.runs, comfy_queue=self.comfy, lora_names=lambda: self.lora_names))
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
@@ -67,6 +68,12 @@ class ModelUsageTests(unittest.TestCase):
         labels = [item["label"] for item in users if item["kind"] == "family"]
         self.assertEqual(labels, ["Lumina-Image 2.0 training", "FLUX.1 training"])
         self.assertIn("shared_file", [item["kind"] for item in users])
+
+    def test_trained_on_line_shows_the_name_of_the_lora_record(self):
+        self.runs = [run("succeeded")]
+        self.lora_names = ({RUN_ID: "Failed run"}, {"my_lora": "Failed run"}, {})
+        labels = [u["label"] for u in self.usage()["models"]["sdxl-base"]["users"] if u["kind"] == "training_run"]
+        self.assertEqual(labels, ['LoRA "Failed run" was trained on it'])
 
     def test_finished_run_is_a_user_and_active_run_blocks_delete(self):
         self.runs = [run("succeeded")]

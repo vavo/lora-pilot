@@ -7,7 +7,7 @@ const vm = require('node:vm');
 function page(current) {
   const listeners = [], loaded = [];
   const ctx = vm.createContext({
-    location: {hash: `#${current}`}, CSS: {escape: s => s},
+    location: {hash: `#${current}`}, CSS: {escape: s => s}, sections: ['dashboard', 'generate', 'models', 'datasets', 'loras', 'gallery', 'settings'],
     document: {querySelector: sel => sel.includes(`data-section="${ctx.currentSection}"`) ? {} : null},
     currentSection: current,
     loadSection: section => { loaded.push(section); ctx.currentSection = section; },
@@ -15,7 +15,7 @@ function page(current) {
   ctx.window = ctx;
   ctx.addEventListener = (event, fn) => { if (event === 'hashchange') listeners.push(fn); };
   const main = fs.readFileSync('apps/Portal/static/js/main.js', 'utf8');
-  const start = main.indexOf('window.addEventListener("hashchange"');
+  const start = main.indexOf('function sectionOfHash');
   vm.runInContext(main.slice(start, main.indexOf('\n});', start) + 4), ctx);
   vm.runInContext(fs.readFileSync('apps/Portal/review/controlpilot-hooks.js', 'utf8'), ctx);
   const go = hash => { ctx.location.hash = hash; listeners.forEach(fn => fn()); };
@@ -45,4 +45,18 @@ test('a pin on another section still opens it', () => {
   const {loaded, go} = page('loras');
   go('#models');
   assert.deepEqual(loaded, ['models']);
+});
+
+test('aliases and pages without a sidebar link load once', () => {
+  for (const [hash, section] of [['#storage', 'settings'], ['#mediapilot', 'gallery']]) {
+    const {loaded, go} = page('dashboard');
+    go(hash);
+    assert.deepEqual(loaded, [section], hash);
+  }
+});
+
+test('an unknown hash keeps the page', () => {
+  const {loaded, go} = page('models');
+  go('#nope');
+  assert.deepEqual(loaded, []);
 });

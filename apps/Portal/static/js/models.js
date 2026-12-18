@@ -4,13 +4,17 @@
   const selectedWorkflows = new Map();
   let reviewPlan = null, reviewOptional = [], installing = false;
   let tab = "installed", task = "all", query = "", familyFilter = "all", typeFilter = "all", sort = "rec", familyId = null, selectedKey = null, visible = PAGE;
-  let modelScreen = null, statusUnavailable = false, deleting = null;
+  let storage;  // undefined while loading, null when it could not be read
+  let detailsOpener = null, modelScreen = null, statusUnavailable = false, deleting = null;
   let requires = {};  // base model name -> required file names; a name that is missing means unknown
   const basePick = new Map(), gettingMissing = new Set(), missingErrors = new Map();
   const starting = new Set();
   const $ = id => document.getElementById(id);
   const families = () => window.modelFamilies;
   const members = family => models.filter(m => window.modelFamilyFor(m).id === family.id || family.components?.includes(m.name));
+  const shown = m => m.label || m.name;
+  const RECOMMENDED = "realvisxl-v5";
+  const nameOf = name => { const model = models.find(m => m.name === name); return model ? shown(model) : name; };
   const jobFor = name => jobs.find(j => j.name === name);
   const BUSY = ["running", "queued"];
 
@@ -21,34 +25,85 @@
   const typeLabel = m => TYPES.find(t => t[0] === typeKey(m))[1];
   const sizeOf = m => (m.installed ? m.size_bytes : m.expected_size_bytes) || 0;
   const BASE_DIRS = ["checkpoints", "diffusion_models"];
-  const FEATURED = ["ltx25", "minimax", "flux", "qwen", "sdxl"];
+  // First choices for a beginner: SDXL, then FLUX and Qwen. Other image families follow, and video families (large files) come last.
+  const FEATURED = ["sdxl", "flux", "qwen"];
+  const FIRST_MODELS = [RECOMMENDED];
   const familiesOf = m => { const own = window.modelFamilyFor(m); return window.modelFamilies.filter(f => f.id === own.id || f.components?.includes(m.name)); };
   const taskMatches = (f, value) => value === "all" || f.task === value || (value === "editing" && f.editing) || (value === "training" && f.training);
   function matchesQuery(m, text) {
     if (!text) return true;
     const family = window.modelFamilyFor(m);
-    return [m.name, m.source, m.subdir, typeLabel(m), family.title, family.task, family.summary, ...family.tags].some(v => String(v).toLowerCase().includes(text));
+    return [m.name, m.label || "", m.source, m.subdir, typeLabel(m), family.title, family.task, family.summary, ...family.tags].some(v => String(v).toLowerCase().includes(text));
   }
   // The Add new list: filter, then sort. Sorting is stable, so ties keep the manifest order.
   function filterModels(list, o) {
-    const rank = m => { const i = FEATURED.indexOf(window.modelFamilyFor(m).id); return i < 0 ? FEATURED.length : i; };
+    const rank = m => {
+      if (FIRST_MODELS.includes(m.name)) return -1;
+      const family = window.modelFamilyFor(m), i = FEATURED.indexOf(family.id);
+      return i >= 0 ? i : family.task === "video" ? FEATURED.length + 1 : FEATURED.length;
+    };
     const out = list.filter(m => matchesQuery(m, o.query) && (o.type === "all" || typeKey(m) === o.type) &&
       (o.family === "all" || familiesOf(m).some(f => f.id === o.family)) && (o.task === "all" || familiesOf(m).some(f => taskMatches(f, o.task))));
     const bySize = (a, b) => (sizeOf(a) || Infinity) - (sizeOf(b) || Infinity);
     if (o.sort === "small") out.sort(bySize);
     else if (o.sort === "large") out.sort((a, b) => sizeOf(b) - sizeOf(a));
-    else if (o.sort === "name") out.sort((a, b) => a.name.localeCompare(b.name));
+    else if (o.sort === "name") out.sort((a, b) => shown(a).localeCompare(shown(b)));
     else out.sort((a, b) => rank(a) - rank(b) || (typeKey(b) === "base") - (typeKey(a) === "base"));
     return out;
   }
-  function groupInstalled(list, files) {
+  // The name Generate takes for a LoRA file: its path under the loras folder. Anything else (a ".." part, an absolute path, a training adapter) gives null.
+  function loraName(rel) {
+    if (typeof rel !== "string" || !/\.safetensors$/.test(rel) || rel.includes("\\") || rel.startsWith("/")) return null;
+    const parts = rel.split("/");
+    return parts.some(p => !p || p === "." || p === "..") || parts[0] === "training_adapters" ? null : rel;
+  }
+  const fileLoraName = file => typeof file.path === "string" && file.path.startsWith("loras/") ? loraName(file.path.slice(6)) : null;
+  const modelLoraName = (model, root) => (root = typeof root === "string" ? root.replace(/\/+$/, "") : "") && typeof model.primary_path === "string" && model.primary_path.startsWith(`${root}/loras/`) ? loraName(model.primary_path.slice(root.length + 7)) : null;
+  const isLoraFile = file => { const dir = typeof file.directory === "string" ? file.directory : String(file.path).split("/")[0]; return dir === "loras" || dir.startsWith("loras/"); };
+  function groupInstalled(list, files, root = "") {
     const group = { base: [], lora: [], helper: [], other: [] };
-    list.filter(m => m.installed).sort((a, b) => a.name.localeCompare(b.name)).forEach(m => {
+    (Array.isArray(list) ? list : []).filter(m => m && m.installed).sort((a, b) => shown(a).localeCompare(shown(b))).forEach(m => {
       const type = typeKey(m);
-      group[type === "base" ? "base" : type === "lora" ? "lora" : "helper"].push({ model: m });
+      group[type === "base" ? "base" : type === "lora" ? "lora" : "helper"].push(type === "lora" ? { model: m, generate: modelLoraName(m, root) } : { model: m });
     });
-    (files || []).forEach(file => group.other.push({ file }));
+    (Array.isArray(files) ? files : []).filter(file => file && typeof file.path === "string").forEach(file =>
+      isLoraFile(file) && !/^loras\/training_adapters\//.test(file.path) ? group.lora.push({ file, generate: fileLoraName(file) }) : group.other.push({ file }));
     return group;
+  }
+  // The same fact for the Models page and the Dashboard: base and helper models from the catalog, then LoRAs, then other files.
+  function installedSummary(list, files, root = "") {
+    const group = groupInstalled(list, files, root);
+    return { models: window.modelCount(list).length, loras: group.lora.length, other: group.other.length };
+  }
+  // Without a readable file list the LoRA and other-file counts are unknown, so the line gives the model count only.
+  function ledeText(list, usageKnown, files, root = "") {
+    const sum = installedSummary(list, usageKnown ? files : [], root);
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    if (!usageKnown) return sum.models ? plural(sum.models, "model", "models") : "";
+    const total = sum.models + sum.loras + sum.other;
+    if (!total) return "Nothing downloaded yet. Everything starts with a base model.";
+    return [plural(sum.models, "model", "models"), plural(sum.loras, "LoRA", "LoRAs"), ...(sum.other ? [plural(sum.other, "other file", "other files")] : [])].join(" · ");
+  }
+  // The chip after a name: a base model shows its look ("Recommended" for the first choice), a LoRA shows where it came from.
+  // A LoRA file with no readable usage gets no chip, so nothing is called "Downloaded" by guess.
+  function chipOf(entry) {
+    const model = entry.model;
+    if (model) {
+      if (typeKey(model) === "lora") return { text: "Downloaded" };
+      if (typeKey(model) !== "base") return { text: typeLabel(model) };
+      if (model.name === RECOMMENDED) return { text: "Recommended", accent: true };
+      return { text: typeof model.style === "string" && model.style ? model.style : typeLabel(model) };
+    }
+    if (!isLoraFile(entry.file) || !Array.isArray(entry.file.users)) return isLoraFile(entry.file) ? null : { text: fileType(entry.file) };
+    const made = [...entry.file.users, ...(Array.isArray(entry.file.blockers) ? entry.file.blockers : [])].some(u => u?.kind === "training_run" || u?.kind === "active_run");
+    return { text: made ? "Trained here" : "Downloaded" };
+  }
+  const LINES = { vae: f => `Turns the model's result into a picture you can see. For ${f}.`, text_encoder: f => `Reads your prompt for ${f}.`,
+    controlnet: () => "Lets a reference image steer the pose, outline or depth.", upscaler: () => "Makes a finished image bigger and sharper.", lora: f => `A small add-on for ${f} models.` };
+  function describe(model) {
+    if (typeof model.description === "string" && model.description) return model.description;
+    const family = window.modelFamilyFor(model).title;
+    return LINES[typeKey(model)]?.(family) || family;
   }
   const andList = a => a.length > 1 ? `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}` : a[0] || "";
   const lower = text => text.charAt(0).toLowerCase() + text.slice(1);
@@ -67,7 +122,7 @@
   }
   function usedByLine(item) {
     if (!item) return "Not used by anything we know of";
-    const { used, extra, needed } = splitUsers(item.users || []);
+    const { used, extra, needed } = splitUsers(Array.isArray(item.users) ? item.users : []);
     const shown = used.length > 3 ? [...used.slice(0, 3), `${used.length - 3} more`] : used;
     const parts = [...(shown.length ? [`Used by ${andList(shown)}`] : []), ...(needed.length ? [`Needed by ${andList(needed)}`] : []), ...extra];
     return parts.join(". ") || "Not used by anything we know of";
@@ -78,7 +133,7 @@
     const model = target.kind === "model" ? ctx.models.find(m => m.name === target.value) : null;
     const file = target.kind === "file" ? (ctx.usage?.files || []).find(f => f.path === target.value) || null : null;
     const item = ctx.usage ? (model ? ctx.usage.models?.[model.name] : file) || { users: [], blockers: [] } : null;
-    const name = model ? model.name : file ? file.name : target.value;
+    const name = model ? shown(model) : file ? file.name : target.value;
     const size = model ? model.size_bytes : file?.size_bytes || 0;
     const users = [], notes = [];
     if (item) {
@@ -126,7 +181,7 @@
       const model = list.find(m => m.name === name), job = jobList.find(j => j.name === name);
       const view = downloadView(job, startingNames.has(name), stale);
       const state = model?.installed ? "installed" : view.busy ? "downloading" : job?.state === "error" ? "failed" : "missing";
-      return { name, isBase, state, size: model ? sizeOf(model) : 0, last: view.last, wait: view.label.replace("…", ""),
+      return { name, label: model ? shown(model) : name, isBase, state, size: model ? sizeOf(model) : 0, last: view.last, wait: view.label.replace("…", ""),
         pct: state === "downloading" && view.showBar && typeof job.progress_pct === "number" ? Math.round(Math.max(0, Math.min(100, job.progress_pct))) : null,
         error: state === "failed" ? job.error || job.last_line || "Download failed. Get it again when ready." : "" };
     };
@@ -136,7 +191,7 @@
     const bytes = todo.reduce((sum, i) => sum + i.size, 0), busy = items.some(i => i.state === "downloading");
     const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
     const tail = bytes ? ` · ${modelBytes(bytes)}` : "";
-    const label = baseTodo ? (files ? `Get ${baseName} and ${plural(files, "required file")}${tail}` : `Get ${baseName}${tail}`) :
+    const label = baseTodo ? (files ? `Get ${items[0].label} and ${plural(files, "required file")}${tail}` : `Get ${items[0].label}${tail}`) :
       todo.length ? `Get ${plural(todo.length, "missing file")}${tail}` : busy ? "Downloading…" : "";
     return { items, count: todo.length, bytes, label, busy, empty: names.length === 0, complete: !todo.length && !busy };
   }
@@ -153,12 +208,26 @@
     if (returning) return { tab: prev.tab, familyId: prev.familyId, selectedKey: prev.selectedKey, keep: true };
     return { tab: /^#models\/add\b/.test(hash) ? "add" : "installed", familyId: null, selectedKey: null, keep: false };
   }
-  window.modelsLogic = { fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, usedByLine, deletePlan, errorText, PAGE };
+  // The Disk card from GET /api/storage. null means "not checked": a failed read, or a missing total or free number. Never 0 GB.
+  function diskView(storage) {
+    const d = storage?.disk, num = v => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null;
+    const total = num(d?.total), free = num(d?.free);
+    if (!total || free == null || free > total || !Array.isArray(storage.categories)) return null;
+    const parts = storage.categories.filter(c => c && ["Models", "Datasets", "Outputs"].includes(c.name));
+    if (parts.length !== 3 || parts.some(c => num(c.size_bytes) == null)) return null;  // a part not read: no wrong split
+    const sum = names => parts.filter(c => names.includes(c.name)).reduce((n, c) => n + c.size_bytes, 0);
+    const used = total - free, models = Math.min(sum(["Models"]), used), mine = Math.min(sum(["Datasets", "Outputs"]), used - models);
+    const pct = n => Math.round(1000 * n / total) / 10;
+    const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
+    return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
+  }
+  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
-    if (!bytes) return "0 B";
-    const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-    const index = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
+    if (!(bytes >= 1)) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let index = Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024)));
+    if (index < 4 && Number((bytes / 1024 ** index).toFixed(index ? 1 : 0)) >= 1024) index += 1;
     return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
   }
   function element(tag, className, text) {
@@ -210,14 +279,14 @@
   function progress(job) {
     const bar = element("progress", "models-progress");
     bar.max = 100;
-    bar.setAttribute("aria-label", `Download progress for ${job.name}`);
+    bar.setAttribute("aria-label", `Download progress for ${job.label || nameOf(job.name)}`);
     if (typeof job.progress_pct === "number") bar.value = Math.max(0, Math.min(100, job.progress_pct));
     return bar;
   }
   function fileRow(model) {
     const row = element("div", "models-file-row");
     const info = element("div", "models-file-info");
-    info.append(element("strong", "", model.name));
+    info.append(element("strong", "", shown(model)));
     const size = model.installed ? model.size_bytes : model.expected_size_bytes;
     info.append(element("small", "", `${model.type.replaceAll("_", " ")} · ${size ? `${model.installed ? "" : "Estimated "}${modelBytes(size)}` : "Size unknown"} · ${model.installed ? "Installed" : "Not installed"}`));
     const details = element("details");
@@ -247,7 +316,9 @@
   }
   const TRASH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
   const DIR_TYPE = { checkpoints: "Base model", diffusion_models: "Base model", loras: "LoRA", vae: "VAE", text_encoders: "Text encoder", controlnet: "ControlNet", upscale_models: "Upscaler" };
-  const installedCount = () => models.filter(m => m.installed).length + (usage?.files || []).length;
+  // The same files groupInstalled lists, so the count and the rows agree.
+  const usageFiles = () => (Array.isArray(usage?.files) ? usage.files : []).filter(file => file && typeof file.path === "string");
+  const installedCount = () => models.filter(m => m.installed).length + usageFiles().length;
   const pill = (label, className = "") => element("span", `pill ${className}`.trim(), label);
   function iconButton(label, action, value) {
     const node = button("", action, value, "models-icon-button");
@@ -272,11 +343,13 @@
     const row = element("li", "models-row");
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
     const key = model ? model.name : file.path;
-    title.append(element("strong", "", model ? model.name : file.name), pill(model ? typeLabel(model) : fileType(file)));
+    const chip = chipOf(entry);
+    title.append(element("strong", "", model ? shown(model) : file.name));
+    if (chip) title.append(pill(chip.text, chip.accent ? "models-pill-accent" : ""));
     const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
     if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
-    if (model) facts.push(window.modelFamilyFor(model).title);
+    if (model) facts.push(describe(model));
     else facts.push(file.path);
     facts.push(modelBytes(model ? model.size_bytes : file.size_bytes));
     if (file?.modified) facts.push(`Added ${new Date(file.modified * 1000).toLocaleDateString()}`);
@@ -285,15 +358,18 @@
     info.append(title, element("div", "models-row-facts", facts.join(" · ")), used);
     const actions = element("div", "models-row-actions");
     if (model) { const d = detailsAction(model), details = button("Details", "details", d.value, "models-link"); details.dataset.modelFamily = d.family; actions.append(details); }
-    actions.append(button("Copy path", "copy", key, "models-link"), iconButton(`Delete ${model ? model.name : file.name}`, model ? "delete" : "delete-file", key));
+    if (entry.generate) { const gen = button("Generate", "generate", entry.generate, "btn"); gen.setAttribute("aria-label", `Generate with ${shown(model || file)}`); actions.append(gen); }
+    actions.append(button("Copy path", "copy", key, "models-link"), iconButton(`Delete ${model ? shown(model) : file.name}`, model ? "delete" : "delete-file", key));
     row.append(info, actions);
     return row;
   }
-  function group(title, hint, tipText, entries, id, note = "") {
+  function group(title, hint, tipText, entries, id, note = "", hintLink = null) {
     const section = element("section", "models-group");
     const head = element("div", "models-group-head"), heading = element("h2", "", title);
     heading.append(tip(`models-tip-${id}`, title, tipText));
-    head.append(heading, element("span", "models-group-hint", `${hint} · ${entries.length}`));
+    const hintNode = element("span", "models-group-hint", hintLink ? `${entries.length} file${entries.length === 1 ? "" : "s"} · ${hint} ` : `${hint} · ${entries.length}`);
+    if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; a.dataset.openSection = "loras"; hintNode.append(a); }
+    head.append(heading, hintNode);
     const list = element("ul", "models-rows");
     entries.forEach(entry => list.append(installedRow(entry)));
     section.append(head, list);
@@ -314,7 +390,7 @@
     list.forEach(job => {
       const row = element("div", "models-job");
       const info = element("div", "models-file-info");
-      info.append(element("strong", "", job.name), element("small", "", statusUnavailable && job.state !== "error" ? "Last known: " + labels[job.state].toLowerCase() : labels[job.state]));
+      info.append(element("strong", "", nameOf(job.name)), element("small", "", statusUnavailable && job.state !== "error" ? "Last known: " + labels[job.state].toLowerCase() : labels[job.state]));
       if (BUSY.includes(job.state) && !statusUnavailable) info.append(progress(job));
       if (job.state === "error") info.append(taskError(job.error || job.last_line || "Download failed. Retry when ready."));
       row.append(info);
@@ -323,17 +399,38 @@
     });
     container.append(card);
   }
+  function renderDisk(container) {
+    const view = storage === undefined ? undefined : diskView(storage);
+    if (view === undefined) return;
+    const card = element("section", "card models-disk");
+    const head = element("div", "models-disk-head");
+    head.append(element("strong", "", "Disk"), element("span", "models-note", view ? `${view.estimated ? "~" : ""}${modelBytes(view.free)} free of ${view.estimated ? "~" : ""}${modelBytes(view.total)}` : "Disk not checked"));
+    card.append(head);
+    if (view) {
+      const bar = element("div", "models-disk-bar");
+      bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Disk use");
+      for (const key of ["models", "mine", "system"]) { const part = element("i", `models-disk-${key}`); part.style.width = `${view.pct[key]}%`; bar.append(part); }
+      const legend = element("div", "models-disk-legend");
+      [["models", "Models", view.models], ["mine", "Your files (datasets, outputs)", view.mine], ["system", "System and other", view.system]].forEach(([key, label, bytes]) => {
+        const item = element("span", "", ""); item.append(element("i", `models-disk-${key}`), `${label} ${modelBytes(bytes)}`); legend.append(item);
+      });
+      card.append(bar, legend);
+      if (view.note) card.append(element("p", "models-note", view.note));
+    }
+    container.append(card);
+  }
   function renderInstalled(container) {
-    const files = usage?.files || [];
-    const groups = groupInstalled(models, files);
+    renderDisk(container);
+    const files = usageFiles();
+    const groups = groupInstalled(models, files, modelsRoot());
     const none = !installedCount();
     if (none && !visibleJobs().length) {
-      const target = models.find(m => m.name === "realvisxl-v5");
+      const target = models.find(m => m.name === RECOMMENDED);
       const hero = element("section", "models-hero card");
       hero.append(element("span", "models-eyebrow", "Start here"), element("h2", "", "Get your first base model"),
         element("p", "", "A base model is what draws every picture. A LoRA is trained on one. Get one now and you can make images in minutes."));
       const row = element("div", "models-hero-actions");
-      if (target) row.append(button(`Get RealVisXL v5 · ${modelBytes(sizeOf(target))}`, "download", target.name, "btn primary"));
+      if (target) row.append(button(`Get ${shown(target)} · ${modelBytes(sizeOf(target))}`, "download", target.name, "btn primary"));
       row.append(element("span", "models-note", "You can leave this page while it downloads."));
       hero.append(row);
       container.append(hero);
@@ -345,7 +442,7 @@
         const cards = element("div", "models-cards");
         others.forEach(m => {
           const card = element("div", "card models-card");
-          card.append(element("strong", "", m.name), element("small", "", window.modelFamilyFor(m).summary), element("small", "", modelBytes(sizeOf(m))), button("Get this model", "download", m.name, "btn"));
+          card.append(element("strong", "", shown(m)), element("small", "", m.description || window.modelFamilyFor(m).summary), element("small", "", modelBytes(sizeOf(m))), button("Get this model", "download", m.name, "btn"));
           cards.append(card);
         });
         section.append(cards);
@@ -353,7 +450,7 @@
       }
     }
     if (groups.base.length) container.append(group("Base models", "What draws the picture", "A base model is what draws the picture. A LoRA only works with base models of the same family.", groups.base, "base"));
-    if (groups.lora.length) container.append(group("LoRAs", "Add-ons for one subject or look", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora"));
+    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "LoRAs"));
     if (groups.helper.length) container.append(group("Helper files and add-ons", "VAEs, text encoders, ControlNets and upscalers", "Helper files are parts that a base model or a workflow needs. Delete one only if you do not use the models that need it.", groups.helper, "helper"));
     if (groups.other.length) container.append(group("Other files", "Not in the catalog", "These files are on the disk but no catalog entry owns them. Nothing here is downloaded again for you.", groups.other, "other", otherNote(usage)));
     const cta = element("section", "models-cta card");
@@ -365,12 +462,13 @@
   function addRow(m) {
     const row = element("li", "models-row");
     const info = element("div", "models-row-info"), title = element("div", "models-row-name");
-    const name = button(m.name, "select", m.name, "models-name-button");
+    const name = button(shown(m), "select", m.name, "models-name-button");
     name.setAttribute("aria-pressed", String(selectedKey === m.name));
     name.setAttribute("aria-controls", "models-detail");
     title.append(name, pill(typeLabel(m), typeKey(m) === "base" ? "ok" : ""));
+    if (m.name === RECOMMENDED) title.append(pill("Recommended", "ok"));
     const family = window.modelFamilyFor(m);
-    info.append(title, element("div", "models-row-facts", `${family.title} · ${family.summary}`));
+    info.append(title, element("div", "models-row-facts", m.description || `${family.title} · ${family.summary}`));
     const job = jobFor(m.name);
     const view = downloadView(job, starting.has(m.name), statusUnavailable), busy = view.busy;
     if (view.showBar) info.append(progress(job));
@@ -382,7 +480,7 @@
     const actions = element("div", "models-row-actions");
     if (m.installed) actions.append(pill("Installed", "ok"));
     else if (busy) { const pending = button(view.label, "download", m.name, "btn"); pending.disabled = true; actions.append(pending); }
-    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, "btn primary"));
+    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, window.modelsLogic.addGetClass(m)));
     side.append(actions);
     row.append(info, side);
     return row;
@@ -406,39 +504,49 @@
     if (shown.length < list.length) container.append(button(`Show ${Math.min(PAGE, list.length - shown.length)} more`, "more", "", "btn models-more"));
   }
   function setTab(next, focus) {
+    if (next !== tab) { familyId = null; selectedKey = null; detailsOpener = null; }
     tab = next;
     window.history?.replaceState(null, "", tab === "add" ? "#models/add" : "#models");
     render();
     if (focus) document.querySelector(`[data-model-tab="${tab}"]`)?.focus();
   }
+  // Put focus on the button for an action. With the drawer open over a list, the same model has buttons in both: look in the place the focus came from first.
+  function focusAction(want, drawerFirst) {
+    const scopes = [$("models-detail"), $("models-content")];
+    if (!drawerFirst) scopes.reverse();
+    for (const scope of scopes) {
+      const target = Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === want.action && b.dataset.modelValue === want.value);
+      if (target) { target.focus({ preventScroll: true }); return true; }
+    }
+    return false;
+  }
   function render() {
     if (!$("models-page")) return;
     const expanded = new Map(Array.from(document.querySelectorAll("details[data-model-details]")).map(d => [d.dataset.modelDetails, d.open]));
     const active = document.activeElement;
-    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue } : null;
+    const focus = active?.dataset?.modelAction ? { action: active.dataset.modelAction, value: active.dataset.modelValue, inDrawer: !!active.closest("#models-detail") } : null;
     const adding = tab === "add";
     document.querySelectorAll("[data-model-tab]").forEach(b => {
       const on = b.dataset.modelTab === tab;
       b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1;
     });
-    $("models-tab-installed-count").textContent = loaded ? String(installedCount()) : "";
+    $("models-tab-installed-count").textContent = loaded && usage ? String(installedSummary(models, usageFiles(), modelsRoot()).models) : "";
     $("models-tab-add-count").textContent = loaded ? String(models.length) : "";
     $("models-panel").setAttribute("aria-labelledby", `models-tab-${tab}`);
     $("models-controls").hidden = !adding;
-    $("models-lede").textContent = !loaded ? "" : installedCount() ? `${installedCount()} model${installedCount() === 1 ? "" : "s"} on this box` : "Nothing downloaded yet. Everything starts with a base model.";
+    $("models-lede").textContent = !loaded ? "" : ledeText(models, !!usage, usageFiles(), modelsRoot());
     document.querySelectorAll("[data-type-chip]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.typeChip === typeFilter)));
     const downloads = $("models-downloads"), content = $("models-content");
     downloads.replaceChildren(); content.replaceChildren();
     if (!adding && loaded) renderDownloads(downloads);
     if (loaded) (adding ? renderAdd : renderInstalled)(content);
-    const showDetail = adding && !!familyId && models.length > 0;
+    const showDetail = !!familyId && models.length > 0;
     $("models-workspace").classList.toggle("models-workspace--detail", showDetail);
     $("models-detail").hidden = !showDetail;
     if (showDetail) renderDetail();
     document.querySelectorAll("details[data-model-details]").forEach(d => { if (expanded.has(d.dataset.modelDetails)) d.open = expanded.get(d.dataset.modelDetails); });
     if (focus) {
-      const scope = $("models-page");
-      Array.from(scope.querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === focus.action && b.dataset.modelValue === focus.value)?.focus({ preventScroll: true });
+      focusAction(focus, focus.inDrawer);
     }
   }
   // ---- Delete dialog ----
@@ -479,10 +587,10 @@
     // The body was rebuilt: put focus back on the same action, or on Cancel.
     (again && !go.disabled || again === "close-delete" ? Array.from(actions.children).find(b => b.dataset.modelAction === again) : null)?.focus();
   }
-  async function openDelete(kind, value) {
+  async function openDelete(kind, value, from) {
     const screen = modelScreen;
     // The dialog reads usage on its own, so a page refresh cannot hand it old or empty usage.
-    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value } };
+    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value, inDrawer: !!from?.closest("#models-detail") } };
     renderDelete();
     const next = await fetchUsage(screen, "delete-usage");
     if (!screen.active || deleting !== current) return;
@@ -500,8 +608,7 @@
     deleting = null;
     if (!$("models-page")) return;
     if (!opener) { $("models-title").focus({ preventScroll: true }); return; }
-    const target = Array.from($("models-page").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelAction === opener.action && b.dataset.modelValue === opener.value);
-    (target || $("models-title")).focus({ preventScroll: true });
+    if (!focusAction(opener, opener.inDrawer)) $("models-title").focus({ preventScroll: true });
   }
   async function confirmDelete() {
     const screen = modelScreen, current = deleting;
@@ -587,7 +694,7 @@
       }
     }
     const requiredNames = new Set(refs.map(r => r.model?.name));
-    const variants = members(family).filter(m => !requiredNames.has(m.name) && matchesQuery(m, query));
+    const variants = members(family).filter(m => !requiredNames.has(m.name) && (tab !== "add" || matchesQuery(m, query)));
     if (variants.length) {
       const section = element("details", "models-variants");
       section.dataset.modelDetails = `${family.id}:variants`;
@@ -622,7 +729,7 @@
       const select = element("select");
       select.setAttribute("aria-label", "Base model");
       select.dataset.modelAction = "base-pick"; select.dataset.modelValue = family.id;
-      bases.forEach(m => select.add(new Option(m.installed ? `${m.name} · installed` : m.name, m.name)));
+      bases.forEach(m => select.add(new Option(m.installed ? `${shown(m)} · installed` : shown(m), m.name)));
       select.value = baseName;
       select.onchange = () => { basePick.set(family.id, select.value); missingErrors.delete(select.value); render(); };
       label.append(select); block.append(label);
@@ -636,12 +743,12 @@
     view.items.forEach(i => {
       const row = element("li", "models-need");
       const head = element("div", "models-need-head");
-      head.append(element("strong", "", i.name), element("span", "models-need-size", i.size ? modelBytes(i.size) : ""));
+      head.append(element("strong", "", i.label), element("span", "models-need-size", i.size ? modelBytes(i.size) : ""));
       const state = i.state === "downloading" ? (i.pct != null ? `Downloading ${i.pct}%` : i.last || i.wait) : STATE_LABEL[i.state];
       head.append(badge(state, i.state === "installed" ? "installed" : i.state === "failed" ? "failed" : i.state === "downloading" ? "pending" : "missing"));
       row.append(head);
       if (i.isBase) row.append(element("small", "", "Base model"));
-      if (i.pct != null) row.append(progress({ name: i.name, progress_pct: i.pct }));
+      if (i.pct != null) row.append(progress({ name: i.name, label: i.label, progress_pct: i.pct }));
       if (i.error) row.append(element("p", "models-error", i.error));
       list.append(row);
     });
@@ -757,6 +864,10 @@
       // Usage is a second read: a 404 or a failure means "unknown", not a broken page.
       await loadUsage(modelScreen);
       if (screen.active && $("models-page")) render();
+      // The disk scan is slow and optional: it runs on its own, so download polls never wait for it. A failure shows "Disk not checked".
+      const read = modelScreen.latest("storage");
+      read.json("/api/storage").then(next => { if (read.active) storage = next; }, () => { if (read.active) storage = null; })
+        .then(() => { if (screen.active && read.active && $("models-page")) render(); });
     } catch (error) { if (!screen.active) return; message(`Could not load models: ${error.message || error}`, true); }
   }
   async function poll(screen) {
@@ -788,7 +899,7 @@
     try {
       const job = await screen.json(`/api/models/${encodeURIComponent(name)}/pull/start`, { method: "POST" });
       jobs = jobs.filter(j => j.name !== name).concat(job);
-      message(`Started download: ${name}`);
+      message(`Started download: ${nameOf(name)}`);
     } catch (error) { if (!screen.active) return; message(`Download could not start: ${errorText(error)}`, true); }
     finally { if (screen.active) { starting.delete(name); render(); } }
   }
@@ -806,9 +917,9 @@
     const value = control.dataset.modelValue;
     switch (control.dataset.modelAction) {
       case "tab": setTab(value); break;
-      case "select": openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
+      case "select": detailsOpener = null; openFamily(window.modelFamilyFor(models.find(m => m.name === value)).id, value); break;
       case "details":
-        tab = "add"; window.history?.replaceState(null, "", "#models/add");
+        detailsOpener = value;
         openFamily(control.dataset.modelFamily, null);
         $("models-detail-close").focus({ preventScroll: true });
         break;
@@ -827,10 +938,18 @@
         window.settingsReturnSection = "models";
         window.loadSection("settings");
         break;
+      case "generate": {
+        const name = loraName(value);
+        if (!name) break;
+        window.pendingGenerateLora = name;
+        window.loadSection("generate");
+        break;
+      }
       case "download": await download(value); break;
       case "get-missing": if (control.getAttribute("aria-disabled") !== "true") await getMissing(value); break;
       case "missing": {
         const model = models.find(m => m.name === value);
+        detailsOpener = null;
         tab = "add"; window.history?.replaceState(null, "", "#models/add");
         openFamily(window.modelFamilyFor(model).id, value);
         $("models-detail-close").focus({ preventScroll: true });
@@ -844,8 +963,8 @@
           control.textContent = "Copied";
         } catch (error) { if (!screen.active) return; control.textContent = "Copy unavailable"; }
         break;
-      case "delete": await openDelete("model", value); break;
-      case "delete-file": await openDelete("file", value); break;
+      case "delete": await openDelete("model", value, control); break;
+      case "delete-file": await openDelete("file", value, control); break;
       case "close-delete": closeDelete(); break;
       case "confirm-delete": await confirmDelete(); break;
     }
@@ -859,17 +978,20 @@
   window.stopModels = function () { modelScreen?.dispose(); $("models-install-dialog")?.close(); closeDelete(); };
   window.initModels = async function (screen = window.createScreenLifecycle()) {
     modelScreen = screen;
-    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; statusUnavailable = false;
+    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
+    if (!start.keep) detailsOpener = null;
     tab = start.tab; familyId = start.familyId; selectedKey = start.selectedKey;
     if (!start.keep) visible = PAGE;
     window.history?.replaceState(null, "", tab === "add" ? "#models/add" : "#models");
     $("models-page").addEventListener("click", action);
     $("models-detail-close").onclick = () => {
-      const selected = selectedKey;
-      familyId = null; selectedKey = null; render();
-      Array.from($("models-content").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelValue === selected)?.focus({ preventScroll: true });
+      const selected = selectedKey, opener = detailsOpener;
+      familyId = null; selectedKey = null; detailsOpener = null; render();
+      const target = opener ? Array.from($("models-content").querySelectorAll("[data-model-action=details]")).find(b => b.dataset.modelValue === opener)
+        : Array.from($("models-content").querySelectorAll("[data-model-action]")).find(b => b.dataset.modelValue === selected);
+      (target || $("models-title")).focus({ preventScroll: true });
     };
     $("models-delete-dialog").addEventListener("close", afterDeleteClosed);
     $("models-family-filter").replaceChildren(new Option("All families", "all"));

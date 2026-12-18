@@ -32,9 +32,59 @@
     const list = (state.options?.families || []).filter(selectable);
     return list.find(f => f.id === "sdxl") || list[0] || null;
   };
+  // The first pick: the saved starting base model when it is installed in a usable family, else null (today's default).
+  const startingPick = (state, id) => {
+    if (typeof id !== "string" || !id) return null;
+    for (const family of (state.options?.families || []).filter(selectable)) {
+      if (family.base_models.some(m => m.id === id && m.installed)) return {family, model: id};
+    }
+    return null;
+  };
   const newJobId = () => window.randomHexId();
   const styleOf = id => STYLES.find(s => s.id === id) || STYLES[0];
   const loraName = (state, name) => state.loras.find(l => l.name === name)?.label || name.split("/").pop().replace(/\.safetensors$/, "");
+
+  // One entry per LoRA for the picker. Two checkpoint files of one library record give one entry: the record's chosen file.
+  // When the chosen file is not in /api/loras, the first file of the record that is there stands for it.
+  // A file with no record keeps an entry of its own. A bad library answer is ignored: every file then has its own entry.
+  // entry.files holds every file of the LoRA that /api/loras lists, so a chain or a handoff of any of them counts.
+  function loraEntries(state) {
+    const records = (Array.isArray(state.library) ? state.library : []).filter(r => r && typeof r === "object");
+    const byName = new Map(state.loras.map(l => [l.name, l]));
+    const picks = new Map(), covered = new Set();
+    for (const r of records) {
+      const listed = [r.checkpoint?.file, ...(Array.isArray(r.files) ? r.files : [])].filter(f => typeof f === "string" && byName.has(f));
+      if (!listed.length) continue;
+      const files = [...new Set(listed)];
+      files.forEach(f => covered.add(f));
+      const own = typeof r.checkpoint?.file === "string" && byName.has(r.checkpoint.file) ? r.checkpoint.file : files[0];
+      if (!picks.has(own)) picks.set(own, {record: r, files});
+    }
+    const out = [];
+    for (const l of state.loras) {
+      const hit = picks.get(l.name);
+      if (!hit && covered.has(l.name)) continue;
+      const r = hit?.record || null;
+      out.push({lora: l, record: r, files: hit ? hit.files : [l.name], title: (r && typeof r.name === "string" && r.name) || l.label,
+        note: r ? (r.source === "trained" ? "Trained here" : r.source === "downloaded" ? "Downloaded" : (l.family_label || "")) : (l.family_label || "Base model unknown"),
+        stamp: typeof (r?.updated_at || r?.created_at) === "string" ? (r.updated_at || r.created_at) : ""});
+    }
+    // Newest first when the records say when; the order of the list otherwise.
+    return out.map((e, i) => [e, i]).sort((a, b) => (b[0].stamp < a[0].stamp ? -1 : b[0].stamp > a[0].stamp ? 1 : 0) || a[1] - b[1]).map(x => x[0]);
+  }
+  // The name a chain row shows: the record's name when the file belongs to a record, as its tile does.
+  const chainTitle = (state, name) => loraEntries(state).find(e => e.record && e.files.includes(name))?.title || loraName(state, name);
+  function loraThumb(entry) {
+    const info = entry.record?.dataset_info, file = Array.isArray(info?.preview_files) ? info.preview_files[0] : "";
+    const initial = ((entry.title || "").match(/[A-Za-z0-9]/) || ["L"])[0].toUpperCase();
+    const box = h("span", {class: "gen-tth", "aria-hidden": "true"}, h("span", {text: initial}));
+    if (typeof file === "string" && file && info?.name && !info.missing) {
+      const img = h("img", {src: `/api/datasets/${encodeURIComponent(info.name)}/preview?file=${encodeURIComponent(file)}`, alt: "", loading: "lazy"});
+      img.addEventListener("error", () => img.remove?.());
+      box.append(img);
+    }
+    return box;
+  }
 
   // Mirrors Generator.with_triggers in the API: add each trigger word the prompt does not have as a whole word.
   function finalPrompt(prompt, words) {
@@ -227,9 +277,10 @@
     ref.goNote = h("p", {id: "gen-go-note", class: "gen-small gen-go-note"});
     ref.dropped = h("p", {class: "gen-small gen-dropped", role: "status", hidden: true});
     ref.chain = h("div", {class: "gen-chain"});
+    ref.grid = h("div", {class: "gen-lgrid", role: "group", "aria-label": "LoRAs"});
     ref.search = h("input", {type: "search", class: "input", placeholder: "Search your LoRAs", "aria-label": "Search LoRAs", key: "search", autocomplete: "off", on: {input: () => { G.search = ref.search.value; syncLoras(); }}});
     ref.results = h("div", {class: "gen-results", role: "list"});
-    ref.picker = h("div", {class: "gen-picker"}, ref.search, ref.results);
+    ref.picker = h("div", {class: "gen-picker"}, ref.grid, ref.search, ref.results);
     ref.trigger = h("p", {class: "gen-small gen-hint", hidden: true});
     ref.shapes = Object.keys(SHAPE_LABELS).map(shape => h("button", {type: "button", class: "gen-opt", key: `shape:${shape}`, on: {click: () => { chooseShape(G, shape); syncForm(); }}},
       h("b", {text: SHAPE_LABELS[shape]}), h("span", {text: ""})));
@@ -340,34 +391,49 @@
   function syncLoras() {
     const f = G.form, ref = R.f, chain = f.chain;
     setText(ref.dropped, G.dropped); ref.dropped.hidden = !G.dropped;
-    const chainSig = JSON.stringify([chain.map(c => c.name), G.loras.map(l => [l.name, l.family])]);
+    const chainSig = JSON.stringify([chain.map(c => [c.name, chainTitle(G, c.name)]), G.loras.map(l => [l.name, l.family])]);
     if (ref.chain.dataset.sig !== chainSig) {
       ref.chain.dataset.sig = chainSig;
       place(ref.chain, chain.map(c => {
         const lora = G.loras.find(l => l.name === c.name);
         const out = h("output", {text: Number(c.strength).toFixed(2)});
-        const slider = h("input", {type: "range", min: 0, max: 1.5, step: 0.05, value: String(c.strength), key: `str:${c.name}`, "aria-label": `Strength of ${loraName(G, c.name)}`, on: {input: () => { c.strength = Number(slider.value); setText(out, c.strength.toFixed(2)); }}});
+        const slider = h("input", {type: "range", min: 0, max: 1.5, step: 0.05, value: String(c.strength), key: `str:${c.name}`, "aria-label": `Strength of ${chainTitle(G, c.name)}`, on: {input: () => { c.strength = Number(slider.value); setText(out, c.strength.toFixed(2)); }}});
         return h("div", {class: "gen-lchain"},
-          h("div", {class: "gen-lhead"}, h("div", {class: "gen-lname"}, h("b", {text: loraName(G, c.name)}), h("span", {class: "gen-small", text: lora ? (lora.family_label || "Base model unknown") : "Not in your LoRA list"})),
-            h("button", {type: "button", class: "gen-x", key: `rm:${c.name}`, "aria-label": `Remove ${loraName(G, c.name)}`, text: "×", on: {click: () => { f.chain = f.chain.filter(x => x !== c); syncForm(); }}})),
+          h("div", {class: "gen-lhead"}, h("div", {class: "gen-lname"}, h("b", {text: chainTitle(G, c.name)}), h("span", {class: "gen-small", text: lora ? (lora.family_label || "Base model unknown") : "Not in your LoRA list"})),
+            h("button", {type: "button", class: "gen-x", key: `rm:${c.name}`, "aria-label": `Remove ${chainTitle(G, c.name)}`, text: "×", on: {click: () => { f.chain = f.chain.filter(x => x !== c); syncForm(); }}})),
           h("div", {class: "gen-srow"}, h("span", {class: "gen-small", text: "Strength"}), slider, out));
       }), "search");
     }
     const q = G.search.trim().toLowerCase(), names = new Set(chain.map(c => c.name));
-    const fit = G.loras.filter(l => !l.family || l.family === f.family);
-    const pool = fit.filter(l => !names.has(l.name));
-    const hits = q ? pool.filter(l => `${l.label} ${l.name} ${(l.trigger_words || []).join(" ")}`.toLowerCase().includes(q)) : pool;
-    const hidden = G.loras.length - fit.length, full = chain.length >= 4;
-    const resSig = JSON.stringify([hits.slice(0, 5).map(l => l.name), hits.length, hidden, full, G.lorasError, G.loras.length]);
+    const all = loraEntries(G), fit = all.filter(e => !e.lora.family || e.lora.family === f.family);
+    const pool = fit.filter(e => !e.files.some(x => names.has(x)));
+    const hits = q ? pool.filter(e => `${e.title} ${e.lora.label} ${e.lora.name} ${(e.lora.trigger_words || []).join(" ")}`.toLowerCase().includes(q)) : pool;
+    const hidden = all.length - fit.length, full = chain.length >= 4;
+    // With no LoRA in the chain and nothing typed, the picker is a tile grid. Typing shows the result list; a chain shows up to 4 rows to add.
+    const grid = !chain.length && !q, limit = chain.length ? 4 : 5;
+    const note = grid ? `Or search all ${fit.length} LoRAs` : chain.length ? "Search to add a LoRA" : "Search your LoRAs";
+    if (ref.search.placeholder !== note) ref.search.placeholder = note;
+    ref.search.setAttribute("aria-label", note);
+    const tiles = grid && !G.lorasError ? pool.slice(0, 7) : [];
+    const gridSig = JSON.stringify([grid && !G.lorasError, tiles.map(e => [e.lora.name, e.title, e.note, e.record?.dataset_info?.preview_files?.[0] || ""]), !chain.length]);
+    if (ref.grid.dataset.sig !== gridSig) {
+      ref.grid.dataset.sig = gridSig;
+      const tile = (key, label, sub, pressed, thumb, onClick) => h("button", {type: "button", class: `gen-tile${pressed ? " sel" : ""}`, key: `tile:${key}`, title: label, "aria-pressed": String(pressed), on: {click: onClick}},
+        thumb, h("span", {class: "gen-tname"}, h("b", {text: label}), h("span", {class: "gen-small", text: sub})));
+      const none = tile("none", "No LoRA", "Just the base model", !chain.length, h("span", {class: "gen-tth gen-tth-none", "aria-hidden": "true", text: "∅"}), () => {});
+      place(ref.grid, grid && !G.lorasError ? [none, ...tiles.map(e => tile(e.lora.name, e.title, e.note, false, loraThumb(e), () => { f.chain.push({name: e.lora.name, strength: 1}); G.search = ""; ref.search.value = ""; syncForm(); ref.search.focus({preventScroll: true}); }))] : [], "search");
+    }
+    ref.grid.hidden = !(grid && !G.lorasError);
+    const resSig = JSON.stringify([grid, hits.slice(0, limit).map(e => [e.lora.name, e.title, e.note]), hits.length, hidden, full, G.lorasError, G.loras.length]);
     if (ref.results.dataset.sig !== resSig) {
       ref.results.dataset.sig = resSig;
-      const rows = hits.slice(0, 5).map(l => h("div", {class: "gen-lres", role: "listitem"},
-        h("div", {class: "gen-lname"}, h("b", {text: l.label}), h("span", {class: "gen-small", text: l.family ? (l.trigger_words?.length ? `Trigger: ${l.trigger_words.join(", ")}` : l.family_label) : "Base model unknown"})),
-        h("button", {type: "button", class: "btn", key: `add:${l.name}`, text: "Add", disabled: full, "aria-label": `Add ${l.label}`, on: {click: () => { f.chain.push({name: l.name, strength: 1}); G.search = ""; ref.search.value = ""; syncForm(); }}})));
+      const rows = grid && !G.lorasError ? [] : hits.slice(0, limit).map(e => h("div", {class: "gen-lres", role: "listitem"},
+        h("div", {class: "gen-lname"}, h("b", {text: e.title}), h("span", {class: "gen-small", text: e.lora.family ? (e.lora.trigger_words?.length ? `Trigger: ${e.lora.trigger_words.join(", ")}` : e.note) : "Base model unknown"})),
+        h("button", {type: "button", class: "btn", key: `add:${e.lora.name}`, text: "Add", disabled: full, "aria-label": `Add ${e.title}`, on: {click: () => { f.chain.push({name: e.lora.name, strength: 1}); G.search = ""; ref.search.value = ""; syncForm(); ref.search.focus({preventScroll: true}); }}})));
       const notes = [G.lorasError ? "The LoRA list could not load." : !G.loras.length ? "No LoRAs yet. LoRAs you train or download show here."
-        : !hits.length ? (q ? "No LoRA matches." : chain.length ? "No more LoRAs for this base model." : "") : hits.length > 5 ? `Showing 5 of ${hits.length}. Keep typing to narrow it.` : "",
+        : !hits.length ? (q ? "No LoRA matches." : chain.length ? "No more LoRAs for this base model." : "") : hits.length > limit && (q || chain.length) ? `Showing ${limit} of ${hits.length}. Keep typing to narrow it.` : "",
         hidden ? `${hidden} LoRA${hidden === 1 ? " is" : "s are"} hidden: made for another model family.` : "", full ? "4 LoRAs is the most Generate uses at once." : ""].filter(Boolean);
-      place(ref.results, [...rows, ...notes.map(note => h("p", {class: "gen-small gen-note-line", text: note}))], "search");
+      place(ref.results, [...rows, ...notes.map(n => h("p", {class: "gen-small gen-note-line", text: n}))], "search");
     }
     const words = chainWords(G);
     ref.trigger.hidden = !chain.length;
@@ -411,7 +477,9 @@
       setText(R.emptyGo, dl ? "Open Models" : "Get a base model");
     }
     if (usable && !G.form.model) {
-      selectModel(G, family.id, family.base_models.find(m => m.installed).id);
+      const start = startingPick(G, G.startModel);
+      if (start) selectModel(G, start.family.id, start.model);
+      else selectModel(G, family.id, family.base_models.find(m => m.installed).id);
       if (G.pending) { G.pending(); G.pending = null; }
     }
     // The chosen model can vanish (deleted file): pick again.
@@ -448,7 +516,7 @@
   function buildEmpty() {
     const f = G.form, size = f.w && f.h ? {width: f.w, height: f.h} : null;
     return {kind: "empty", node: h("div", {class: "gen-card gen-stage"}, h("div", {class: "gen-sh"}, h("b", {text: "Your image appears here"})),
-      h("div", {class: "gen-frame empty", style: frameStyle(size)}, h("div", {class: "gen-ph"}, h("span", {text: "Describe it on the left, then press Generate."}))))};
+      h("div", {class: "gen-frame empty", style: frameStyle(size)}, h("div", {class: "gen-ph"}, h("span", {text: "Describe your image in the form, then press Generate."}))))};
   }
   function pillsFor(job) {
     const r = job.request;
@@ -660,13 +728,20 @@
       if (!G.options) G.optionsError = `The model list did not load. ${errorText(error).definite ? errorText(error).text : "Check that ControlPilot is running, then try again."}`;
     }
   }
+  // Settings → General "Starting base model". A failed read means no preference.
+  async function loadStartModel(screen) {
+    const settings = await screen.json("/api/settings").catch(() => { screen.check(); return null; });
+    G.startModel = typeof settings?.starting_base_model === "string" ? settings.starting_base_model : null;
+  }
   async function loadLoras(screen) {
-    const loras = await screen.json("/api/loras").catch(() => { screen.check(); return null; });
-    if (loras || !G.loras.length) { G.loras = loras?.loras || []; G.lorasError = !loras; }
+    // The library only adds names and thumbnails: when it fails, the tiles come from /api/loras alone.
+    const [loras, library] = await Promise.all([screen.json("/api/loras").catch(() => { screen.check(); return null; }), screen.json("/api/lora-library").catch(() => null)]);
+    if (loras || !G.loras.length) { G.loras = Array.isArray(loras?.loras) ? loras.loras : []; G.lorasError = !loras; }
+    if (Array.isArray(library?.loras)) G.library = library.loras;
   }
   async function loadAll(screen) {
     G.optionsError = ""; renderPage();
-    await Promise.all([loadOptions(screen), loadLoras(screen)]);
+    await Promise.all([loadOptions(screen), loadLoras(screen), loadStartModel(screen)]);
     screen.check();
     renderPage();
     takePendingRequest();
@@ -713,7 +788,7 @@
   }
 
   window.initGenerate = async function (screen = window.createScreenLifecycle()) {
-    G = {screen, options: null, optionsError: "", loras: [], lorasError: false, jobs: [], pollFailures: 0, posted: null, selected: null, comfy: "unknown",
+    G = {screen, options: null, optionsError: "", loras: [], library: null, lorasError: false, jobs: [], pollFailures: 0, posted: null, selected: null, comfy: "unknown",
       starting: false, training: false, download: null, submitting: false, click: null, busy: new Set(), error: "", dropped: "", search: "",
       stageError: null, at: {jobs: Date.now(), ctx: Date.now()}, pending: null,
       form: {family: "", model: "", prompt: "", style: "none", shape: "square", w: 1024, h: 1024, steps: 30, cfg: 7, guidance: 3.5, negative: "", sampler: "", scheduler: "", seed: "", chain: []}};
@@ -746,6 +821,6 @@
     await loadAll(screen);
   };
   window.stopGenerate = () => { G = null; R = null; };
-  window.generatePage = {requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
+  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
     refreshJobs: () => refreshJobs(G.screen), refreshContext: () => refreshContext(G.screen), submit, state: () => G, refs: () => R, syncForm, renderPage};
 })();

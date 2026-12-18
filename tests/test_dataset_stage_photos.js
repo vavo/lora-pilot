@@ -264,7 +264,7 @@ test('nextStep says "Add N more photos" for a dataset with 0-9 images', () => {
   const B = boot(), F = B.ctx.loraFlowLogic;
   const step = n => F.nextStep(item(A, {dataset_info: {name: '1_ds', images: n, captioned_images: 0, preview_files: [], missing: false}}));
   assert.equal(step(3).label, 'Add 7 more photos');
-  assert.equal(step(9).label, 'Add 1 more photos');
+  assert.equal(step(9).label, 'Add 1 more photo');
   assert.equal(step(0).label, 'Add photos');
   assert.equal(step(3).stage, 'dataset');
   assert.equal(step(12).label, 'Caption 12 images');
@@ -336,4 +336,17 @@ test('New LoRA from an empty dataset (Datasets "Use in a new LoRA"): it says pho
   source(B, 'existing').click(); await settle();
   const sel = byId(B, 'lw-dataset'); sel.value = '1_full'; sel.dispatch('change'); await settle();
   assert.equal(byId(B, 'lw-empty-ds'), null);
+});
+
+test('done grid below 10 images shows "Add N more", never a link to the locked Captions stage', async () => {
+  const B = boot(); await open(B, {n: 8, item: {run_count: 0}, all: ds(8, [{id: A, name: 'Maya'}, {id: Bid, name: 'Other'}])});
+  assert.match(text(B), /8 kept/);
+  assert.ok(byId(B, 'lw-add-more') && /Add 2 more/.test(byId(B, 'lw-add-more').textContent));
+  assert.equal(find(B, n => n.tagName === 'A' && /captions$|train$/.test(n.href || '')), null);
+  const C = boot(); await open(C, {n: 12});
+  assert.equal(byId(C, 'lw-add-more'), null);
+  assert.match(text(C), /Caption 12 images/);
+  // A LoRA that has trained keeps its link.
+  const D = boot(); await open(D, {n: 8, item: {run_count: 2}, all: ds(8, [{id: A, name: 'Maya'}, {id: Bid, name: 'Other'}])});
+  assert.equal(byId(D, 'lw-add-more'), null);
 });

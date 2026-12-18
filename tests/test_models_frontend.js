@@ -159,3 +159,154 @@ test('"Needed by" appears in the delete dialog and the Used by line', () => {
   assert.deepEqual(plan.users, ['Needed by FLUX.1 dev and Lumina 2']);
   assert.equal(logic.usedByLine({ users }), 'Needed by FLUX.1 dev and Lumina 2');
 });
+
+test('Add rows show names, say GB, and only the recommended model has a primary Get', () => {
+  assert.equal(logic.shown({ name: 'realvisxl-v5', label: 'RealVisXL v5' }), 'RealVisXL v5');
+  assert.equal(logic.shown({ name: 'my-own' }), 'my-own');
+  assert.equal(logic.addGetClass({ name: 'realvisxl-v5' }), 'btn primary');
+  assert.equal(logic.addGetClass({ name: 'sdxl-base' }), 'btn');
+  assert.equal(logic.modelBytes(6.9 * 1024 ** 3), '6.9 GB');
+  assert.equal(logic.modelBytes(3 * 1024 ** 2), '3.0 MB');
+  assert.doesNotMatch(read('js/models.js'), /GiB|MiB|KiB/);
+});
+test('a catalog name is searchable and the id still matches', () => {
+  const cap = m('dataset-local-captioner', 'text_encoder', { label: 'Qwen3-VL captioner' });
+  assert.equal(logic.filterModels([cap], { ...all, query: 'qwen3-vl' }).length, 1);
+  assert.equal(logic.filterModels([cap], { ...all, query: 'local-captioner' }).length, 1);
+  assert.equal(logic.filterModels([cap], { ...all, query: 'nothing' }).length, 0);
+});
+
+// ---- v6 rows: kind chips, plain descriptions, LoRAs with Generate ----
+const lf = (path, users, extra = {}) => ({ path, name: path.split('/').pop(), directory: path.split('/')[0], size_bytes: 5, ...(users ? { users } : {}), ...extra });
+const ROOT = '/ws/models';
+test('LoRA files move from Other files into LoRAs with their own Generate name', () => {
+  const files = [lf('loras/ControlPilot/a/red_robot.safetensors', [{ kind: 'training_run', label: 'Made by training run a' }]),
+    lf('loras/ControlPilot/b/red_robot.safetensors', []), lf('loras/training_adapters/x.safetensors', []), lf('checkpoints/my.safetensors', [])];
+  const g = js(logic.groupInstalled(catalog, files, ROOT));
+  const mine = g.lora.filter(e => e.file);
+  assert.deepEqual(mine.map(e => e.generate), ['ControlPilot/a/red_robot.safetensors', 'ControlPilot/b/red_robot.safetensors']);
+  assert.deepEqual(g.other.map(e => e.file.path), ['loras/training_adapters/x.safetensors', 'checkpoints/my.safetensors']);
+  assert.deepEqual(mine.map(e => logic.chipOf(e).text), ['Trained here', 'Downloaded']);
+});
+test('a catalog LoRA hands off its path under the loras folder', () => {
+  const lora = m('flux2-turbo-lora', 'lora', { installed: true, size_bytes: 1, primary_path: `${ROOT}/loras/Flux2Turbo.safetensors` });
+  const adapter = m('ad', 'lora', { installed: true, primary_path: `${ROOT}/loras/training_adapters/ad.safetensors` });
+  const g = js(logic.groupInstalled([lora, adapter], [], ROOT));
+  assert.deepEqual(g.lora.map(e => e.generate), [null, 'Flux2Turbo.safetensors']);
+  assert.equal(logic.chipOf(g.lora[1]).text, 'Downloaded');
+});
+test('a path with .., an absolute path or a wrong type is never handed off', () => {
+  ['../x.safetensors', 'a/../../x.safetensors', '/etc/x.safetensors', 'a//x.safetensors', 'a\\x.safetensors', 'x.txt', '', null, 5, 'training_adapters/x.safetensors']
+    .forEach(p => assert.equal(logic.loraName(p), null, String(p)));
+  assert.equal(logic.loraName('ControlPilot/r/x.safetensors'), 'ControlPilot/r/x.safetensors');
+  const g = js(logic.groupInstalled([], [lf('loras/../evil.safetensors', [])], ROOT));
+  assert.equal(g.lora[0].generate, null);
+});
+test('unreadable or missing usage never says Downloaded', () => {
+  const g = js(logic.groupInstalled([], [lf('loras/a.safetensors', null)], ROOT));
+  assert.equal(logic.chipOf(g.lora[0]), null);
+  assert.equal(logic.chipOf({ file: lf('loras/a.safetensors', 'bad') }), null);
+  assert.equal(logic.chipOf({ file: lf('loras/a.safetensors', []) }).text, 'Downloaded');
+});
+test('malformed answers do not crash grouping, chips or lines', () => {
+  assert.doesNotThrow(() => logic.groupInstalled(null, null, ROOT));
+  assert.doesNotThrow(() => logic.groupInstalled([null, m('x', 'lora', { installed: true, primary_path: 5 })], [null, {}, { path: 5 }], ROOT));
+  assert.equal(js(logic.groupInstalled([m('x', 'lora', { installed: true })], [], ROOT)).lora[0].generate, null);
+  assert.equal(logic.usedByLine({ users: 'oops' }), 'Not used by anything we know of');
+  const bad = m('realvisxl-v4', 'checkpoint', { style: 7, description: 9 });
+  assert.equal(logic.chipOf({ model: bad }).text, 'Base model');
+  assert.ok(logic.describe(bad));
+});
+test('base rows show Recommended or their style, other rows keep their type', () => {
+  const chip = x => js(logic.chipOf({ model: x }));
+  assert.deepEqual(chip(m('realvisxl-v5', 'checkpoint', { style: 'Photo' })), { text: 'Recommended', accent: true });
+  assert.equal(chip(m('pony-xl', 'checkpoint', { style: 'Characters' })).text, 'Characters');
+  assert.equal(chip(m('flux1-dev', 'checkpoint', { style: null })).text, 'Base model');
+  assert.equal(chip(m('sdxl-vae', 'vae')).text, 'VAE');
+});
+test('every installed row gets a plain line by type', () => {
+  assert.equal(logic.describe(m('a', 'vae', { category: 'SDXL' })), "Turns the model's result into a picture you can see. For SDXL.");
+  assert.equal(logic.describe(m('sd3-clip-g', 'text_encoder')), 'Reads your prompt for Components.'.replace('Components', js(context.modelFamilyFor(m('sd3-clip-g', 'text_encoder')).title)));
+  assert.match(logic.describe(m('c', 'controlnet')), /steer the pose/);
+  assert.match(logic.describe(m('u', 'upscale')), /bigger and sharper/);
+  assert.match(logic.describe(m('l', 'lora')), /^A small add-on for .* models\.$/);
+  assert.equal(logic.describe(m('d', 'text_encoder', { description: 'Writes captions on your box, so no API key is needed.' })), 'Writes captions on your box, so no API key is needed.');
+});
+test('Generate sets pendingGenerateLora and opens Generate', () => {
+  const src = read('js/models.js');
+  assert.match(src, /case "generate": \{[^}]*window\.pendingGenerateLora = name;\s*window\.loadSection\("generate"\)/s);
+});
+test('review: a LoRA an active run is making is Trained here, and a root with a slash still hands off', () => {
+  const making = { path: 'loras/ControlPilot/r/new.safetensors', name: 'new.safetensors', directory: 'loras/ControlPilot/r', users: [], blockers: [{ kind: 'active_run', label: 'A run is making it' }] };
+  assert.equal(logic.chipOf({ file: making }).text, 'Trained here');
+  const lora = m('flux2-turbo-lora', 'lora', { installed: true, size_bytes: 1, primary_path: `${ROOT}/loras/Flux2Turbo.safetensors` });
+  assert.equal(js(logic.groupInstalled([lora], [], `${ROOT}/`)).lora[0].generate, 'Flux2Turbo.safetensors');
+});
+
+test('Recommended sort starts with RealVisXL, then SDXL, FLUX and Qwen; video comes last', () => {
+  const list = [m('ltx-2.5-dev', 'checkpoint', { expected_size_bytes: 39e9 }), m('minimax-h3-video', 'checkpoint'), m('qwen-image-vae', 'vae'), m('qwen-image-2', 'checkpoint'),
+    m('flux1-ae', 'vae'), m('flux1-dev', 'checkpoint'), m('sdxl-vae', 'vae', { category: 'SDXL' }), m('sdxl-base', 'checkpoint', { category: 'SDXL' }), m('realvisxl-v5', 'checkpoint', { category: 'SDXL' })];
+  const names = js(logic.filterModels(list, all).map(x => x.name));
+  assert.deepEqual(names.slice(0, 7), ['realvisxl-v5', 'sdxl-base', 'sdxl-vae', 'flux1-dev', 'flux1-ae', 'qwen-image-2', 'qwen-image-vae']);
+  assert.deepEqual(names.slice(7).sort(), ['ltx-2.5-dev', 'minimax-h3-video']);
+  const many = [...Array(40)].map((_, i) => m(`sdxl-x${i}`, 'checkpoint', { category: 'SDXL' }));
+  const page = js(logic.filterModels([m('ltx-2.5-dev', 'checkpoint'), ...many, m('realvisxl-v5', 'checkpoint', { category: 'SDXL' })], all).slice(0, logic.PAGE).map(x => x.name));
+  assert.equal(page[0], 'realvisxl-v5');
+  assert.ok(!page.includes('ltx-2.5-dev'));
+});
+test('the Installed lede counts models, LoRAs and other files, and gives no number when usage is unknown', () => {
+  const files = [{ path: 'loras/a.safetensors', directory: 'loras' }, { path: 'checkpoints/my.safetensors', directory: 'checkpoints' }];
+  assert.equal(logic.ledeText(catalog, true, files), '3 models · 2 LoRAs · 1 other file');
+  assert.equal(logic.ledeText(catalog, false, []), '3 models');
+  assert.match(logic.ledeText([], true, []), /^Nothing downloaded yet/);
+  assert.equal(logic.ledeText([], false, []), '');
+});
+test('Details opens the drawer on the current tab and Close puts focus back on the Details button', () => {
+  const src = read('js/models.js');
+  const details = src.match(/case "details":[\s\S]*?break;/)[0];
+  assert.doesNotMatch(details, /tab = "add"|#models\/add/);
+  assert.match(details, /detailsOpener = value/);
+  assert.match(src, /const showDetail = !!familyId/);
+  assert.match(src, /data-model-action=details\]"\)\)\.find\(b => b\.dataset\.modelValue === opener\)/);
+});
+test('every video family ranks after every image family in Recommended', () => {
+  const families = js(context.window.modelFamilies);
+  const list = families.map(f => m(f.match || f.id, 'checkpoint', { category: f.id === 'sdxl' ? 'SDXL' : 'OTHERS' })).filter(x => context.modelFamilyFor(x).task);
+  const names = js(logic.filterModels(list, all).map(x => x.name));
+  const task = n => context.modelFamilyFor(list.find(x => x.name === n)).task;
+  const lastNonVideo = Math.max(...names.map((n, i) => task(n) === 'video' ? -1 : i)), firstVideo = names.findIndex(n => task(n) === 'video');
+  assert.ok(firstVideo > lastNonVideo, names.join());
+});
+test('the drawer ignores the hidden search box on the Installed tab', () => {
+  const src = read('js/models.js');
+  assert.match(src, /\(tab !== "add" \|\| matchesQuery\(m, query\)\)/);
+});
+test('focusAction looks in the drawer first when focus came from it, and in the list otherwise', () => {
+  const button = (where, log) => ({ dataset: { modelAction: 'delete', modelValue: 'x' }, focus: () => log.push(where) });
+  const log = [];
+  const scopes = { 'models-detail': { querySelectorAll: () => [button('drawer', log)] }, 'models-content': { querySelectorAll: () => [button('list', log)] } };
+  const ctx = vm.createContext({ document: { getElementById: id => scopes[id] || null, querySelectorAll: () => [] }, console });
+  ctx.window = ctx;
+  vm.runInContext(read('js/model-catalog.js') + '\n' + read('js/models.js'), ctx);
+  const want = { action: 'delete', value: 'x' };
+  ctx.modelsLogic.focusAction(want, true); ctx.modelsLogic.focusAction(want, false);
+  assert.deepEqual(log, ['drawer', 'list']);
+  scopes['models-detail'].querySelectorAll = () => [];
+  assert.equal(ctx.modelsLogic.focusAction(want, true), true);
+  scopes['models-content'].querySelectorAll = () => [];
+  assert.equal(ctx.modelsLogic.focusAction(want, true), false);
+});
+test('detailsOpener survives a return from Settings and clears on select, missing and a gone opener', () => {
+  const src = read('js/models.js');
+  assert.match(src, /if \(!start\.keep\) detailsOpener = null;/);
+  assert.match(src, /case "select": detailsOpener = null;/);
+  assert.match(src, /case "missing": \{[^}]*detailsOpener = null;/);
+  assert.match(src, /\(target \|\| \$\("models-title"\)\)\.focus/);
+  assert.doesNotMatch(src, /loaded = false; usage = undefined; detailsOpener = null/);
+});
+test('the Installed badge shows the model number, and one shared rule counts models', () => {
+  const src = read('js/models.js');
+  assert.match(src, /installedSummary\(models, usageFiles\(\), modelsRoot\(\)\)\.models/);
+  assert.equal(logic.installedSummary(catalog, []).models, js(context.modelCount(catalog)).length);
+  assert.doesNotMatch(read('js/dashboard.js'), /type !== "lora"/);
+});

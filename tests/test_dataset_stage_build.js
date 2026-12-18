@@ -63,7 +63,7 @@ test('while a build runs the Dataset stage is working and Captions stays locked 
   assert.equal(F.stageStates(lora({id: JOB, status: 'trial_review', phase: 'variations', made: 3, total: 30, trial_approved: false})).dataset.state, 'current');
   assert.equal(F.stageStates(lora({id: JOB, status: 'paused', phase: 'variations', made: 13, total: 30, trial_approved: true})).captions.state, 'locked');
   // A saved build gives the LoRA its dataset: Captions opens.
-  const saved = F.stageStates(item(A, {builder: {id: JOB, status: 'saved', phase: 'variations', made: 3, total: 3}}));
+  const saved = F.stageStates(item(A, {dataset_info: {images: 12, captioned_images: 12, preview_files: [], missing: false, name: '1_ds'}, builder: {id: JOB, status: 'saved', phase: 'variations', made: 3, total: 3}}));
   assert.notEqual(saved.captions.state, 'locked');
   // A paused build of a LoRA that has its own dataset does not hold it back.
   assert.equal(F.builderOwns(item(A, {builder: {id: JOB, status: 'paused'}})), false);
@@ -198,4 +198,59 @@ test('a 409 on Resume shows the server text', async () => {
   for (const c of B.calls.filter(c => c.url === '/api/dataset-builder/jobs' && c.method === 'GET' && !c.done)) answer(c, []);
   await settle();
   assert.match(text(B), /Only one LoRA makes images/);
+});
+
+test('the trial check says which image it checks and a ~ time left with its basis', () => {
+  const B = boot(), F = B.ctx.loraFlowLogic;
+  const checking = check => job('checking', {made: 3, approved: false, extra: {check}});
+  const first = F.checkEta(checking({done: 0, total: 3}));
+  assert.equal(first.done, 0); assert.equal(first.total, 3);
+  assert.match(first.text, /^~/); assert.match(first.basis, /typical 1 min per image on a pod CPU/);
+  const measured = F.checkEta(checking({done: 2, total: 3, seconds_per_image: 300}));
+  assert.equal(measured.text, '~5 min'); assert.match(measured.basis, /checked so far/);
+  // A malformed or missing count shows no time, never NaN or 0.
+  for (const check of [undefined, null, [], {done: '1', total: 3}, {done: 1}, {done: 0, total: 0}, {done: -1, total: 3}]) assert.equal(F.checkEta(checking(check)), null);
+  assert.equal(F.checkEta(job('generating', {made: 2, approved: false, extra: {check: {done: 0, total: 3}}})), null);
+  assert.equal(F.checkEta(checking({done: 3, total: 3})).text, '');
+  // A redo of trial images makes them again, then checks them again.
+  const redo = F.trialRedoEta(3, F.newPace(), checking({done: 3, total: 3, seconds_per_image: 300}));
+  assert.equal(redo.text, '~27 min'); assert.match(redo.basis, /typical 4 min.*for the check/);
+});
+
+test('the checking trial shows "Checking N of M" and the check time left', async () => {
+  const B = boot();
+  await open(B, job('checking', {made: 3, approved: false, extra: {check: {done: 1, total: 3, seconds_per_image: 360}}}));
+  assert.match(text(B), /Checking 2 of 3/);
+  assert.match(text(B), /~12 min left/);
+});
+
+test('a flagged trial image keeps its colour; only an image you left out is greyed', async () => {
+  const B = boot();
+  const j = job('trial_review', {made: 3, approved: false, accepted: [0, 1]});
+  // The check never unticks: "different" stays kept with a strong note, and you decide.
+  Object.assign(j.items[0], {review: {identity: 'different', issues: []}, warnings: ['Identity different: compare with the reference before keeping.']});
+  j.items[1].warnings = ['extra person in the background'];
+  j.items[2].user_reviewed = true;
+  await open(B, j);
+  const tile = i => find(B, n => n.getAttribute && n.getAttribute('data-slot') === String(i) && n.className.includes('lw-tile'));
+  assert.deepEqual([0, 1, 2].map(i => tile(i).className.includes('is-out')), [false, false, true]);
+  assert.match(tile(0).textContent, /May be someone else/);
+  assert.ok(tile(0).find(n => n.className === 'tk warn'), 'the kept image shows the warning mark, not the tick');
+  assert.match(tile(1).textContent, /A note from the check/);
+  // In the final review it counts as one to look at; after you keep it yourself, the note goes away.
+  const B2 = boot(); const r = job('review', {made: 3, approved: true});
+  Object.assign(r.items[0], {review: {identity: 'different', issues: []}, warnings: ['Identity different: x']});
+  await open(B2, r);
+  assert.match(text(B2), /1 to look at/); assert.match(text(B2), /Save 3 images/);
+  const B3 = boot(); r.items[0].user_reviewed = true; await open(B3, r);
+  assert.doesNotMatch(text(B3), /May be someone else|to look at/);
+});
+
+test('a check with no usable count shows no time; the Redo tip names the check time', async () => {
+  const B = boot();
+  await open(B, job('checking', {made: 2, approved: false, extra: {check: 'broken'}}));
+  assert.doesNotMatch(text(B), /left/);
+  const B2 = boot();
+  await open(B2, job('trial_review', {made: 3, approved: false}), A);
+  assert.match(text(B2), /Redo is an estimate from .* for the check/);
 });

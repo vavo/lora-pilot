@@ -2,6 +2,7 @@ import re
 import os
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -26,15 +27,49 @@ def read_pin(path, name):
 class BuildPinTests(unittest.TestCase):
     def test_docker_latest_requires_explicit_manual_opt_in(self):
         workflow = (ROOT / ".github/workflows/publish-docker.yml").read_text()
-        latest_tags = [line.strip() for line in workflow.splitlines()
-                       if "type=raw,value=latest" in line]
-        self.assertEqual(latest_tags, [
-            "type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest == true }}"
-        ])
-        self.assertIn("flavor: latest=false", workflow)
-        self.assertRegex(workflow, r"publish_latest:\n\s+description:[^\n]+\n\s+type: boolean\n\s+default: false")
-        self.assertIn("type=raw,value=dev\n", workflow)
-        self.assertIn("type=sha,prefix=sha-\n", workflow)
+        build, promote = workflow.split("\n  promote:\n")
+        self.assertIn("flavor: latest=false", build)
+        self.assertNotIn("value=latest", build)
+        self.assertIn("needs: validate", build)
+        self.assertIn("if: github.event_name != 'pull_request'", build)
+        self.assertIn("type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}", build)
+        self.assertIn("type=ref,event=branch,prefix=preview-", build)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.promote != ''", promote)
+        self.assertNotIn("build-push-action", promote)
+
+    def test_promotion_only_copies_matching_digest_from_main(self):
+        workflow = (ROOT / ".github/workflows/publish-docker.yml").read_text()
+        promote = workflow.split("\n  promote:\n")[1]
+        guard = textwrap.dedent(promote.split("run: |\n")[1].split("      - uses:")[0])
+        publish = textwrap.dedent(promote.split("run: |\n")[2])
+        digest = "sha256:" + "a" * 64
+        source = "sha-123abcd@" + digest
+        mocks = """
+        git() { [[ "$*" == "merge-base --is-ancestor 123abcd HEAD" ]]; }
+        docker() {
+            case "$3" in
+                inspect) echo "Digest: $EXPECTED" ;;
+                create) echo "$@" ;;
+                *) return 1 ;;
+            esac
+        }
+        """
+        for ref, value, allowed in [
+            ("main", source, True),
+            ("preview", source, False),
+            ("main", "dev", False),
+            ("main", source.replace("123abcd", "7654321"), False),
+            ("main", source[:-1] + "b", False),
+        ]:
+            with self.subTest(ref=ref, source=value):
+                result = subprocess.run(
+                    ["bash", "-ec", mocks + guard + publish], capture_output=True, text=True,
+                    env=dict(os.environ, SOURCE=value, EXPECTED=digest, IMAGE_NAME="test/image",
+                             GITHUB_REF="refs/heads/" + ref),
+                )
+                self.assertEqual(result.returncode == 0, allowed, result.stderr)
+                expected = f"buildx imagetools create --prefer-index=false -t test/image:latest test/image@{digest}"
+                self.assertEqual(result.stdout.strip(), expected if allowed else "")
 
     def test_copilot_cli_pin_matches_across_build_entrypoints(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
@@ -251,7 +286,7 @@ class BuildPinTests(unittest.TestCase):
 
     def test_runtime_service_dependencies_are_pinned(self):
         expected = {
-            "FASTAPI_VERSION": "0.139.0",
+            "FASTAPI_VERSION": "0.139.2",
             "UVICORN_VERSION": "0.50.0",
             "PYDANTIC_VERSION": "2.13.4",
             "PYTHON_MULTIPART_VERSION": "0.0.32",
@@ -300,7 +335,7 @@ class BuildPinTests(unittest.TestCase):
                 "ACCELERATE_VERSION": "1.14.0",
                 "HF_HUB_VERSION": "1.19.0",
                 "HF_TRANSFER_VERSION": "0.1.9",
-                "FASTAPI_VERSION": "0.139.0",
+                "FASTAPI_VERSION": "0.139.2",
                 "UVICORN_VERSION": "0.50.0",
                 "PYDANTIC_VERSION": "2.13.4",
                 "PYTHON_MULTIPART_VERSION": "0.0.32",

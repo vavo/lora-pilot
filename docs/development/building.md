@@ -6,10 +6,12 @@ This guide covers building LoRA Pilot from source, including development setup, 
 
 ## Publish a development image with GitHub Actions
 
-Run the repository's **Publish Docker image** workflow on the pushed branch you want to publish to build and push `notrius/lora-pilot:dev` plus a commit-specific SHA tag. Automatic builds triggered by pushes to `main` or version tags never update `latest`; version-tag builds still publish their version tags. Updating `latest` requires a manual workflow run with **Also update the latest tag** enabled (`publish_latest=true`); it is disabled by default. The workflow builds Linux/amd64 with the default cu130 profile. Commit and push the intended source first; GitHub Actions does not include local uncommitted files. From an authenticated GitHub CLI, publish the current branch with:
+The **Publish Docker image** workflow checks the manifests, shell scripts, Dockerfile, Python tests and JavaScript tests on pull requests and before builds. Pull requests never publish. Pushes to `main` that change build inputs, scripts, apps, config or Supervisor publish `:dev` and `:sha-<short-commit>`. Documentation-only pushes do not build. Version tags publish their semantic versions without moving `:dev` or `:latest`.
+
+To build the current pushed branch manually, leave **promote** empty. Branches other than `main` publish a `:preview-<branch>` tag (slashes become hyphens). Builds target Linux/amd64 with cu130 and reuse the inline cache from `:dev`. A new build supersedes an unfinished build on the same branch.
 
 ```bash
-gh workflow run publish-docker.yml -R vavo/lora-pilot --ref "$(git branch --show-current)" -f publish_latest=false
+gh workflow run publish-docker.yml -R vavo/lora-pilot --ref "$(git branch --show-current)"
 ```
 
 Check the run's source SHA, wait for successful completion, then verify the Docker Hub manifest and revision label before pulling the new image:
@@ -25,7 +27,11 @@ Replace `RUN_ID` with the matching run ID. The `org.opencontainers.image.revisio
 
 Images built from `99b07d3` or later omit VS Code Server. Install it from Services when needed; see the [optional editor guide](../components/code-server.md) for persistence and upgrade behavior.
 
-Push-triggered builds retain their existing publication behavior. Publishing an image does not replace the running container or validate training on its GPU.
+After each build, a separate Trivy job scans the published Linux/amd64 digest for high and critical vulnerabilities. Review the job log before promotion. Findings are advisory; a scanner error fails the job but does not undo publication. Promotion and rollback do not rebuild or rescan.
+
+### Promote or roll back without rebuilding
+
+Test the main build on RunPod using its SHA tag. Copy the full `sha-<short-commit>@sha256:<digest>` value from the build summary. Run **Publish Docker image** on `main` with that value in **promote**. For rollback, use a previous successful main build's value. The workflow checks that the commit is on main and the SHA tag still matches the digest, then updates only `:latest` and verifies it. Publishing does not replace running containers.
 
 ## Identify the running image
 
@@ -133,7 +139,7 @@ ARG UV_VERSION=0.11.26
 ARG TOMLKIT_VERSION=0.14.0
 ARG ACCELERATE_VERSION=1.14.0
 ARG HF_HUB_VERSION=1.19.0
-ARG FASTAPI_VERSION=0.139.0
+ARG FASTAPI_VERSION=0.139.2
 ARG UVICORN_VERSION=0.50.0
 ARG PYDANTIC_VERSION=2.13.4
 ARG PYTHON_MULTIPART_VERSION=0.0.32
@@ -627,7 +633,7 @@ KOHYA_REF=v26.0.0
 DIFFPIPE_REF=c114c67eef87ef3a16eb82e4bb24c8ef700c26e4
 AI_TOOLKIT_REF=e811eda3e4ab1684542eafc63ad3648d8dc532d9
 TENSORBOARD_VERSION=2.21.0
-FASTAPI_VERSION=0.139.0
+FASTAPI_VERSION=0.139.2
 UVICORN_VERSION=0.50.0
 PYDANTIC_VERSION=2.13.4
 PYTHON_MULTIPART_VERSION=0.0.32

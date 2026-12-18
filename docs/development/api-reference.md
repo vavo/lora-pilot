@@ -187,6 +187,7 @@ These routes use ControlPilot's `/api/*` authentication. A MediaPilot password (
 | `GET` | `/api/gallery/files/{id}/request` | The settings for Generate again: `{request, exact, missing}`. For a Generate file whose `outputs/generate/<id>/job.json` still exists, `request` is the saved request and `exact` is true. Else it is built from the indexed settings (prompt, negative, steps, CFG, seed, sampler, scheduler, size if valid, LoRAs matched by file name to the LoRA library, base model matched by file name to an installed base model), `exact` is false and `missing` lists what could not be matched. `request` is `null` when the file has no prompt |
 | `GET` | `/api/gallery/files/{id}/thumb` | A cached WebP thumbnail made on first use, up to 600 px for images or 320 px for video first frames. Returns 422 if decoding fails. |
 | `POST` | `/api/gallery/like` | `ids` (1–1000), `liked` |
+| `POST` | `/api/gallery/save` | `path` of a LoRA test image, `LoRA-Pilot/<run id>/<image>` under `outputs/comfy` (other paths, `..` and symlinks give 400). Indexes the file now and marks it a favourite. Returns `id` and `liked`. 404 when the file is gone, 503 when the index cannot add it now |
 | `POST` | `/api/gallery/tags` | `ids`, `add`, `remove` (tag names, 1–100 characters). A tag with no files is removed |
 | `POST` | `/api/gallery/collections` | `name`. 409 when the name exists (case does not count) |
 | `PATCH`, `DELETE` | `/api/gallery/collections/{id}` | Renames (`name`) or deletes a collection. The files stay |
@@ -326,6 +327,9 @@ The guided interface uses `/api/training`. These routes follow ControlPilot auth
 | `POST` | `/api/training/runs/{id}/comparison` | Prepares and submits the baseline plus requested checkpoints to ComfyUI. |
 | `GET` | `/api/training/runs/{id}/comparison` | Returns persisted comparison state and result image URLs. |
 | `POST` | `/api/training/runs/{id}/comparison/reset` | Explicitly resets comparison tracking only when the ComfyUI queue is empty. |
+| `POST` | `/api/training/runs/{id}/samples` | Makes one ComfyUI job with 1–3 `prompts` (1–2000 characters each), `seed` (0–4294967295, default 31337) and `strength` (0–2, default 0.9) for the newest 16 checkpoints of a successful run. It limits the graph to 512 nodes. State is in `samples.json`, apart from `comparison.json`. An active or unconfirmed job gives HTTP 409. |
+| `GET` | `/api/training/runs/{id}/samples` | Returns `{status, request, images: [{checkpoint, prompt_index, url}], error?}`. Status is `none`, `submitting`, `queued`, `running`, `succeeded`, `failed`, `unknown` or `unavailable`. |
+| `POST` | `/api/training/runs/{id}/samples/reset` | Resets sample tracking only when the ComfyUI queue is empty. |
 
 The run listing accepts `search` (LoRA or dataset name, up to 200 characters), `family`, `status`, `offset`, and `limit` (default 50, maximum 100). Filtering happens before pagination. `total` counts matching records, while `queued_count` counts all queued runs independently of the filters. Run detail includes `timing.stage`, `elapsed_seconds`, and `remaining_seconds`; unavailable durations are null.
 

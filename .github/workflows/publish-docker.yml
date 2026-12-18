@@ -1,6 +1,7 @@
 name: Publish Docker image
 
 on:
+  pull_request:
   push:
     branches:
       - main
@@ -11,22 +12,60 @@ on:
       - "Dockerfile"
       - "Makefile"
       - "build.env.example"
-      - "scripts/build/**"
+      - ".dockerignore"
+      - "scripts/**"
+      - "apps/**"
+      - "config/**"
+      - "supervisor/**"
   workflow_dispatch:
     inputs:
-      publish_latest:
-        description: Also update the latest tag
-        type: boolean
-        default: false
+      promote:
+        description: "Main only: paste sha-XXXXXXX@sha256:… from a tested build to update latest. Leave blank to build."
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ inputs.promote && 'release' || github.ref }}
+  cancel-in-progress: ${{ inputs.promote == '' && github.ref_type != 'tag' }}
 
 env:
   IMAGE_NAME: notrius/lora-pilot
 
 jobs:
-  publish:
+  validate:
+    if: inputs.promote == ''
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - uses: docker/setup-buildx-action@v4
+      - name: Check manifests, scripts and Dockerfile
+        run: |
+          cmp config/models.manifest config/models.manifest.default
+          git ls-files -z 'scripts/*.sh' scripts/pilot | xargs -0 -n1 bash -n
+          make build-check
+      - name: Python tests
+        run: |
+          python3 -m pip install fastapi==0.139.2 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
+          python3 -m unittest discover -s tests
+      - run: node --test tests/test_*.js
+
+  publish:
+    needs: validate
+    if: github.event_name != 'pull_request'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+    runs-on: ubuntu-latest
     timeout-minutes: 360
 
     steps:
@@ -49,9 +88,9 @@ jobs:
           images: ${{ env.IMAGE_NAME }}
           flavor: latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest == true }}
-            type=raw,value=dev
-            type=sha,prefix=sha-
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}
+            type=sha,prefix=sha-,enable=${{ github.ref == 'refs/heads/main' }}
+            type=ref,event=branch,prefix=preview-,enable=${{ github.ref != 'refs/heads/main' }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
 
@@ -60,6 +99,7 @@ jobs:
         run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       - name: Build and push image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -71,5 +111,63 @@ jobs:
             BUILD_DATE=${{ steps.build_info.outputs.date }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:dev
+          cache-to: type=inline
+      - name: Record promotion input
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "Promote after testing on RunPod: \`sha-${GITHUB_SHA:0:7}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  trivy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: {}
+    steps:
+      - name: Install verified Trivy CLI
+        run: |
+          curl -fsSL --retry 3 -o trivy.tar.gz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  trivy.tar.gz" | sha256sum -c -
+          tar -xzf trivy.tar.gz trivy
+      - name: Report high and critical vulnerabilities
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          ./trivy image --image-src remote --platform linux/amd64 --timeout 30m --parallel 2 \
+            --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress \
+            --format table --output trivy.txt "$IMAGE_NAME@$DIGEST"
+          cat trivy.txt
+          echo "### Trivy: $IMAGE_NAME@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^Total: ' trivy.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+  promote:
+    if: github.event_name == 'workflow_dispatch' && inputs.promote != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SOURCE: ${{ inputs.promote }}
+    steps:
+      - name: Require main and a pinned build
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "Select main to promote." >&2; exit 1; }
+          [[ "$SOURCE" =~ ^sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$ ]] || { echo "Copy the promotion value from a main build." >&2; exit 1; }
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: notrius
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Promote verified digest without rebuilding
+        run: |
+          tag=${SOURCE%@*}
+          digest=${SOURCE#*@}
+          git merge-base --is-ancestor "${tag#sha-}" HEAD
+          inspect() {
+            docker buildx imagetools inspect "$IMAGE_NAME:$1" | awk '$1 == "Digest:" {print $2; exit}'
+          }
+          [[ "$(inspect "$tag")" == "$digest" ]] || { echo "SHA tag no longer matches the tested digest." >&2; exit 1; }
+          docker buildx imagetools create --prefer-index=false -t "$IMAGE_NAME:latest" "$IMAGE_NAME@$digest"
+          [[ "$(inspect latest)" == "$digest" ]]

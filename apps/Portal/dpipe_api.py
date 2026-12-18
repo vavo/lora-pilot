@@ -1,14 +1,19 @@
 import json
 import os
+import secrets
 import signal
+import stat
 import subprocess
+import tempfile
 import threading
 import time
 
 try:
     from .services import gpu_guard
+    from .services.storage import parent_fd
 except ImportError:
     from services import gpu_guard
+    from services.storage import parent_fd
 from collections import deque
 from pathlib import Path
 from typing import List, Optional, Union
@@ -210,10 +215,47 @@ def _resolve_training_model_path(raw_value: str, *, field: str) -> Path:
     return _resolve_local_path(raw_value, field=field)
 
 
-def _materialize_training_config(training_cfg: Path) -> Path:
-    safe_cfg = (OUTPUT_DIR / "lp_training_config.toml").resolve()
-    safe_cfg.write_text(training_cfg.read_text(encoding="utf-8"), encoding="utf-8")
+def _materialize_training_config(content: bytes) -> Path:
+    safe_cfg = OUTPUT_DIR.resolve() / "lp_training_config.toml"
+    if safe_cfg.is_symlink():
+        raise HTTPException(status_code=409, detail="Training config destination cannot be a symbolic link")
+    # Replace the directory entry without writing through an existing link.
+    tmp = tempfile.NamedTemporaryFile(dir=safe_cfg.parent, delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, safe_cfg)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return safe_cfg
+
+
+def _save_config(config_dir: Path, filename: str, content: bytes) -> Path:
+    # Pin the existing directory for the whole write. Never reopen it by request path.
+    try:
+        relative = config_dir.relative_to(CONFIG_DIR.resolve()) / filename
+        with parent_fd(CONFIG_DIR, relative) as (directory, name):
+            try:
+                mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if not stat.S_ISREG(mode):
+                    raise HTTPException(400, "Invalid config destination")
+
+            # Replace the entry instead of truncating an existing hard link.
+            temporary = f".{filename}.{secrets.token_hex(12)}"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(content)
+                os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+            except BaseException:
+                os.unlink(temporary, dir_fd=directory)
+                raise
+    except (ValueError, FileNotFoundError, NotADirectoryError):
+        raise HTTPException(400, "Invalid config directory") from None
+    return config_dir / filename
 
 
 def create_dataset_config(
@@ -249,12 +291,7 @@ def create_dataset_config(
         "directory": [{"path": str(dataset_path), "num_repeats": num_repeats}],
     }
     cfg = _clean_toml_dict(cfg)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    out = config_dir / "dataset_config.toml"
-    out = _resolve_under_root(str(out), root=CONFIG_DIR, field="dataset config path")
-    with out.open("w") as f:
-        toml.dump(cfg, f)
-    return out
+    return _save_config(config_dir, "dataset_config.toml", toml.dumps(cfg).encode("utf-8"))
 
 
 def create_training_config(
@@ -294,7 +331,7 @@ def create_training_config(
     wandb_run_name: Optional[str],
     wandb_tracker_name: Optional[str],
     wandb_api_key: Optional[str],
-) -> Path:
+) -> tuple[Path, bytes]:
     output_dir = _resolve_under_root(str(output_dir), root=OUTPUT_DIR, field="output_dir")
     config_dir = _resolve_under_root(str(config_dir), root=CONFIG_DIR, field="config_dir")
     dataset_config_path = _resolve_under_root(str(dataset_config_path), root=CONFIG_DIR, field="dataset config path")
@@ -359,12 +396,9 @@ def create_training_config(
         },
     }
     cfg = _clean_toml_dict(cfg)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    out = config_dir / "training_config.toml"
-    out = _resolve_under_root(str(out), root=CONFIG_DIR, field="training config path")
-    with out.open("w") as f:
-        toml.dump(cfg, f)
-    return out
+    content = toml.dumps(cfg).encode("utf-8")
+    out = _save_config(config_dir, "training_config.toml", content)
+    return out, content
 
 
 class TrainRequest(BaseModel):
@@ -548,7 +582,7 @@ def _start_training(req: TrainRequest):
         frame_buckets=frames,
         ar_buckets=arb,
     )
-    training_cfg = create_training_config(
+    training_cfg, training_content = create_training_config(
         output_dir=out_dir,
         config_dir=cfg_dir,
         dataset_config_path=dataset_cfg,
@@ -605,7 +639,7 @@ def _start_training(req: TrainRequest):
     if not alias.is_symlink():
         alias.symlink_to(out_dir, target_is_directory=True)
 
-    safe_training_cfg = _materialize_training_config(training_cfg)
+    safe_training_cfg = _materialize_training_config(training_content)
     cmd = [
         str(deepspeed_bin),
         f"--num_gpus={NUM_GPUS}",

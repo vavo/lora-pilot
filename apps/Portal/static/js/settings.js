@@ -14,8 +14,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     copilotClear: document.getElementById("settings-copilot-clear"),
     copilotStatus: document.getElementById("settings-copilot-status"),
     themes: document.querySelectorAll('input[name="settings-theme"]'),
-    uiSave: document.getElementById("settings-ui-save"),
     sidebarCompact: document.getElementById("settings-sidebar-compact"),
+    startModel: document.getElementById("settings-start-model"),
     notificationsBubble: document.getElementById("settings-notifications-bubble"),
     copilotBubble: document.getElementById("settings-copilot-bubble"),
     uiStatus: document.getElementById("settings-ui-status"),
@@ -30,6 +30,9 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     jupyterSave: document.getElementById("settings-jupyter-save"),
     jupyterStatus: document.getElementById("settings-jupyter-status"),
     copilotAllowUrls: document.getElementById("settings-copilot-allow-urls"),
+    reminderOn: document.getElementById("settings-reminder-on"),
+    reminderUsd: document.getElementById("settings-reminder-usd"),
+    reminderStatus: document.getElementById("settings-reminder-status"),
   };
 
   const tabs = [...document.querySelectorAll('.settings-tabs [role="tab"]')];
@@ -92,9 +95,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     event.target.textContent = visible ? "Hide" : "Show";
     event.target.setAttribute("aria-pressed", String(visible));
   };
-  document.getElementById("settings-panel-general").addEventListener("change", () => {
-    els.uiStatus.textContent = "Unsaved changes.";
-  });
 
   const comfy = Object.fromEntries(["enabled", "save", "status", "url", "generate", "revoke", "token-status", "token-result", "token", "copy", "example"].map(name => [name, document.getElementById(`settings-comfy-${name}`)]));
 
@@ -165,6 +165,9 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (updates('password') && els.passwordEnabled) els.passwordEnabled.checked = !!(settings && settings.password_enabled);
     if (updates('general')) els.themes.forEach(input => { input.checked = input.value === (["light", "dark"].includes(settings.theme) ? settings.theme : "system"); });
     if (updates('general') && els.sidebarCompact) els.sidebarCompact.checked = !!(settings && settings.sidebar_compact);
+    // The model list asks ComfyUI and can take long: the rest of the page fills first, and Save leaves the setting alone until it is read.
+    if (updates('general')) readSaved(settings);
+    if (updates('general') && els.startModel) fillStartModel(settings?.starting_base_model).catch(() => {});  // a closed screen ends it
     if (updates('general')) {
       els.notificationsBubble.checked = settings.notifications_bubble !== false;
       els.copilotBubble.checked = settings.copilot_bubble !== false;
@@ -268,6 +271,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       document.getElementById("settings-spend-rate").textContent = Number.isFinite(run.hourly_usd) ? `${usd(run.hourly_usd)} per hour` : "Not available";
       document.getElementById("settings-spend-session").textContent = usd(run.session_estimate_usd);
       document.getElementById("settings-spend-today").textContent = run.billing?.available ? usd(run.billing.total_usd) : "Not available";
+      document.getElementById("settings-spend-week").textContent = run.billing_week?.available ? usd(run.billing_week.total_usd) : "Not available";
       empty.hidden = true; rows.hidden = false;
       status.textContent = "The session figure is an estimate: hours on times the hourly rate.";
     } catch (error) {
@@ -318,45 +322,134 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     }
   }
 
-  async function saveUiSettings() {
-    els.uiStatus.textContent = "Saving preferences…";
-    els.uiSave.disabled = true;
-    let appearanceSaved = false;
-    // Capture both groups before awaiting, so one click saves one consistent snapshot.
-    const ui = {
+  // Installed base models for the select. A saved model that is not installed now stays as its own option, so a save keeps it.
+  async function fillStartModel(current) {
+    let installed;
+    const note = document.getElementById("settings-start-model-note");
+    els.startModel.disabled = true;
+    try {
+      const options = await screen.json("/api/generate/options");
+      if (!Array.isArray(options?.families) || !options.families.every(f => f && Array.isArray(f.base_models))) throw new Error("The model list was incomplete.");
+      // The same families Generate can use: FLUX.1 only with all its files.
+      installed = options.families.filter(f => !(f.id === "flux1" && f.missing?.length))
+        .flatMap(f => f.base_models.filter(m => m && typeof m.id === "string" && m.installed).map(m => ({id: m.id, label: m.label || m.id})));
+    } catch (error) {
+      screen.check();  // not read: the select stays off, and Save leaves the saved value alone
+      els.startModel.replaceChildren(new Option(typeof current === "string" && current ? current : "Automatic", ""));
+      if (note) note.textContent = "The installed models could not be read. Your choice is kept.";
+      return;
+    }
+    els.startModel.disabled = false;
+    if (note) note.textContent = "Used when you open Generate and haven't chosen another.";
+    const gone = typeof current === "string" && current && !installed.some(m => m.id === current) ? [new Option(`${current} (not installed; Generate uses Automatic)`, current)] : [];
+    els.startModel.replaceChildren(new Option("Automatic", ""), ...installed.map(m => new Option(m.label, m.id)), ...gone);
+    els.startModel.value = typeof current === "string" && current ? current : "";
+  }
+
+  // Every general control saves when it changes. Saves run one at a time, and each one sends the
+  // controls as they are when it starts, so the latest change wins and no change is lost.
+  const autosaveControls = [...els.themes, els.sidebarCompact, els.startModel, els.notificationsBubble, els.copilotBubble,
+    els.copilotAllowUrls, els.reminderOn, els.reminderUsd].filter(Boolean);
+  let saved = null, saving = false, dirty = false;
+  // Until the settings are read, a change would save defaults over the real values.
+  autosaveControls.forEach(control => { control.disabled = true; });
+  const uiKeys = ["theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble", "spending_reminder_usd"];
+  const reminderAmount = () => {
+    if (!els.reminderOn?.checked) return null;
+    const value = els.reminderUsd.value.trim() === "" ? NaN : Number(els.reminderUsd.value);
+    return Number.isFinite(value) && value > 0 ? value : undefined;  // undefined: not a valid amount, nothing to save
+  };
+  function readControls() {
+    const now = {
       theme: [...els.themes].find(input => input.checked)?.value || "system",
       sidebar_compact: !!els.sidebarCompact?.checked,
-      notifications_bubble: els.notificationsBubble.checked,
-      copilot_bubble: els.copilotBubble.checked,
+      notifications_bubble: !!els.notificationsBubble.checked,
+      copilot_bubble: !!els.copilotBubble.checked,
+      allow_all_urls: !!els.copilotAllowUrls?.checked,
     };
-    const allowAllUrls = !!els.copilotAllowUrls?.checked;
-    try {
-      const res = await screen.json("/api/settings/ui", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(ui),
-      });
-      appearanceSaved = true;
-      if (typeof window.applyControlPilotUiSettings === "function") {
-        window.applyControlPilotUiSettings(res);
-      }
-      const copilot = await screen.json("/api/settings/copilot-defaults", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ allow_all_urls: allowAllUrls }),
-      });
-      if (typeof window.applyCopilotDrawerDefaults === "function") {
-        window.applyCopilotDrawerDefaults(copilot);
-      }
-      els.uiStatus.textContent = "Preferences saved.";
-    } catch (e) {
-      if (!screen.active) return;
-      els.uiStatus.textContent = (appearanceSaved ? "Appearance saved. Copilot preferences were not saved: " : "Could not save preferences: ") + settingsError(e);
-    } finally {
-      if (!screen.active) return;
-      els.uiSave.disabled = false;
-    }
+    // A select that was not read stays out of the request, so the saved model is kept.
+    if (els.startModel && !els.startModel.disabled) now.starting_base_model = els.startModel.value || null;
+    const reminder = reminderAmount();
+    if (reminder !== undefined) now.spending_reminder_usd = reminder;
+    return now;
   }
+  function readSaved(settings) {
+    saved = {
+      theme: ["light", "dark"].includes(settings?.theme) ? settings.theme : "system",
+      sidebar_compact: !!settings?.sidebar_compact,
+      notifications_bubble: settings?.notifications_bubble !== false,
+      copilot_bubble: settings?.copilot_bubble !== false,
+      allow_all_urls: !!settings?.copilot_allow_all_urls,
+      starting_base_model: typeof settings?.starting_base_model === "string" && settings.starting_base_model ? settings.starting_base_model : null,
+      spending_reminder_usd: Number.isFinite(settings?.spending_reminder_usd) && settings.spending_reminder_usd > 0 ? settings.spending_reminder_usd : null,
+    };
+    for (const control of autosaveControls) if (control !== els.startModel) control.disabled = false;
+    if (saved.spending_reminder_usd !== null) els.reminderUsd.value = String(saved.spending_reminder_usd);
+    if (els.reminderOn) els.reminderOn.checked = saved.spending_reminder_usd !== null;
+  }
+  function showControl(key, value) {
+    if (key === "theme") els.themes.forEach(input => { input.checked = input.value === value; });
+    if (key === "sidebar_compact") els.sidebarCompact.checked = value;
+    if (key === "notifications_bubble") els.notificationsBubble.checked = value;
+    if (key === "copilot_bubble") els.copilotBubble.checked = value;
+    if (key === "allow_all_urls") els.copilotAllowUrls.checked = value;
+    if (key === "starting_base_model") els.startModel.value = value || "";
+    if (key === "spending_reminder_usd") { els.reminderOn.checked = value !== null; if (value !== null) els.reminderUsd.value = String(value); }
+  }
+  const saveGroups = [
+    { url: "/api/settings/ui", keys: uiKeys, body: snap => Object.fromEntries(["theme", "sidebar_compact", "starting_base_model", "notifications_bubble", "copilot_bubble", "spending_reminder_usd"].filter(key => key in snap).map(key => [key, snap[key]])),
+      apply: fields => { window.applyControlPilotUiSettings?.(fields); window.statusBar?.showReminder?.(); } },
+    { url: "/api/settings/copilot-defaults", keys: ["allow_all_urls"], body: snap => ({ allow_all_urls: snap.allow_all_urls }),
+      apply: fields => window.applyCopilotDrawerDefaults?.({ copilot_allow_all_urls: fields.allow_all_urls }) },
+  ];
+  async function runSaves() {
+    if (saving || !saved) return;
+    saving = true;
+    const failed = new Map();  // status line -> fields whose save failed; the error stays until they save
+    try {
+      while (dirty && screen.active) {
+        dirty = false;
+        const snap = readControls();
+        for (const group of saveGroups) {
+          const changed = group.keys.filter(key => key in snap && snap[key] !== saved[key]);
+          if (!changed.length) continue;
+          const status = changed.every(key => key === "spending_reminder_usd") ? els.reminderStatus : els.uiStatus;
+          if (!failed.get(status)?.size) status.textContent = "Saving…";
+          try {
+            const res = await screen.json(group.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(group.body(snap)) });
+            // The server's answer is what it stored; a field it leaves out was stored as sent.
+            const keys = group.keys.filter(key => key in snap), now = readControls();
+            for (const key of keys) saved[key] = res && key in res ? res[key] : snap[key];
+            // Show and apply each saved field the person has not changed since; a newer choice waits for its own save.
+            const current = keys.filter(key => now[key] === snap[key]);
+            current.forEach(key => { if (saved[key] !== snap[key]) showControl(key, saved[key]); });
+            if (current.length) group.apply(Object.fromEntries(current.map(key => [key, saved[key]])));
+            changed.forEach(key => failed.get(status)?.delete(key));
+            if (!failed.get(status)?.size) status.textContent = "Saved.";
+          } catch (error) {
+            if (!screen.active) return;
+            // Put back what was not saved, unless the person already changed that control again.
+            const now = readControls();
+            const reverted = changed.filter(key => now[key] === snap[key]);
+            reverted.forEach(key => showControl(key, saved[key]));
+            if (reverted.length) group.apply(Object.fromEntries(reverted.map(key => [key, saved[key]])));
+            status.textContent = `Could not save: ${settingsError(error)}`;
+            if (!failed.has(status)) failed.set(status, new Set());
+            changed.forEach(key => failed.get(status).add(key));
+          }
+        }
+      }
+    } finally { saving = false; }
+  }
+  function changed() {
+    if (!els.reminderOn?.checked || reminderAmount() !== undefined) els.reminderStatus.textContent = "";
+    else els.reminderStatus.textContent = "Enter an amount above 0.";
+    // Theme and sidebar apply at once; the save follows.
+    window.applyControlPilotUiSettings?.({ theme: readControls().theme, sidebar_compact: !!els.sidebarCompact?.checked });
+    dirty = true;
+    runSaves();
+  }
+  for (const control of autosaveControls) control.addEventListener("change", changed);
 
   async function saveShutdownDefaults() {
     if (els.shutdownStatus) els.shutdownStatus.textContent = "Saving...";
@@ -465,10 +558,6 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
         if (screen.active) els.copilotStatus.textContent = settingsError(error);
       }
     });
-  }
-  if (els.uiSave && !els.uiSave.dataset.bound) {
-    els.uiSave.dataset.bound = "1";
-    els.uiSave.addEventListener("click", saveUiSettings);
   }
   if (els.shutdownSave && !els.shutdownSave.dataset.bound) {
     els.shutdownSave.dataset.bound = "1";

@@ -11,6 +11,7 @@ function setup() {
   }};
   document.createElement = () => ({append() {}});
   const context = vm.createContext({window: {}, document, Intl, Number, Math});
+  vm.runInContext(fs.readFileSync('apps/Portal/static/js/model-catalog.js', 'utf8'), context);
   vm.runInContext(fs.readFileSync('apps/Portal/static/js/dashboard.js', 'utf8'), context);
   return {context, elements, document};
 }

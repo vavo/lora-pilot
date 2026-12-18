@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a reproducible problem in LoRA Pilot.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Check known issues](https://github.com/vavo/lora-pilot/wiki/Known-Issues) first.
+        This report is public. [Report vulnerabilities privately](https://github.com/vavo/lora-pilot/security/advisories/new).
+        Remove tokens, private URLs, personal details and credentials before posting.
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Where are you running LoRA Pilot?
+      options:
+        - RunPod
+        - Docker Compose
+        - Windows installer
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: build
+    attributes:
+      label: Build and environment
+      description: Use Copy diagnostics in ControlPilot or give your image tag, digest or commit. Include the GPU and relevant customizations.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the service, trainer and exact model variant when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual results
+      description: What did you expect and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: First relevant error
+      description: Include only a short, redacted excerpt. Keep full logs and .env files private.
+      render: text
