@@ -632,12 +632,13 @@ List the tools, then call workspace_status if that permission is enabled. Report
     mcp('create').textContent = 'Create connection'; mcp('cancel-edit').hidden = true;
     mcp('label').value = 'My agent'; mcp('unattended').checked = false;
     for (const group of ['scopes', 'datasets', 'runs']) mcp(group).querySelectorAll('input').forEach(input => {
-      input.checked = group === 'scopes' && !['training:submit', 'training:cancel', 'comparison:submit', 'artifacts:export', 'artifacts:read'].includes(input.value);
+      input.checked = group === 'scopes' && !['datasets:create', 'training:submit', 'training:cancel', 'comparison:submit', 'artifacts:export', 'artifacts:read'].includes(input.value);
     });
   }
   const permissionLabels = {
     'workspace:read': 'Workspace status', 'datasets:inspect': 'Inspect selected datasets',
     'models:read': 'Model catalog', 'runs:read': 'Read selected runs', 'operations:read': 'Operation status',
+    'datasets:create': 'Create approved datasets and review their generated images',
     'training:submit': 'Start approved training', 'training:cancel': 'Cancel selected runs',
     'comparison:submit': 'Generate approved comparisons', 'artifacts:export': 'Create approved exports',
     'artifacts:read': 'Download selected artifacts',

@@ -36,17 +36,20 @@ ACTIVITY_STATE = {'reference_review': 'review', 'trial_review': 'review', 'revie
                   'paused': 'stopped', 'saved': 'succeeded', 'failed': 'failed'}
 
 
-class BuildSpec(BaseModel):
+class BuildOptions(BaseModel):
     name: str = Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
     trigger: str = Field(pattern=r'^[A-Za-z][A-Za-z0-9_]{0,39}$')
-    source: Literal['prompt', 'photo'] = 'prompt'
-    prompt: str = Field(default='', max_length=2000)
     count: int = Field(default=30, ge=4, le=100)
     goal: Literal['identity', 'character'] = 'identity'
     vary_clothes: bool = True
     vary_hair: bool = False
     subject: Literal['person', 'character'] = 'person'
     style: Literal['photo', 'illustration'] = 'photo'
+
+
+class BuildSpec(BuildOptions):
+    source: Literal['prompt', 'photo'] = 'prompt'
+    prompt: str = Field(default='', max_length=2000)
     lora_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')  # The LoRA this build belongs to.
     # The exact folder to fill, <repeats>_<name>: an empty dataset made on its own page. Without it the build makes 1_<name>.
     dataset: str | None = Field(default=None, pattern=r'^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$')
@@ -338,7 +341,7 @@ class DatasetBuilder:
         if job and job['status'] == 'saved':
             raise HTTPException(409, 'This dataset is already saved. Create a new job for another version.')
 
-    def create(self, spec, photo):
+    def create(self, spec, photo, *, allow_downloads=True):
         with self.lock:
             self.idle()
             if spec.dataset and spec.lora_id:
@@ -359,6 +362,8 @@ class DatasetBuilder:
             if spec.source == 'photo' and not photo:
                 raise HTTPException(400, 'Choose a reference photo')
             missing = self.missing_models(spec.source, spec.style)
+            if missing and not allow_downloads:
+                raise HTTPException(409, 'Install missing models before starting this job.')
             if missing:
                 weight_bytes = sum(MODEL_SIZES[name] for name in missing)
                 if shutil.disk_usage(self.models if self.models.exists() else self.workspace).free < weight_bytes:
@@ -386,6 +391,32 @@ class DatasetBuilder:
                     log.exception('Could not link dataset job %s to LoRA %s', job_id, spec.lora_id)
             if missing or spec.source == 'prompt':
                 self.start(job)
+            return self.public(job)
+
+    def approve(self, job_id, filename):
+        with self.lock:
+            job = self.read(job_id)
+            self.idle(job)
+            if job['phase'] != 'reference' or filename not in job['references'] or job.get('pending'):
+                raise HTTPException(409, 'Choose an available reference after generation finishes')
+            self.require_ready('photo')
+            job['reference'] = filename
+            job['phase'] = 'variations'
+            job['items'] = shot_plan(job['spec']['count'], job['spec']['goal'], job['spec']['vary_clothes'],
+                                     job['spec']['vary_hair'], job['spec'].get('subject', 'person'))
+            self.start(job)
+            return self.public(job)
+
+    def approve_trial(self, job_id):
+        with self.lock:
+            job = self.read(job_id)
+            self.idle(job)
+            if job.get('trial_approved') is not False or job.get('pending') or job.get('regenerate_slots') or len(job['items']) < 3 or any(
+                    not x.get('file') or not x.get('accepted') for x in job['items'][:3]):
+                raise HTTPException(409, 'Keep all three trial images before creating the rest.')
+            self.require_ready('photo')
+            job['trial_approved'] = True
+            self.start(job)
             return self.public(job)
 
     def start(self, job, fill_missing=True):
@@ -847,31 +878,11 @@ def create_router(workspace, models, invalidate=lambda: None, *, downloads, lora
 
     @router.post('/jobs/{job_id}/reference')
     def approve(job_id: str, choice: ReferenceChoice):
-        with builder.lock:
-            job = builder.read(job_id)
-            builder.idle(job)
-            if job['phase'] != 'reference' or choice.file not in job['references'] or job.get('pending'):
-                raise HTTPException(409, 'Choose an available reference after generation finishes')
-            builder.require_ready('photo')
-            job['reference'] = choice.file
-            job['phase'] = 'variations'
-            job['items'] = shot_plan(job['spec']['count'], job['spec']['goal'], job['spec']['vary_clothes'],
-                                     job['spec']['vary_hair'], job['spec'].get('subject', 'person'))
-            builder.start(job)
-            return builder.public(job)
+        return builder.approve(job_id, choice.file)
 
     @router.post('/jobs/{job_id}/approve-trial')
     def approve_trial(job_id: str):
-        with builder.lock:
-            job = builder.read(job_id)
-            builder.idle(job)
-            if job.get('trial_approved') is not False or job.get('pending') or job.get('regenerate_slots') or len(job['items']) < 3 or any(
-                    not x.get('file') or not x.get('accepted') for x in job['items'][:3]):
-                raise HTTPException(409, 'Keep all three trial images before creating the rest.')
-            builder.require_ready('photo')
-            job['trial_approved'] = True
-            builder.start(job)
-            return builder.public(job)
+        return builder.approve_trial(job_id)
 
     @router.post('/jobs/{job_id}/resume')
     def resume(job_id: str):

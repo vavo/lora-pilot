@@ -15,16 +15,19 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image
+from fastapi import HTTPException
 
 from .files import Rejected, canonical, digest
 from .store import ROOT
 try:
     from ..services import gpu_guard
+    from ..services.dataset_builder import BuildSpec, MAX_IMAGE, RECIPE_VERSION, destination
     from ..services.comfy_queue import queue_jobs
     from ..services.lora_comparison import ComparisonRequest, comfy, graph, comparison_outputs
     from ..services.training_runs import process_identity
 except ImportError:
     from services import gpu_guard
+    from services.dataset_builder import BuildSpec, MAX_IMAGE, RECIPE_VERSION, destination
     from services.comfy_queue import queue_jobs
     from services.lora_comparison import ComparisonRequest, comfy, graph, comparison_outputs
     from services.training_runs import process_identity
@@ -68,7 +71,8 @@ def checkpoint_header(source, size):
 
 
 class Execution:
-    def __init__(self, facade, budget_bytes, provider=comfy):
+    def __init__(self, facade, budget_bytes, provider=comfy, *, builder=None):
+        self.builder = builder
         self.facade, self.store, self.files = facade, facade.store, facade.files
         self.queue, self.provider = facade.queue, provider
         self.budget = budget_bytes
@@ -101,11 +105,12 @@ class Execution:
             return getattr(self, name)(principal, request)
         if name == 'run_cancel':
             self.facade.run(principal, request['run_id'])
-        scope = {'training_start': 'training:submit', 'run_cancel': 'training:cancel',
+        scope = {'dataset_build_start': 'datasets:create', 'dataset_build_advance': 'datasets:create',
+                 'training_start': 'training:submit', 'run_cancel': 'training:cancel',
                  'comparison_start': 'comparison:submit', 'export_create': 'artifacts:export'}[name]
         # Serialize capacity reservations with acceptance, but never hold this lock in the queue worker.
         with self.lock:
-            if name != 'run_cancel':
+            if 'plan_id' in request:
                 data = self.store.read()
                 plan = data['plans'].get(request['plan_id'])
                 key = digest([data['workspace_id'], principal['id'], request['request_id']])
@@ -115,6 +120,125 @@ class Execution:
             if created:
                 self.pool.submit(self.execute, op)
         return self.facade.operation_get(principal, op['id'])
+
+    def dataset_build_plan(self, principal, request):
+        if not request['prompt'].strip():
+            raise Rejected('INVALID_INPUT')
+        spec = BuildSpec(**request)
+        if self.builder.missing_models('prompt', spec.style):
+            raise Rejected('MODELS_MISSING')
+        if (self.files.root / 'datasets' / destination(spec.model_dump())).exists():
+            raise Rejected('CONFLICT')
+        # Comfy output, builder copy and published PNGs, plus workflow metadata.
+        allocation = (4 + spec.count) * MAX_IMAGE * 3 + 64 * 1024 ** 2
+        self.capacity(allocation)
+        return self.store.plan(principal['id'], 'dataset_build',
+            dict(spec=spec.model_dump(), allocation_bytes=allocation, recipe=RECIPE_VERSION),
+            dict(**request, recipe=RECIPE_VERSION, references=4, trial_images=3, reserved_bytes=allocation,
+                 disclosure='This agent may preview these generated images, select a reference, approve the batch and save a reviewed subset to a new dataset. No downloads or training.'))
+
+    def start_build(self, op):
+        payload = op['payload']
+        self.capacity(payload['allocation_bytes'], op['id'])
+        if payload['recipe'] != RECIPE_VERSION:
+            raise Rejected('PLAN_STALE')
+        with gpu_guard.LAUNCH_LOCK, self.builder.lock:
+            self.check_dispatch(op)
+            if gpu_guard.managed_conflicts() or gpu_guard.conflicts():
+                raise Rejected('CONFLICT')
+            if (self.files.root / 'datasets' / destination(payload['spec'])).exists():
+                raise Rejected('CONFLICT')
+            self.store.update_operation(op['id'], state='dispatching')
+            try:
+                job = self.builder.create(BuildSpec(**payload['spec']), None, allow_downloads=False)
+            except HTTPException as exc:
+                self.store.update_operation(op['id'], state='failed', error='CONFLICT' if exc.status_code == 409 else 'UNAVAILABLE')
+                return
+            self.store.update_operation(op['id'], state='running', job_id=job['id'])
+
+    def build_job(self, op):
+        job = self.builder.read(op['job_id'])
+        if (job['id'] != op['job_id'] or job['spec'] != op['payload']['spec']
+                or job['recipe'] != op['payload']['recipe'] or job['recipe'] != RECIPE_VERSION):
+            raise Rejected('PLAN_STALE')
+        return job
+
+    def observe_build(self, op):
+        with self.builder.lock:
+            job = self.build_job(op)
+            stage = job['status']
+            result = dict(stage=stage, references=len(job['references']),
+                          generated=sum(bool(x.get('file')) for x in job['items']))
+            if stage in ('reference_review', 'trial_review', 'review'):
+                result.update(revision=digest(job), flagged=[x['slot'] for x in job['items'] if x.get('warnings')])
+            if stage == 'saved':
+                result.update(dataset=destination(job['spec']), exported_count=job['exported_count'])
+                return self.store.update_operation(op['id'], state='succeeded', result=result)
+            if stage == 'failed':
+                return self.store.update_operation(op['id'], state='failed', result=result, error='GENERATION_FAILED')
+            return dict(op, result=result)
+
+    def review_job(self, principal, request):
+        op = self.store.operation(principal['id'], request['operation_id'])
+        if op['tool'] != 'dataset_build_start' or op['state'] != 'running':
+            raise Rejected('CONFLICT')
+        self.check_dispatch(op)
+        job = self.build_job(op)
+        if (job['status'] not in ('reference_review', 'trial_review', 'review')
+                or job.get('pending') or digest(job) != request['revision']):
+            raise Rejected('PLAN_STALE')
+        if job['status'] == 'reference_review':
+            names = job['references']
+            if names != [f'reference-{i}.png' for i in range(4)]:
+                raise Rejected('PLAN_STALE')
+        else:
+            names = [item['file'] for item in job['items'] if item.get('file')]
+            for i, name in enumerate(names):
+                if name not in [f'image-{i:03d}-{n}.png' for n in range(3)] or job['items'][i]['slot'] != i:
+                    raise Rejected('PLAN_STALE')
+        return job, names
+
+    def preview(self, principal, request):
+        with self.builder.lock:
+            job, names = self.review_job(principal, request)
+            if request['index'] >= len(names):
+                raise Rejected('INVALID_INPUT')
+            path = 'config/dataset-builder/' + job['id'] + '/' + names[request['index']]
+            with self.files.open(path, max_bytes=MAX_IMAGE) as stream, Image.open(stream, formats=['PNG']) as image:
+                if image.width * image.height > 4_000_000:
+                    raise Rejected('LIMIT_EXCEEDED')
+                image.thumbnail((448, 448))
+                output = io.BytesIO()
+                image.convert('RGB').save(output, format='JPEG', quality=80)
+                return output.getvalue()
+
+    def advance_build(self, op):
+        request = op['payload']
+        with gpu_guard.LAUNCH_LOCK, self.builder.lock:
+            job, names = self.review_job(self.check_dispatch(op), request)
+            indices, action = request['indices'], request['action']
+            if (len(set(indices)) != len(indices) or any(i < 0 or i >= len(names) for i in indices)
+                    or (action == 'choose_reference' and (job['status'] != 'reference_review' or len(indices) != 1))
+                    or (action == 'approve_trial' and (job['status'] != 'trial_review' or indices != [0, 1, 2]))
+                    or (action == 'save' and job['status'] == 'reference_review')):
+                raise Rejected('INVALID_INPUT')
+            if action != 'save' and gpu_guard.managed_conflicts():
+                raise Rejected('CONFLICT')
+            if action == 'save' and (self.files.root / 'datasets' / destination(job['spec'])).exists():
+                raise Rejected('CONFLICT')
+            self.builder.idle(job)
+            self.store.update_operation(op['id'], state='dispatching')
+            if action == 'choose_reference':
+                self.builder.approve(job['id'], names[indices[0]])
+            else:
+                for i in indices:
+                    job['items'][i].update(accepted=True, user_reviewed=True)
+                if action == 'approve_trial':
+                    self.builder.save(job)
+                    self.builder.approve_trial(job['id'])
+                else:
+                    self.builder.finish(job, files=[names[i] for i in indices])
+            self.store.update_operation(op['id'], state='succeeded', result=dict(build_id=request['operation_id']))
 
     def training_plan(self, principal, request):
         manifest, review = self.facade.dataset_manifest(principal, request['dataset_id'], inspect_images=True)
@@ -189,7 +313,11 @@ class Execution:
     def execute(self, op):
         try:
             self.check_dispatch(op)
-            if op['tool'] == 'training_start':
+            if op['tool'] == 'dataset_build_start':
+                self.start_build(op)
+            elif op['tool'] == 'dataset_build_advance':
+                self.advance_build(op)
+            elif op['tool'] == 'training_start':
                 self.prepare_training(op)
             elif op['tool'] == 'comparison_start':
                 self.compare(op)
@@ -434,6 +562,8 @@ class Execution:
                 result=dict(run_id=run['id'], artifact_id=op['id']))
 
     def observe(self, op):
+        if op['tool'] == 'dataset_build_start' and op['state'] == 'running' and self.builder:
+            return self.observe_build(op)
         if op['tool'] == 'training_start' and op['state'] in {'running', 'unknown'}:
             try:
                 run = self.files.json('config/training/' + op['id'] + '/run.json')

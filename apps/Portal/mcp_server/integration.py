@@ -8,7 +8,7 @@ from .server import Boundary, Runtime
 from .store import Store
 
 
-def install(app, workspace, models, queue, auth_enabled, authenticated, session_value, verify_password):
+def install(app, workspace, models, queue, auth_enabled, authenticated, session_value, verify_password, *, builder):
     store = Store(workspace)
     bundled_manifest = Path(__file__).resolve().parents[3] / 'config/models.manifest.default'
     writes = all(os.environ.get(name) == '1' for name in
@@ -20,7 +20,7 @@ def install(app, workspace, models, queue, auth_enabled, authenticated, session_
             budget = int(os.environ.get('MCP_WRITE_BUDGET_BYTES', '0'))
         except ValueError:
             budget = 0
-        Execution(facade, budget)
+        Execution(facade, budget, builder=builder)
     runtime = Runtime(facade, os.environ.get('MCP_PUBLIC_URL', ''))
     runtime.admin = create_app(runtime, auth_enabled, authenticated, session_value, verify_password)
     app.add_middleware(Boundary, runtime=runtime)

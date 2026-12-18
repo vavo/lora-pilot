@@ -1,4 +1,5 @@
 """Official SDK transport with a separate, fail-closed ASGI boundary."""
+import base64
 import json
 import hashlib
 import ipaddress
@@ -221,7 +222,7 @@ class Runtime:
     def setup_sdk(self):
         from mcp.server.lowlevel import Server
         from mcp.server.transport_security import TransportSecuritySettings
-        from mcp.types import (ListToolsResult, Tool, ToolAnnotations, CallToolResult, TextContent,
+        from mcp.types import (ListToolsResult, Tool, ToolAnnotations, CallToolResult, TextContent, ImageContent,
                                ListResourcesResult, Resource, ReadResourceResult, TextResourceContents)
         from mcp.shared.exceptions import MCPError
 
@@ -278,6 +279,10 @@ class Runtime:
                 if params.name in MUTATIONS and not self.mutation_limit.allow(principal['id']):
                     raise Rejected('LIMIT_EXCEEDED')
                 value = await self.call_facade(principal['id'], params.name, params.arguments or {})
+                if params.name == 'dataset_build_preview':
+                    if len(value) > 180 * 1024:
+                        raise Rejected('LIMIT_EXCEEDED')
+                    return CallToolResult(content=[ImageContent(data=base64.b64encode(value).decode(), mime_type='image/jpeg')])
                 payload = {'schema_version': 1, **value}
                 encoded = json.dumps(payload, allow_nan=False)
                 if len(encoded.encode()) > 256 * 1024:

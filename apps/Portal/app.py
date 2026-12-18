@@ -4210,7 +4210,8 @@ except ImportError:
 
 _mcp_runtime = install_mcp(app, WORKSPACE_ROOT, MODELS_DIR, _training_queue,
     _controlpilot_auth_enabled, _controlpilot_request_authenticated, _controlpilot_session_value,
-    lambda password: _verify_controlpilot_password(password, str(_read_controlpilot_settings().get('password_hash', ''))))
+    lambda password: _verify_controlpilot_password(password, str(_read_controlpilot_settings().get('password_hash', ''))),
+    builder=_dataset_builder)
 
 
 

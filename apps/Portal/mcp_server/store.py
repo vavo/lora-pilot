@@ -194,7 +194,8 @@ class Store:
             raise Rejected('LIMIT_EXCEEDED')
         if any(scope not in READ_SCOPES for scope in scopes) and 'operations:read' not in scopes:
             raise Rejected('INVALID_INPUT')
-        required = {'training:submit': READ_SCOPES,
+        required = {'datasets:create': {'datasets:inspect', 'operations:read'},
+                    'training:submit': READ_SCOPES,
                     'training:cancel': {'runs:read', 'operations:read'},
                     'comparison:submit': {'runs:read', 'models:read', 'operations:read'},
                     'artifacts:export': {'runs:read', 'operations:read'}}
@@ -290,8 +291,8 @@ class Store:
                         generation=data['generation'], payload=payload, disclosure=disclosure,
                         digest=digest(payload), expires_at=self.clock() + 600, state='pending')
             policy = Automation.model_validate(client.get('policy', {})).model_dump()
-            required_scope = {'training': 'training:submit', 'comparison': 'comparison:submit', 'export': 'artifacts:export'}[kind]
-            if (policy['enabled'] and required_scope in client['scopes']
+            required_scope = {'dataset_build': 'datasets:create', 'training': 'training:submit', 'comparison': 'comparison:submit', 'export': 'artifacts:export'}[kind]
+            if (kind != 'dataset_build' and policy['enabled'] and required_scope in client['scopes']
                     and payload.get('max_steps', 0) <= policy['max_steps']
                     and payload.get('max_seconds', 0) <= policy['max_seconds']
                     and payload.get('allocation_bytes', 0) <= policy['max_bytes']):
@@ -332,7 +333,13 @@ class Store:
             if len(data['operations']) >= MAX_OPERATIONS:
                 raise Rejected('LIMIT_EXCEEDED')
             plan = data['plans'].get(request.get('plan_id'))
-            if tool != 'run_cancel':
+            if tool == 'dataset_build_advance':
+                build = next((item for item in data['operations'].values()
+                              if item['id'] == request['operation_id'] and item['principal'] == principal
+                              and item['tool'] == 'dataset_build_start'), None)
+                if not build or build['state'] != 'running' or build['grant_version'] != client['version'] or build['generation'] != data['generation']:
+                    raise Rejected('NOT_AUTHORIZED')
+            elif tool != 'run_cancel':
                 kind = tool.removesuffix('_start').removesuffix('_create')
                 if plan is None or plan['principal'] != principal:
                     raise Rejected()
@@ -351,7 +358,7 @@ class Store:
                 raise Rejected('CONFLICT')
             op = dict(id=uuid.uuid4().hex, principal=principal, tool=tool, payload_hash=payload_hash,
                       state='accepted', created_at=self.clock(), result={},
-                      payload=copy.deepcopy(plan['payload']) if plan else {'run_id': request['run_id']},
+                      payload=copy.deepcopy(plan['payload'] if plan else request),
                       grant_version=client['version'], generation=data['generation'])
             data['operations'][key] = op
             if plan:
