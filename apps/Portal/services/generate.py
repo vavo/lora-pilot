@@ -126,7 +126,9 @@ def safetensors_metadata(path):
 
 def lora_family(metadata, keys):
     text = ' '.join(str(metadata.get(key, '')) for key in ('modelspec.architecture', 'ss_base_model_version')).lower()
-    for marker, family in (('flux2', 'flux2'), ('flux', 'flux1'), ('stable-diffusion-xl', 'sdxl'), ('sdxl', 'sdxl'), ('sd3', 'sd35_medium'),
+    if 'flux2' in re.sub(r'[-._]', '', text):  # AI Toolkit writes flux2, musubi-tuner flux_2_dev and Flux.2-dev.
+        return 'flux2'
+    for marker, family in (('flux', 'flux1'), ('stable-diffusion-xl', 'sdxl'), ('sdxl', 'sdxl'), ('sd3', 'sd35_medium'),
                            ('stable-diffusion-v1', 'sd15'), ('sd_v1', 'sd15'), ('lumina', 'lumina2'),
                            ('hunyuan', 'hunyuan_image21')):
         if marker in text:

@@ -514,8 +514,12 @@ class GraphAndFeedTests(unittest.TestCase):
 
     def test_lora_family_tells_flux2_from_flux1(self):
         # FLUX.2 uses the same double_blocks key names as FLUX.1, so only the metadata can tell them apart.
-        self.assertEqual(lora_family({'ss_base_model_version': 'flux2'}, []), 'flux2')
-        self.assertEqual(lora_family({'ss_base_model_version': 'flux1'}, []), 'flux1')
+        # AI Toolkit writes flux2, musubi-tuner flux_2_dev and Flux.2-dev, so the separators do not count.
+        for name in ('flux2', 'flux_2_dev', 'flux_2_klein_4b', 'flux_2_klein_9b', 'FLUX.2', 'Flux.2-dev'):
+            self.assertEqual(lora_family({'ss_base_model_version': name}, []), 'flux2', name)
+        self.assertEqual(lora_family({'modelspec.architecture': 'Flux.2-dev'}, []), 'flux2')
+        for name in ('flux1', 'flux-1-dev', 'Flux.1-dev'):
+            self.assertEqual(lora_family({'ss_base_model_version': name, 'modelspec.architecture': name}, []), 'flux1', name)
         self.assertEqual(lora_family({}, ['diffusion_model.double_blocks.0.weight']), 'flux1')
         self.assertEqual(FAMILY_LABELS['flux2'], 'FLUX.2')
         self.assertNotIn('flux2', FAMILIES)  # Generate cannot run FLUX.2, so it offers no such base model.
