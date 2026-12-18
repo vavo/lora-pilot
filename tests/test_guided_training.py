@@ -48,6 +48,29 @@ class GuidedTrainingTests(unittest.TestCase):
         self.recipe.model_entries = lambda: entries
         return entries
 
+    def test_new_lora_lists_training_files_and_optional_captioner_before_dataset_exists(self):
+        manifest = Path(__file__).resolve().parents[1] / 'config/models.manifest'
+        entries = model_catalog.parse_manifest(manifest, manifest, self.models, self.root / 'config', read_only=True)
+        bundled = manifest.parents[1] / 'apps/TrainPilot/newlora.toml'
+        self.config.write_text(bundled.read_text().replace('/workspace/models', str(self.models)))
+        def lookup(path):
+            return model_catalog.model_name_for_expected_path(path, manifest, manifest, self.models, self.root / 'config')
+        router, queue = create_router(self.root, self.models, self.resolve_dataset, lambda _: self.config,
+                                     lookup, lambda: [],
+                                     model_entries=lambda: entries)
+        self.addCleanup(queue.close)
+        app = FastAPI(); app.include_router(router)
+        with TestClient(app) as client:
+            url = '/api/training/model-requirements?family=sdxl&base_model='
+            rows = client.get(url + 'sdxl-base').json()['items']
+            self.assertEqual([(r['id'], r['size_bytes']) for r in rows], [
+                ('sdxl-base', 6938078334), ('sdxl-base-0.9vae', 6938078334), ('dataset-local-captioner', 4266647442)])
+            self.assertFalse(any(r['installed'] for r in rows))
+            self.assertNotIn(str(self.root), str(rows))
+            self.assertEqual(len(client.get(url + 'sdxl-base-0.9vae').json()['items']), 2)
+            self.assertEqual(client.get(url + 'flux1-dev').status_code, 400)
+            self.resolve_dataset.assert_not_called()
+
     def test_base_model_choices_filter_families_and_reject_unsafe_paths(self):
         entries = self.catalog()
         choices = self.recipe.base_models('sdxl')

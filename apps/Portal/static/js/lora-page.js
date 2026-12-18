@@ -37,6 +37,11 @@
     finally { clearTimeout(timer); }
   }
   const PULL_LIVE = ["running", "queued"];
+  async function startPull(screen, id) {
+    const job = await bounded(screen, "pull-" + id, 15000, `/api/models/${encodeURIComponent(id)}/pull/start`, {method: "POST", headers: $json, body: "{}"});
+    if (!PULL_LIVE.includes(job?.state) && job?.state !== "done") throw new Error(job?.error || job?.last_line || "The download did not start.");
+    return job;
+  }
   async function getBases(screen, family) {
     try { return ((await screen.json(`/api/training/base-models?family=${encodeURIComponent(family || "sdxl")}`)).models || []).filter(m => m && typeof m === "object").map((m, i) => [m, i]).sort((a, b) => (b[0].installed - a[0].installed) || (a[1] - b[1])).map(x => x[0]); } catch (error) { return null; }
   }
@@ -355,6 +360,15 @@
     const iframe = h("iframe", {class: "lw-tp", title: "Captions — TagPilot"});
     const el = h("section", {class: "lw-card lw-card-flush", "aria-label": "Captions"}, note, iframe);
     let extra = "", failed = "", waiting = "", asking = false;
+    let missing = false, starting = false, pullError = "";
+    async function getCaptioner() {
+      if (starting) return;
+      starting = true; pullError = ""; bar();
+      try { await startPull(page.screen, "dataset-local-captioner"); }
+      catch (error) { pullError = page.sh.errorText(error); }
+      if (P !== page || !page.screen.active) return;
+      starting = false; bar(); await captioner();
+    }
     // A first run may still download the local captioner. The bar says so; captioning waits for it.
     async function captioner() {
       if (asking) return;
@@ -363,7 +377,8 @@
         const a = await page.screen.json("/api/tagpilot/captioner");
         if (P !== page || !page.screen.active) return;
         const next = a && a.downloading === true && typeof a.text === "string" ? a.text : "";
-        if (next !== waiting) { waiting = next; bar(); }
+        const offer = a?.installed === false && !a.downloading;
+        if (next !== waiting || offer !== missing) { waiting = next; missing = offer; bar(); }
       } catch (error) {
         // An old "still downloading" must not stay as if current. The caption request still answers with the words.
         if (P === page && page.screen.active && waiting) { waiting = ""; bar(); }
@@ -376,6 +391,12 @@
       if (waiting && !done) { fill(note, h("div", {class: "lw-cap-t", role: "status"}, h("strong", {text: waiting.split(". ")[0] + "."}), h("small", {text: "Captions can start when it is ready. You can leave this page."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       if (failed) { fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: "Could not check the captions."}), h("small", {text: failed})), h("span", {class: "lw-cap-wait", text: "Runs are locked"})); return; }
       // TagPilot shows the counts and "Continue to Runs" itself. The bar only says why Runs did not open.
+      if (missing && !done && !extra) {
+        fill(note, h("div", {class: "lw-cap-t"}, h("strong", {text: "Local captions use Qwen3-VL"}),
+          h("small", {text: pullError || "You can also write captions yourself or use another provider."})),
+          h("button", {type: "button", class: "btn", disabled: starting, text: starting ? "Starting…" : "Download captioner", on: {click: getCaptioner}}));
+        return;
+      }
       note.hidden = !extra;
       if (extra) fill(note, h("div", {class: "lw-cap-t", role: "alert"}, h("strong", {text: extra}), h("small", {text: "Runs unlock when every image has a caption."})), h("span", {class: "lw-cap-wait", text: "Runs are locked"}));
     }
@@ -502,6 +523,28 @@
       }
       if (!same) drawStart();
     }
+    let pulling = "", pullMessage = "";
+    async function getRequired(id) {
+      if (pulling) return;
+      pulling = id; pullMessage = ""; drawStart();
+      try {
+        let job = await startPull(page.screen, id);
+        while (PULL_LIVE.includes(job.state)) {
+          if (P !== page || !page.screen.active) return;
+          pullMessage = `Downloading ${id}${Number.isFinite(job.progress_pct) ? " · " + job.progress_pct + "%" : "…"}`;
+          drawStart();
+          await new Promise(resolve => page.screen.timeout(resolve, 3000));
+          job = await bounded(page.screen, "required-pull", 8000, `/api/models/${encodeURIComponent(id)}/pull/status`);
+        }
+        if (job.state !== "done") throw new Error(job.error || job.last_line || "Download stopped. Try again.");
+        pullMessage = "";
+        if (P !== page || !page.screen.active) return;
+        const bases = await getBases(page.screen, family());
+        if (bases) S.bases = bases;
+      } catch (error) { pullMessage = page.sh.errorText(error); }
+      if (P !== page || !page.screen.active) return;
+      pulling = ""; checks(); estimate(); drawStart();
+    }
     async function checks() {
       if (!F().captionsDone(item())) return;
       const seq = ++S.pfSeq;  // A preflight for an older base model must not show on the new one.
@@ -564,6 +607,8 @@
       const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
       const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
       const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError, S.pull), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
+      const missing = (S.pf?.missing || []).map(m => m.model_name);
+      const downloads = [...new Set(missing)].filter(id => id && !(id === S.base && pullLive()));
       const estBlock = F().estimateBlockers(state === "ok" ? S.est : null, problems());
       const blockers = [...F().startBlockers({...it, base_model: S.base}, S.pf, S.bases), ...estBlock];
       const view = F().presetView(S.profile, S.est, state, S.estError);
@@ -575,6 +620,9 @@
         presets(), advBox, baseSelect(),
         h("div", {class: "lw-checks-h"}, h("h3", {class: "lw-sub", text: "Before it starts"}), h("span", {class: "lw-faint", text: S.pf ? "checked just now" : ""})),
         h("div", {class: "lw-checks"}, cards.map(c => h("div", {class: `lw-check is-${c.tone}`, "data-check": c.id}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, c.tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : c.tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: c.title}), h("p", {}, c.word ? h("span", {class: "mono", text: c.word}) : null, c.word ? " " : "", c.text))))),
+        ...downloads.map(id =>
+          h("button", {type: "button", class: "btn", text: `Download ${id}`, disabled: !!pulling, on: {click: () => getRequired(id)}})),
+        pullMessage ? h("p", {class: "lp-note", role: "status", text: pullMessage}) : null,
         blockers.length && (S.pf || estBlock.length) ? h("p", {class: "lw-why", text: blockers.join(" ")}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         failed && !S.error ? null : null);
@@ -835,8 +883,23 @@
     fill(root, crumb("New LoRA"), h("header", {class: "lw-newhead"}, h("h1", {text: "New LoRA"}), h("p", {class: "lp-sub", text: "Three questions. Then you land on its page, one stage at a time."})), mount);
 
     // A card sets the base model and the look of the takes together. The look decides which models the first build needs.
+    let requirements = null, requirementSeq = 0;
+    async function loadRequirements() {
+      const seq = ++requirementSeq;
+      requirements = null;
+      try {
+        const data = await screen.json(`/api/training/model-requirements?family=${encodeURIComponent(S.family)}&base_model=${encodeURIComponent(S.base)}`);
+        if (seq !== requirementSeq || !screen.active) return;
+        requirements = Array.isArray(data?.items) ? data.items : [];
+      } catch (error) {
+        if (seq !== requirementSeq || !screen.active) return;
+        requirements = [];
+      }
+      refreshSide();
+    }
     function setBase(id) {
       S.base = id;
+      loadRequirements();
       const card = BASE_CARDS.find(c => c.base === id);
       if (card && S.gen.style !== card.style) { S.gen.style = card.style; if (S.source === "generate") loadPreflight(S.gen, page, draw); }
     }
@@ -862,6 +925,7 @@
       // A late answer for an older family never replaces a newer read. It never overwrites a model the user chose.
       if (!screen.active || seq !== S.baseSeq) return;
       S.basesFailed = bases == null; S.bases = bases || [];
+      if (S.basesFailed && !S.baseTouched) loadRequirements();
       if (!S.basesFailed && (!S.baseTouched || (S.base && !S.bases.some(b => b.id === S.base)))) setBase(defaultChoice(S.bases));
       draw();
     }
@@ -897,9 +961,7 @@
           S.status = "Starting the base model download…"; draw();
           let why = "";
           try {
-            const job = await bounded(screen, "pull-start", 15000, `/api/models/${encodeURIComponent(base.id)}/pull/start`, {method: "POST", headers: $json, body: "{}"});
-            // Only a running, queued or done job counts. An error job or a strange answer is a note.
-            if (!job || typeof job !== "object" || ![...PULL_LIVE, "done"].includes(job.state)) why = job && typeof job === "object" && job.state === "error" ? job.error || job.last_line || "The download stopped at once." : "ControlPilot sent an answer it cannot read.";
+            await startPull(screen, base.id);
           } catch (error) { why = P?.sh ? P.sh.errorText(error) : String(error); }
           if (P !== page || !screen.active) return;
           if (why) pullNote = `The base model “${base.label}” did not start to download. ${why} Download it in Models before you train.`;
@@ -985,10 +1047,16 @@
       const base = baseOf();
       const line = (tone, title, text) => h("li", {class: `lw-pf is-${tone}`}, h("span", {class: "lw-check-i", "aria-hidden": "true"}, tone === "ok" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : tone === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : svg('<circle cx="12" cy="12" r="3"/>')), h("div", {}, h("strong", {text: title}), h("p", {text})));
       const ds = S.source === "existing" && S.dataset ? dsLabel(S.dataset) : S.source === "upload" && S.file ? S.file.name : S.source === "photos" ? "Your photos, added on the next screen" : S.source === "generate" ? `${S.gen.count || "?"} images, made for you` : "";
+      const size = m => m.size_bytes ? " · " + window.formatBytes(m.size_bytes) : " · Size unknown";
+      const extras = requirements?.filter(m => !base || m.key !== "pretrained_model_name_or_path");
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
           S.bases == null ? line("wait", "Checking base models…", "") : S.basesFailed ? line("wait", "Base model", "The model list did not load. ControlPilot checks it when you create.") : !base ? line("warn", "No base model", "Install one in Models before you train.")
-            : base.installed === true ? line("ok", "Base model is installed", base.label) : base.installed !== false ? line("wait", "Base model", `${base.label}. Checked when you create.`) : line("wait", "Base model downloads when you create", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}`),
+            : base.installed === true ? line("ok", "Base model is installed", base.label + size(base)) : base.installed !== false ? line("wait", "Base model", `${base.label}. Checked when you create.`) : line("wait", "Base model downloads when you create", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}`),
+          !requirements ? line("wait", "Checking model requirements…", "") : !requirements.length ? line("warn", "Model requirements unavailable", "Check the model files before training.") : null,
+          ...(extras || []).map(m => line(m.installed ? "ok" : "wait",
+            m.key === "captioner" ? "Local captions · Qwen3-VL" : m.key === "vae" ? "Training VAE" : "Training model",
+            `${m.id || m.key}${size(m)} · ${m.installed ? "Installed" : m.key === "captioner" ? "Optional download in Captions" : m.id ? "Download in Runs" : "Missing from catalog"}`)),
           ds ? line("ok", "Images", ds) : line("wait", "Images", "Choose them on the next screen."),
           triggerBad() ? line("warn", "Trigger word", triggerBad()) : S.trigger ? line("ok", "Trigger word", S.trigger) : line("wait", "Trigger word", "Optional. You can set it later.")),
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,

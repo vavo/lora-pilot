@@ -302,3 +302,19 @@ test('the history strip CSS keeps .gen-th; the tile thumbnail uses .gen-tth', ()
   assert.doesNotMatch(css, /\.gen-th \{ position:relative; flex:none/);
   assert.match(css, /\.gen-tth \{ position:relative; flex:none/);
 });
+
+test('New LoRA lists the selected recipe and ignores a late answer for a previous card', async () => {
+  const B = await openNew();
+  B.ctx.formatBytes = n => n + ' bytes';
+  const mount = B.root.find(n => n.className === 'lw-new');
+  mount.querySelector = sel => mount.find(n => n.className === sel.slice(1));
+  card(B, 'illustration').click(); await settle();
+  const [photo, illustration] = pending(B.calls, '/api/training/model-requirements');
+  assert.match(illustration.url, /base_model=sdxl-base$/);
+  answer(illustration, {items: [{key: 'vae', id: 'sdxl-base-0.9vae', size_bytes: 6938078334},
+    {key: 'captioner', id: 'dataset-local-captioner', size_bytes: 4266647442}]});
+  await settle();
+  answer(photo, {items: []}); await settle();
+  assert.match(B.root.textContent, /sdxl-base-0.9vae · 6938078334 bytes/);
+  assert.match(B.root.textContent, /dataset-local-captioner · 4266647442 bytes/);
+});

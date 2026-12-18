@@ -54,3 +54,16 @@ test('the captioner download status stays visible alongside the editor', async (
   assert.match(bar(B).textContent, /still downloading/);
   assert.equal(B.mounts.at(-1).next, 'Continue to Runs');
 });
+
+test('Captions offers a missing local captioner and follows its download without remounting', async () => {
+  const B = await openCaptions('d'.repeat(32));
+  answer(pending(B.calls, '/api/tagpilot/captioner')[0], {installed: false, downloading: false});
+  await settle();
+  bar(B).find(n => n.textContent === 'Download captioner').click(); await settle();
+  answer(pending(B.calls, '/api/models/dataset-local-captioner/pull/start', 'POST')[0], {state: 'running'});
+  await settle();
+  answer(pending(B.calls, '/api/tagpilot/captioner')[0], {downloading: true, text: 'Downloading Qwen3-VL.'});
+  await settle();
+  assert.match(bar(B).textContent, /Downloading Qwen3-VL/);
+  assert.equal(B.mounts.length, 1);
+});
