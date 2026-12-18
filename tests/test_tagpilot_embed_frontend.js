@@ -174,3 +174,242 @@ test('the vendored TagPilot has the caption editor and no "open guided training"
   for (const id of ['embed-tools', 'embed-trigger-toggle', 'embed-trigger-undo', 'embed-select-all', 'embed-bulk', 'embed-count']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /isButtonLabel\(data\.next\)/);
 });
+
+// ---- Autosave in the embed ----
+// The autosave part of hostAdapter is cut out of the vendored page and run with stubs for the page around it.
+function autosave({fetchImpl, trigger = ''} = {}) {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  const start = html.indexOf('saves: new Map(),');
+  const end = html.indexOf('// The page closes: send what is left');
+  const flushStart = end;
+  const flushEnd = html.indexOf('// The status in the head, and the count for the host');
+  const statusEnd = html.indexOf('// Progress goes out at most every 250 ms');
+  const body = (html.slice(start, flushEnd) + html.slice(flushEnd, statusEnd)).replace(/,\s*$/, '');
+  const calls = [], sent = [], timers = [];
+  const dom = {};
+  const el = id => dom[id] || (dom[id] = {hidden: true, textContent: '', classList: {toggle() {}}});
+  const context = vm.createContext({
+    plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, JSON, Map, Promise, Error, console: {error() {}}, clearTimeout: t => { if (t) t.cleared = true; },
+    setTimeout: (fn, ms) => { if (ms === 50) return setTimeout(fn, 1); const t = {fn, cleared: false}; timers.push(t); return t; },
+    SAVE_DELAY_MS: 600, currentTriggerWord: trigger, dataset: [{}],
+    fetchWithTimeout: (url, options) => { const call = {url, body: JSON.parse(options.body)}; calls.push(call); return fetchImpl(call); },
+    parseResponseError: async () => 'bad', fetch: (url, options) => sent.push({url, options}),
+    isBlankOrTriggerOnly: (text, word) => !text.trim() || (Boolean(word) && text.trim() === word),
+    document: {getElementById: el},
+  });
+  const adapter = vm.runInContext(`({embed: true, datasetName() { return 'ds'; }, send(m) { this.messages.push(m); }, messages: [], ${body}})`, context);
+  const fire = () => { timers.filter(t => !t.cleared).forEach(t => { t.cleared = true; t.fn(); }); };
+  return {adapter, calls, sent, fire, dom, ctx: context};
+}
+const item = (tags = '') => ({file: {name: 'a.png'}, tags});
+const settle = () => new Promise(r => setTimeout(r, 20));
+
+test('typing queues an autosave after the pause, and the status ends as saved', async () => {
+  const t = autosave({fetchImpl: async () => ({ok: true})});
+  t.adapter.changed(item('a robot'));
+  assert.equal(t.calls.length, 0);
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saving…');
+  assert.deepEqual({...t.adapter.messages.at(-1)}, {type: 'tagpilot:dirty', count: 1});
+  t.fire();
+  await settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.calls.map(c => c.body))), [{dataset: 'ds', image: 'a.png', text: 'a robot'}]);
+  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+  assert.deepEqual({...t.adapter.messages.at(-1)}, {type: 'tagpilot:dirty', count: 0});
+});
+
+test('two overlapping saves of one image end with the last text, even when the answers come in reverse', async () => {
+  const pending = [];
+  const t = autosave({fetchImpl: () => new Promise(resolve => pending.push(() => resolve({ok: true})))});
+  const it = item('first');
+  t.adapter.changed(it); t.fire();
+  assert.equal(t.calls.length, 1);
+  it.tags = 'second'; t.adapter.changed(it); t.fire();
+  assert.equal(t.calls.length, 1, 'one request at a time for one image');
+  pending[0]();
+  await settle();
+  assert.deepEqual(t.calls.map(c => c.body.text), ['first', 'second']);
+  assert.equal(t.adapter.unsaved(), 1);
+  pending[1]();
+  await settle();
+  assert.equal(t.adapter.unsaved(), 0);
+  assert.equal(t.calls.at(-1).body.text, 'second');
+});
+
+test('a failed save shows "Not saved", keeps the item dirty and the host count, and Retry saves it', async () => {
+  let ok = false;
+  const t = autosave({fetchImpl: async () => ({ok})});
+  t.adapter.changed(item('typed')); t.fire();
+  await settle();
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
+  assert.equal(t.dom['embed-save-retry'].hidden, false);
+  assert.equal(t.adapter.unsaved(), 1);
+  assert.equal(t.adapter.messages.at(-1).count, 1);
+  assert.equal(await t.adapter.saveAll(), false);
+  ok = true;
+  assert.equal(await t.adapter.saveAll(), true);
+  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+});
+
+test('a trigger-only caption is sent as empty text, and leaving flushes with keepalive', () => {
+  const t = autosave({fetchImpl: async () => ({ok: true}), trigger: 'ohwx'});
+  t.adapter.changed(item('ohwx'));
+  t.adapter.flushOnLeave();
+  assert.equal(t.sent.length, 1);
+  assert.equal(t.sent[0].options.keepalive, true);
+  assert.deepEqual(JSON.parse(t.sent[0].options.body), {dataset: 'ds', image: 'a.png', text: ''});
+});
+
+test('the embed shows no "Loaded dataset" toast and no Save to workspace button', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.match(html, /if \(!hostAdapter\.embed\) showNotification\(`Loaded dataset/);
+  assert.match(html, /saveWorkspaceButton\.remove\(\)/);
+  assert.match(html, /return continueFromEmbed\(\)/);
+});
+
+test('tagpilot:dirty sets the unsaved count; bad counts are ignored', () => {
+  const t = setup();
+  const seen = [];
+  const iframe = {contentWindow: t.frameWindow, addEventListener() {}, style: {}};
+  const mounted = t.context.window.mountTagpilot(t.screen, {iframe, dataset: 'stage_ds', onTrain() {}, onDirty: n => seen.push(n)});
+  t.send({type: 'tagpilot:dirty', count: 2});
+  assert.equal(mounted.unsaved(), 2);
+  for (const bad of [-1, 1.5, '3', null, 1e9]) t.send({type: 'tagpilot:dirty', count: bad});
+  assert.equal(mounted.unsaved(), 2);
+  t.send({type: 'tagpilot:dirty', count: 5}, {origin: 'https://evil.test'});
+  t.send({type: 'tagpilot:dirty', count: 0});
+  assert.deepEqual(seen, [2, 0]);
+  assert.equal(mounted.unsaved(), 0);
+});
+
+test('tagpilot:height sizes the frame only when fit() says so, clamped', () => {
+  const t = setup();
+  let fit = false;
+  const iframe = {contentWindow: t.frameWindow, addEventListener() {}, style: {}};
+  t.context.window.mountTagpilot(t.screen, {iframe, dataset: 'stage_ds', onTrain() {}, fit: () => fit});
+  t.send({type: 'tagpilot:height', px: 900});
+  assert.equal(iframe.style.height, undefined);
+  fit = true;
+  t.send({type: 'tagpilot:height', px: 900});
+  assert.equal(iframe.style.height, '900px');
+  t.send({type: 'tagpilot:height', px: 999999});
+  assert.equal(iframe.style.height, '20000px');
+  t.send({type: 'tagpilot:height', px: -5}); t.send({type: 'tagpilot:height', px: 'x'});
+  assert.equal(iframe.style.height, '20000px');
+});
+
+test('the Captions stage asks before leaving only when captions are unsaved', () => {
+  const source = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
+  const fn = source.slice(source.indexOf('  function leaving(hash)'), source.indexOf('  // main.js asks this before'));
+  const run = (stage, unsaved, hash) => {
+    let asked = 0;
+    const context = vm.createContext({P: {stage, unsaved: () => unsaved, item: {id: 'abc'}}, window: {confirm: () => { asked++; return false; }},
+      F: () => ({parseRoute: h => h.startsWith('#loras/abc/captions') ? {view: 'item', id: 'abc', stage: 'captions'} : h === '#loras/abc/dataset' ? {view: 'item', id: 'abc', stage: 'dataset'} : {view: 'list'}})});
+    vm.runInContext(`${fn}; this.out = confirmLeave(${JSON.stringify(hash)});`, context);
+    return [context.out, asked];
+  };
+  assert.deepEqual(run('captions', 0, '#loras/abc/dataset'), [true, 0]);
+  assert.deepEqual(run('captions', 2, '#loras/abc/dataset'), [false, 1]);
+  assert.deepEqual(run('captions', 2, '#models'), [false, 1]);
+  assert.deepEqual(run('captions', 2, '#loras/abc/captions'), [true, 0]);
+  assert.deepEqual(run('dataset', 2, '#loras/abc/captions'), [true, 0]);
+});
+
+// ---- Review fixes ----
+test('a timer that fires while a save runs and then fails does not hang saveAll', async () => {
+  let fail = true;
+  const t = autosave({fetchImpl: async () => { await settle(); return {ok: !fail}; }});
+  const it = item('one');
+  t.adapter.changed(it); t.fire();            // save 1 runs
+  it.tags = 'two'; t.adapter.changed(it); t.fire(); // the timer fires while it runs and returns early
+  await settle(); await settle();
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
+  const done = await Promise.race([t.adapter.saveAll(), new Promise(r => setTimeout(() => r('hang'), 1500))]);
+  assert.equal(done, false);
+  fail = false;
+  assert.equal(await t.adapter.saveAll(), true);
+  assert.equal(t.calls.at(-1).body.text, 'two');
+});
+
+test('a late answer of dataset A changes nothing in dataset B, and a save keeps its own dataset and trigger', async () => {
+  const pending = [];
+  const t = autosave({fetchImpl: () => new Promise(resolve => pending.push(resolve)), trigger: 'ohwx'});
+  let name = 'A';
+  t.adapter.datasetName = () => name;
+  const a = item('ohwx');
+  t.adapter.changed(a); t.fire();
+  assert.deepEqual(JSON.parse(JSON.stringify(t.calls[0].body)), {dataset: 'A', image: 'a.png', text: ''});
+  name = 'B';
+  t.adapter.resetSaves();                       // dataset B opens; A's running save is parked
+  assert.equal(t.adapter.saves.size, 0);
+  const b = item('b caption');
+  t.adapter.changed(b);
+  const before = t.adapter.messages.length;
+  pending[0]({ok: false});                      // the answer of A arrives late, as a failure
+  await settle();
+  assert.equal(t.adapter.saves.size, 1, 'B keeps its own entry');
+  assert.equal(t.adapter.unsaved(), 2, 'the failed A save stays counted as parked, for the host');
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saving…', 'B shows its own status, not A\'s failure');
+  assert.ok(before > 0);
+});
+
+test('a save is sent with the trigger word of its own dataset', async () => {
+  const t = autosave({fetchImpl: async () => ({ok: true}), trigger: 'ohwx'});
+  const it = item('ohwx');
+  t.adapter.changed(it);
+  vm.runInContext("currentTriggerWord = 'other'", t.ctx); // the global trigger changes before the send
+  t.fire(); await settle();
+  assert.equal(t.calls[0].body.text, '', 'trigger-only under the trigger it was typed with');
+});
+
+test('the page flushes once: pagehide only', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.equal((html.match(/flushOnLeave\(\)\)/g) || []).length, 1);
+  assert.match(html, /resetEditor\(\) \{\s*this\.resetSaves\(\);/);
+  assert.match(html, /hostAdapter\.resetSaves\(\);\s*clearFileObjectUrls\(\);/);
+});
+
+test('the frame loses its inline height when the viewport turns wide', () => {
+  const source = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
+  assert.match(source, /if \(!narrow\.matches\) iframe\.style\.height = ""/);
+});
+
+test('a failed save of dataset A is parked when B opens: B is not told "All changes saved", and leaving still asks', async () => {
+  let ok = false;
+  const t = autosave({fetchImpl: async () => ({ok})});
+  let name = 'A';
+  t.adapter.datasetName = () => name;
+  t.adapter.changed(item('a text')); t.fire();
+  await settle();
+  assert.match(t.dom['embed-save-text'].textContent, /^Not saved/);
+  name = 'B';
+  t.adapter.resetSaves();
+  assert.equal(t.adapter.parked.length, 1);
+  assert.equal(t.adapter.parked[0].dataset, 'A');
+  assert.equal(t.adapter.unsaved(), 1, 'the host count includes the parked entry');
+  assert.equal(t.adapter.messages.at(-1).count, 1);
+  assert.equal(t.dom['embed-save-text'].textContent, 'Saved · 1 caption of another dataset is not saved');
+  assert.equal(t.dom['embed-save-retry'].hidden, false);
+  ok = true;
+  assert.equal(await t.adapter.saveAll(), true, 'Retry sends the parked entry');
+  assert.equal(t.calls.at(-1).body.dataset, 'A');
+  assert.equal(t.adapter.unsaved(), 0);
+  assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+});
+
+test('a server refusal shows its reason, shortened, with the whole text in the title', async () => {
+  const reason = 'A training run is using this dataset, so its captions cannot change now. Wait for it or stop it first.';
+  const t = autosave({fetchImpl: async () => ({ok: false})});
+  t.ctx.parseResponseError = async () => reason;
+  t.adapter.changed(item('x')); t.fire();
+  await settle();
+  const text = t.dom['embed-save-text'];
+  assert.match(text.textContent, /^Not saved: A training run is using this dataset/);
+  assert.ok(text.textContent.length < reason.length);
+  assert.equal(text.title, reason);
+});
+
+test('tagpilot:open saves first, a server refusal shows "Not saved"', () => {
+  const html = fs.readFileSync('apps/TagPilot/index.html', 'utf8');
+  assert.match(html, /tagpilot:open'\) return this\.saveAll\(\)\.then\(\(\) => this\.open\(data\)\)/);
+  assert.match(html, /if \(!response\.ok\) throw new Error\(await parseResponseError\(response\)\)/);
+});

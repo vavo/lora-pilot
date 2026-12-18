@@ -21,7 +21,7 @@ function boot() {
     const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body || null;
     calls.push({url, method: opts.method || 'GET', body, resolve, reject, signal: opts.signal});
   });
-  ctx.mountTagpilot = (screen, o) => tp.push(o);
+  ctx.mountTagpilot = (screen, o) => { tp.push(o); return {embed: true, unsaved: () => 0}; };
   ctx.lorasOpen = hash => opened.push([hash, ctx.pendingNewLoraDataset]);
   ctx.lorasTrain = o => opened.push(['train', o.dataset]);
   vm.createContext(ctx);

@@ -1,9 +1,11 @@
 import base64
 import io
 import json
+import os
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 try:
@@ -328,3 +330,207 @@ class TagPilotDatasetApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TagPilotCaptionApiTests(unittest.TestCase):
+    def setUp(self):
+        if portal_app is None:
+            self.skipTest("FastAPI is not installed in this test environment")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = (portal_app.WORKSPACE_ROOT, portal_app._DATASET_ROOT, portal_app._DATASET_ZIP_ROOT)
+        workspace = Path(self.tmp.name)
+        portal_app.WORKSPACE_ROOT = workspace
+        portal_app._DATASET_ROOT = workspace / "datasets"
+        portal_app._DATASET_ZIP_ROOT = workspace / "datasets" / "ZIPs"
+        self.root = portal_app._DATASET_ROOT / "1_robot"
+        self.root.mkdir(parents=True)
+        (self.root / "a.png").write_bytes(b"png")
+
+    def tearDown(self):
+        portal_app.WORKSPACE_ROOT, portal_app._DATASET_ROOT, portal_app._DATASET_ZIP_ROOT = self.old
+        self.tmp.cleanup()
+
+    def save(self, **body):
+        return portal_app.tagpilot_caption({"dataset": "1_robot", "image": "a.png", "text": "a robot", **body})
+
+    def refused(self, status, **body):
+        with self.assertRaises(portal_app.HTTPException) as caught:
+            self.save(**body)
+        self.assertEqual(caught.exception.status_code, status)
+
+    def test_writes_the_sidecar_and_replaces_it(self):
+        self.save()
+        self.assertEqual((self.root / "a.txt").read_text(), "a robot")
+        self.save(text="a clay robot")
+        self.assertEqual((self.root / "a.txt").read_text(), "a clay robot")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png", "a.txt"])
+
+    def test_blank_text_removes_the_sidecar(self):
+        self.save()
+        (self.root / "a.caption").write_text("old")
+        self.save(text="  \n")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
+        self.save(text="")
+
+    def test_wrong_types_answer_400(self):
+        for body in ({"dataset": 5}, {"image": None}, {"text": 7}, {"text": ["x"]}, {"dataset": ["1_robot"]}):
+            self.refused(400, **body)
+        with self.assertRaises(portal_app.HTTPException) as caught:
+            portal_app.tagpilot_caption({})
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_text_is_capped(self):
+        self.refused(400, text="x" * (portal_app._TAGPILOT_CAPTION_MAX + 1))
+        self.save(text="x" * portal_app._TAGPILOT_CAPTION_MAX)
+
+    def test_paths_outside_the_dataset_are_refused(self):
+        outside = portal_app._DATASET_ROOT / "other.png"
+        outside.write_bytes(b"x")
+        for image in ("../other.png", "/etc/passwd.png", "sub/../a.png", "", "a.txt", "a.png/", "..\\a.png"):
+            self.refused(400, image=image)
+        self.assertFalse((portal_app._DATASET_ROOT / "other.txt").exists())
+
+    def test_symlink_out_of_the_root_is_refused(self):
+        target = Path(self.tmp.name) / "secret.png"
+        target.write_bytes(b"x")
+        (self.root / "link.png").symlink_to(target)
+        (self.root / "dir").symlink_to(Path(self.tmp.name))
+        self.refused(400, image="link.png")
+        self.refused(400, image="dir/secret.png")
+        self.assertFalse((Path(self.tmp.name) / "secret.txt").exists())
+
+    def test_missing_image_and_dataset_answer_404(self):
+        self.refused(404, image="missing.png")
+        self.refused(404, dataset="1_nothing")
+
+    def test_dataset_names_with_numbers_stay_apart(self):
+        other = portal_app._DATASET_ROOT / "1_10_robot"
+        other.mkdir()
+        (other / "a.png").write_bytes(b"png")
+        self.save(dataset="1_10_robot", text="ten")
+        self.assertFalse((self.root / "a.txt").exists())
+        self.assertEqual((other / "a.txt").read_text(), "ten")
+        self.save(text="one")
+        self.assertEqual((self.root / "a.txt").read_text(), "one")
+        self.assertEqual((other / "a.txt").read_text(), "ten")
+
+    def test_same_stem_in_two_folders_pairs_within_its_own_folder(self):
+        for name in ("x", "y"):
+            (self.root / name).mkdir()
+            (self.root / name / "a.png").write_bytes(b"png")
+        self.save(image="x/a.png", text="in x")
+        self.assertEqual((self.root / "x" / "a.txt").read_text(), "in x")
+        self.assertFalse((self.root / "y" / "a.txt").exists())
+        self.assertFalse((self.root / "a.txt").exists())
+        self.save(image="y/a.png", text="in y")
+        self.assertEqual((self.root / "x" / "a.txt").read_text(), "in x")
+
+    def test_loads_back_through_tagpilot_load(self):
+        self.save(text="round trip")
+        names = {item["name"]: item for item in portal_app.tagpilot_load("1_robot")["files"]}
+        self.assertEqual(base64.b64decode(names["a.txt"]["b64"]), b"round trip")
+
+    def test_two_images_with_one_stem_answer_409(self):
+        (self.root / "a.jpg").write_bytes(b"jpg")
+        for image in ("a.png", "a.jpg"):
+            with self.assertRaises(portal_app.HTTPException) as caught:
+                self.save(image=image)
+            self.assertEqual(caught.exception.status_code, 409)
+            self.assertIn("share the caption file a.txt", caught.exception.detail)
+        self.assertFalse((self.root / "a.txt").exists())
+
+    def count(self):
+        # The two server counts (the image list and the dataset summary) must agree with each other.
+        listed = sum(1 for entry in portal_app._dataset_image_entries(self.root) if entry["captioned"])
+        self.assertEqual(listed, portal_app._scan_dataset_dir(self.root).captioned_images)
+        return listed
+
+    def test_uppercase_sidecars_are_replaced_or_removed_and_counts_agree(self):
+        (self.root / "a.TXT").write_text("old")
+        (self.root / "a.Caption").write_text("older")
+        (self.root / "a.png").write_bytes(b"png")
+        self.save(text="new text")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png", "a.txt"])
+        self.assertEqual((self.root / "a.txt").read_text(), "new text")
+        self.assertEqual(self.count(), 1)
+        (self.root / "a.TXT").write_text("again")
+        self.save(text=" ")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.png"])
+        self.assertEqual(self.count(), 0)
+
+    def case_insensitive(self):
+        probe = self.root / "Probe.TMP"
+        probe.write_text("")
+        try:
+            return (self.root / "probe.tmp").exists()
+        finally:
+            probe.unlink()
+
+    def test_old_spelling_that_names_the_new_caption_becomes_lowercase(self):
+        # On a case-insensitive filesystem (macOS, Windows) the save over a.TXT keeps the old spelling a.TXT.
+        # There the real filesystem runs. On a case-sensitive one, os.replace is made to act the same way.
+        (self.root / "a.TXT").write_text("old")
+        (self.root / "a.Caption").write_text("older")
+        real_replace = portal_app.os.replace
+        alias = str(self.root / "a.TXT")
+
+        def replace_keeping_the_old_spelling(source, target):
+            if target == str(self.root / "a.txt") and os.path.lexists(alias):
+                target = alias
+            real_replace(source, target)
+
+        with mock.patch.object(portal_app.os, "replace", real_replace if self.case_insensitive() else replace_keeping_the_old_spelling):
+            self.save(text="new text")
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.png", "a.txt"])
+        self.assertEqual((self.root / "a.txt").read_text(), "new text")
+        self.assertEqual(self.count(), 1)
+
+    def test_a_failed_rename_to_lowercase_keeps_the_caption_and_leaves_no_temp_file(self):
+        (self.root / "a.TXT").write_text("old")
+        real_replace = portal_app.os.replace
+        alias = str(self.root / "a.TXT")
+        calls = []
+
+        def replace(source, target):
+            calls.append(target)
+            if len(calls) == 1:
+                # The save: keep the old spelling, as a case-insensitive filesystem does.
+                return real_replace(source, alias if target == str(self.root / "a.txt") else target)
+            raise PermissionError("locked")
+
+        with mock.patch.object(portal_app.os, "replace", replace):
+            self.refused(500, text="new text")
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.TXT", "a.png"])
+        self.assertEqual((self.root / "a.TXT").read_text(), "new text")
+
+    def test_both_counts_agree_after_save_and_clear_for_every_spelling(self):
+        for spelling in ("a.txt", "a.TXT", "a.Txt", "a.caption", "a.Caption", "a.CAPTION"):
+            with self.subTest(spelling=spelling):
+                (self.root / spelling).write_text("old")
+                self.assertEqual(self.count(), 1, "an old caption in any spelling counts")
+                self.save(text="new text")
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.png", "a.txt"])
+                self.assertEqual(self.count(), 1)
+                self.save(text="")
+                self.assertEqual(sorted(os.listdir(self.root)), ["a.png"])
+                self.assertEqual(self.count(), 0)
+
+    def test_lone_surrogate_answers_400(self):
+        self.refused(400, text="\ud800x")
+
+    def test_stale_caption_sidecar_goes_on_a_text_save(self):
+        (self.root / "b.png").write_bytes(b"x")
+        (self.root / "b.caption").write_text("old")
+        (self.root / "b.CAPTION").write_text("older")
+        self.save(image="b.png", text="new")
+        self.assertEqual(sorted(p.name for p in self.root.iterdir() if p.name.startswith("b.")), ["b.png", "b.txt"])
+
+    def test_a_dataset_used_by_a_run_answers_409(self):
+        original = portal_app._lora_records.active_run_uses
+        portal_app._lora_records.active_run_uses = lambda name: name == "1_robot"
+        try:
+            self.refused(409)
+        finally:
+            portal_app._lora_records.active_run_uses = original
+        self.assertFalse((self.root / "a.txt").exists())
+        self.save()

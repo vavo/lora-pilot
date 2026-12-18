@@ -757,6 +757,12 @@ _DATASET_ZIP_ROOT = WORKSPACE_ROOT / "datasets" / "ZIPs"
 _OUTPUT_ROOT = WORKSPACE_ROOT / "outputs"
 
 
+def _dataset_caption_stem(filename: str) -> Optional[str]:
+    """The image stem a caption file belongs to (a.txt, a.TXT, a.Caption), or None. The one rule for every caption read."""
+    stem, ext = os.path.splitext(filename)
+    return stem if ext.lower() in _DATASET_TAG_EXTS else None
+
+
 def _scan_dataset_dir(dataset_dir: Path) -> DatasetEntry:
     images = 0
     size_bytes = 0
@@ -786,7 +792,7 @@ def _scan_dataset_dir(dataset_dir: Path) -> DatasetEntry:
                             image_stems.append(relative.with_suffix("").as_posix())
                             if len(preview_files) < 3:
                                 preview_files.append(relative.as_posix())
-                        elif suffix in _DATASET_TAG_EXTS and stat_result.st_size > 0:
+                        elif _dataset_caption_stem(entry.name) is not None and stat_result.st_size > 0:
                             has_tags = True
                             relative = Path(entry.path).relative_to(dataset_dir)
                             caption_stems.add(relative.with_suffix("").as_posix())
@@ -1522,8 +1528,8 @@ _DATASET_BUSY_DETAIL = "A training run is using this dataset. Wait for it or sto
 def _dataset_captions_by_stem(filenames):
     captions = {}
     for filename in filenames:
-        stem, ext = os.path.splitext(filename)
-        if ext == ".txt" or ext.lower() == ".caption":
+        stem = _dataset_caption_stem(filename)
+        if stem is not None:
             captions.setdefault(stem, []).append(filename)
     return captions
 
@@ -2059,6 +2065,112 @@ def tagpilot_save_item(
     if done:
         payload["zip"] = str(zip_path)
     return payload
+
+
+_TAGPILOT_CAPTION_MAX = 10000
+
+
+def _tagpilot_caption_paths(dataset: str, image: str):
+    """The image file, checked inside the dataset folder. No `..`, no absolute path, no symlink."""
+    dataset_dir = _resolve_existing_dataset_dir(dataset)
+    if (not image or len(image) > 255 or image.startswith("/") or "\\" in image or re.search(r"[\x00-\x1f\x7f]", image)
+            or any(part in ("", ".", "..") for part in image.split("/"))):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    if os.path.splitext(image)[1].lower() not in _DATASET_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    root = os.path.join(os.path.realpath(str(dataset_dir)), "")
+    joined = os.path.join(root, image)
+    resolved = os.path.realpath(joined)
+    if not resolved.startswith(root) or resolved != os.path.normpath(joined):
+        raise HTTPException(status_code=400, detail="Invalid image path")
+    if not os.path.isfile(resolved):
+        raise HTTPException(status_code=404, detail="Image not found")
+    return resolved
+
+
+@app.post("/api/tagpilot/caption")
+def tagpilot_caption(payload: dict = Body(...)):
+    """Write the caption of one image next to it, so TagPilot can save each edit by itself."""
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="The body must be a JSON object")
+    dataset, image, text = payload.get("dataset"), payload.get("image"), payload.get("text")
+    if isinstance(dataset, str) and ("/" in dataset or "\\" in dataset or dataset in ("", ".", "..")):
+        raise HTTPException(status_code=400, detail="Invalid dataset name")
+    if not isinstance(dataset, str) or not isinstance(image, str) or not isinstance(text, str):
+        raise HTTPException(status_code=400, detail="dataset, image and text must be strings")
+    if len(text) > _TAGPILOT_CAPTION_MAX:
+        raise HTTPException(status_code=400, detail=f"The caption is longer than {_TAGPILOT_CAPTION_MAX} characters")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise HTTPException(status_code=400, detail="The caption has a character that cannot be saved")
+    image_path = _tagpilot_caption_paths(dataset, image)
+    folder, stem = os.path.split(os.path.splitext(image_path)[0])
+    # Like the image add and delete routes: a queued or running training holds the dataset.
+    dataset_name = _resolve_existing_dataset_dir(dataset).name
+    with _training_queue.lock:
+        if _lora_records.active_run_uses(dataset_name):
+            raise HTTPException(status_code=409, detail="A training run is using this dataset, so its captions cannot change now. Wait for it or stop it first.")
+        _tagpilot_write_caption(folder, stem, text, image_path)
+    _invalidate_dataset_list_cache()
+    return {"status": "saved-caption", "image": image, "empty": not text.strip()}
+
+
+def _tagpilot_write_caption(folder: str, stem: str, text: str, image_path: str) -> None:
+    try:
+        siblings = os.listdir(folder)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Failed to save the caption")
+    # Two images with one stem share one caption file. A caption for either would be wrong for the other.
+    # The same rule as delete_dataset_image (shares_caption).
+    for entry in sorted(siblings):
+        entry_stem, entry_ext = os.path.splitext(entry)
+        if entry != os.path.basename(image_path) and entry_ext.lower() in _DATASET_IMAGE_EXTS and entry_stem == stem:
+            raise HTTPException(status_code=409, detail=f"{os.path.basename(image_path)} and {entry} share the caption file {stem}.txt")
+    # Every sidecar of this stem in any letter case (a.TXT, a.Caption): the dataset count reads them all.
+    sidecars = [os.path.join(folder, name) for name in siblings if _dataset_caption_stem(name) == stem]
+    sidecar = os.path.join(folder, stem + ".txt")
+    try:
+        if text.strip():
+            fd, temp = tempfile.mkstemp(dir=folder, prefix=".caption-", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                os.replace(temp, sidecar)
+            finally:
+                if os.path.lexists(temp):
+                    os.unlink(temp)
+            target = os.path.basename(sidecar)
+            names = os.listdir(folder)
+            if target not in names:
+                # A case-insensitive filesystem (macOS, Windows) kept the old spelling, a.TXT, for the new caption.
+                # Two renames give the entry the name a.txt; one rename that changes only the case may do nothing.
+                alias = next((name for name in names if name.lower() == target.lower()), None)
+                if alias is None:
+                    raise OSError(f"{target} is missing after the save")
+                fd, temp = tempfile.mkstemp(dir=folder, prefix=".caption-", suffix=".tmp")
+                os.close(fd)
+                try:
+                    os.replace(os.path.join(folder, alias), temp)
+                except OSError:
+                    os.unlink(temp)
+                    raise
+                try:
+                    os.replace(temp, sidecar)
+                except OSError:
+                    os.replace(temp, os.path.join(folder, alias))
+                    raise
+                names = os.listdir(folder)
+            # The one file that holds the caption now is a.txt; an old copy in another case or kind goes.
+            for name in names:
+                if name != target and _dataset_caption_stem(name) == stem:
+                    os.unlink(os.path.join(folder, name))
+        else:
+            for path in sidecars:
+                if os.path.lexists(path):
+                    os.unlink(path)
+    except OSError:
+        raise HTTPException(status_code=500, detail="Failed to save the caption")
 
 
 @app.post("/api/hf-token")

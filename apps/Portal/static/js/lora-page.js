@@ -405,7 +405,10 @@
     return {el, update: () => { failed = ""; if (F().captionsDone(P.item)) extra = ""; bar(); }, start: () => {
       captioner();
       page.screen.poll(async () => { if (P === page && page.screen.active && !F().captionsDone(P.item)) await captioner(); }, 3000);
-      window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger, next: "Continue to Runs",
+      const narrow = window.matchMedia?.("(max-width:768px)") || {matches: false};
+      narrow.addEventListener?.("change", () => { if (!narrow.matches) iframe.style.height = ""; });
+      const mounted = window.mountTagpilot(P.screen, {iframe, dataset: item.dataset, trigger: item.trigger, next: "Continue to Runs",
+        fit: () => narrow.matches,
         onTrain: async () => {
           const page = P;
           failed = ""; extra = "";
@@ -415,6 +418,7 @@
           if (F().captionsDone(P.item)) P.ctx.go(F().routeHash(P.item.id, "train"));
           else { extra = `${P.sh.plural(F().uncaptioned(P.item), "image still has", "images still have")} no caption.`; bar(); }
         }});
+      page.unsaved = mounted.unsaved;
     }};
   }
 
@@ -1088,6 +1092,16 @@
     document.getElementById("lw-name")?.focus({preventScroll: true});
     await loadBases();
   }
+
+  // Leaving the Captions stage with captions TagPilot has not saved yet asks first. A normal user never sees it.
+  function leaving(hash) {
+    if (!P || P.stage !== "captions" || !(P.unsaved?.() > 0)) return false;
+    const to = F().parseRoute(hash);
+    return !(to.view === "item" && to.id === P.item.id && to.stage === "captions");
+  }
+  function confirmLeave(hash) { return !leaving(hash) || window.confirm("Some captions are not saved yet. Leave anyway?"); }
+  // main.js asks this before any move to another section or LoRA page: sidebar, Back, links, Generate.
+  window.beforeSectionLeave = hash => confirmLeave(hash);
 
   window.loraPage = {show, hide};
 })();

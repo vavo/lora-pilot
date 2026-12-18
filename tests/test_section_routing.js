@@ -7,15 +7,16 @@ const vm = require('node:vm');
 const main = fs.readFileSync('apps/Portal/static/js/main.js', 'utf8');
 function page(current) {
   const listeners = [], loaded = [];
-  const ctx = vm.createContext({location: {hash: `#${current}`}, currentSection: current, loadSection: section => { loaded.push(section); ctx.currentSection = section; }});
+  const replaced = [], checked = [];
+  const ctx = vm.createContext({URL, history: {replaceState: (a, b, hash) => { replaced.push(hash); ctx.location.hash = hash; }}, location: {hash: `#${current}`}, currentSection: current, loadSection: (section, options) => { loaded.push(section); if (options?.checked) checked.push(section); ctx.currentSection = section; }});
   ctx.window = ctx;
   ctx.addEventListener = (event, fn) => { if (event === 'hashchange') listeners.push(fn); };
   vm.runInContext(main.slice(0, main.indexOf('\n', main.indexOf('const sections'))), ctx);
   ctx.sections = vm.runInContext('sections', ctx);
   const start = main.indexOf('function sectionOfHash');
   vm.runInContext(main.slice(start, main.indexOf('\n});', start) + 4), ctx);
-  const go = hash => { ctx.location.hash = hash; listeners.forEach(fn => fn()); };
-  return {ctx, loaded, go};
+  const go = hash => { const oldURL = `http://x/${ctx.location.hash}`; ctx.location.hash = hash; listeners.forEach(fn => fn({oldURL, stopImmediatePropagation() {}})); };
+  return {ctx, loaded, go, replaced, checked};
 }
 
 test('Back or a typed hash to another section opens that section', () => {
@@ -92,4 +93,73 @@ test('while LoRAs or Datasets still load, the newest hash is the route they open
   go('#datasets/10_robot/captions');
   assert.equal(ctx.pendingDatasetsRoute, '#datasets/10_robot/captions');
   assert.deepEqual(loaded, ['loras', 'datasets']);
+});
+
+test('a page that refuses to be left keeps the old hash and loads nothing (Back to #datasets, a typed hash)', () => {
+  const {ctx, loaded, go, replaced} = page('loras');
+  const asked = [];
+  ctx.beforeSectionLeave = hash => { asked.push(hash); return false; };
+  go('#datasets/x');
+  go('#models');
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(asked, ['#datasets/x', '#models']);
+  assert.deepEqual(replaced, ['#loras', '#loras']);
+});
+
+test('a page that allows leaving lets the section load, already asked once', () => {
+  const {ctx, loaded, go, checked} = page('loras');
+  ctx.beforeSectionLeave = () => true;
+  go('#models');
+  go('#datasets/x');
+  assert.deepEqual(loaded, ['models', 'datasets']);
+  assert.deepEqual(checked, ['models', 'datasets']);
+});
+
+test('loadSection asks the page first, so Generate with this LoRA is covered too', () => {
+  assert.match(main, /if \(currentSection && !checked && window\.beforeSectionLeave\?\.\(`#\$\{section\}`\) === false\) \{/);
+});
+
+test('the real hook from lora-page.js survives main.js (script order of index.html): sidebar, typed #models and #loras/<other> ask', () => {
+  const html = fs.readFileSync('apps/Portal/static/index.html', 'utf8');
+  const order = [...html.matchAll(/<script src="\/js\/([a-z-]+\.js)/g)].map(m => m[1]);
+  assert.ok(order.indexOf('lora-page.js') < order.indexOf('main.js'), 'lora-page.js loads before main.js');
+  const lora = fs.readFileSync('apps/Portal/static/js/lora-page.js', 'utf8');
+  // main.js is run second, after lora-page.js has set the hook, with the page on its Captions stage and 2 unsaved captions.
+  const hook = lora.slice(lora.indexOf('  function leaving(hash)'), lora.indexOf('  window.loraPage = {show, hide};'));
+  const {ctx, loaded, go, replaced} = page('loras');
+  let asked = 0;
+  const run = code => vm.runInContext(code, ctx);
+  ctx.confirm = () => { asked++; return false; };
+  ctx.P = {stage: 'captions', unsaved: () => 2, item: {id: 'abc'}};
+  ctx.F = () => ({parseRoute: h => { const m = /^#loras\/(\w+)\/(\w+)/.exec(h); return m ? {view: 'item', id: m[1], stage: m[2]} : {view: 'list'}; }});
+  ctx.window.confirm = ctx.confirm;
+  run(hook);
+  // the order of index.html: the hook is set first, then main.js runs and must not erase it
+  assert.doesNotMatch(main, /window\.beforeSectionLeave\s*=\s*null/);
+  assert.equal(typeof ctx.window.beforeSectionLeave, 'function');
+  go('#models');
+  go('#loras/other/captions');
+  assert.equal(asked, 2);
+  assert.deepEqual(loaded, []);
+  assert.deepEqual(replaced, ['#loras', '#loras']);
+  assert.equal(ctx.window.beforeSectionLeave('#models'), false, 'a sidebar click goes through loadSection, which asks the same hook');
+  assert.equal(asked, 3);
+});
+
+test('a refused loadSection clears the one-shot hand-offs, so a later visit does not use them', async () => {
+  const names = ['pendingGenerateLora', 'pendingTrainingRun', 'pendingGenerateJob', 'pendingDatasetJob'];
+  const ctx = vm.createContext({sectionOfHash: () => 'loras', location: {hash: '#loras'}, history: {pushState() {}, replaceState() {}}, controlPilotUnlocked: true, contentEl: {}, currentSection: 'loras', viewMap: {models: {}}});
+  ctx.window = ctx;
+  const start = main.indexOf('async function loadSection');
+  vm.runInContext(main.slice(start, main.indexOf('\n  activeScreen?.dispose();', start)) + '\n  return true;\n}', ctx);
+  let answer = false;
+  ctx.beforeSectionLeave = () => answer;
+  for (const name of names) ctx[name] = `${name}-value`;
+  assert.equal(await ctx.loadSection('models'), false);
+  for (const name of names) assert.equal(ctx[name], null, `${name} is cleared`);
+  // when the user agrees, nothing is cleared here: the section reads them
+  answer = true;
+  for (const name of names) ctx[name] = 'keep';
+  assert.equal(await ctx.loadSection('models'), true);
+  for (const name of names) assert.equal(ctx[name], 'keep');
 });
