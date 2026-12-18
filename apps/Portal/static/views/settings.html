@@ -289,7 +289,7 @@
         <div class="field"><label for="settings-mcp-days">Expires after (days)</label><input id="settings-mcp-days" class="input" type="number" min="1" max="30" value="30" /></div>
         <fieldset id="settings-mcp-policy" hidden><legend>Unattended operations</legend>
           <label><input id="settings-mcp-unattended" type="checkbox" /> Allow selected operations within these limits without asking again</label>
-          <p class="settings-note">Only selected datasets and runs are included. Training needs all five read permissions. Comparisons generate two images; only one operation of each kind can be active per connection. Requests above these limits need a separate approval.</p>
+          <p class="settings-note">Only selected datasets and runs are included. Training needs all five read permissions. Comparisons generate two images. Dataset creation needs dataset inspection, operation status and approval for each build. Requests above these limits need a separate approval.</p>
           <div class="field"><label for="settings-mcp-steps">Maximum training steps</label><input id="settings-mcp-steps" class="input" type="number" min="1" max="600" value="100" /></div>
           <div class="field"><label for="settings-mcp-seconds">Maximum training seconds</label><input id="settings-mcp-seconds" class="input" type="number" min="60" max="3600" value="1800" /></div>
           <div class="field"><label for="settings-mcp-bytes">Storage allowance per operation (GiB)</label><input id="settings-mcp-bytes" class="input" type="number" min="1" max="32" value="8" /></div>

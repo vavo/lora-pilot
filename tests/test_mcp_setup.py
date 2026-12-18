@@ -164,6 +164,7 @@ class SetupTests(Workspace):
                 self.assertEqual(client.get('/api/settings/mcp').status_code, 200)
                 self.assertTrue(client.get('/api/settings/mcp-diagnostics').json()['ready'])
                 self.assertEqual(client.post('/mcp', json={}).status_code, 401)
+                self.assertEqual(client.post('/mcp', headers={'X-Forwarded-Proto': 'https'}).status_code, 401)
                 self.assertEqual(client.post('/mcp', headers={'X-Forwarded-Proto': 'http'}).status_code, 426)
                 self.assertEqual(seen, ['100.64.1.90', '100.64.1.91'])
             rt.verified_peers['100.64.1.91'] = 0

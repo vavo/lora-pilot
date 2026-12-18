@@ -567,7 +567,7 @@ class DatasetBuilder:
         with self.lock:
             for snapshot in items:
                 item = job['items'][snapshot['slot']]
-                if (item.get('user_reviewed') or item.get('file') != snapshot['file']
+                if (item.get('user_reviewed') or item.get('agent_reviewed') or item.get('file') != snapshot['file']
                         or item['slot'] in job.get('regenerate_slots', [])):
                     continue
                 result = results.get(item['file'])
@@ -676,6 +676,7 @@ class DatasetBuilder:
                             item.pop('fingerprint', None)
                             item.update(file=filename, attempts=item['attempts'] + 1, review=None, accepted=False,
                                         caption='', warnings=[], user_reviewed=False, seed=seed)
+                            item.pop('agent_reviewed', None)
                             job['pending'] = None
                             job.pop('busy_slot', None)
                             if item['slot'] in queue:
@@ -722,7 +723,7 @@ class DatasetBuilder:
             job.pop('finish_slots', None)
         if job['status'] == 'saved':
             return self.public(job)
-        kept = [x for x in job['items'] if x.get('file') and x.get('accepted') and (x.get('review') or x.get('user_reviewed'))
+        kept = [x for x in job['items'] if x.get('file') and x.get('accepted') and (x.get('review') or x.get('user_reviewed') or x.get('agent_reviewed'))
                 and x['slot'] in job.get('finish_slots', [x['slot']])]
         if files is not None:
             if set(files) - {x['file'] for x in kept}:

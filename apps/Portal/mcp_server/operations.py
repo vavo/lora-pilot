@@ -14,8 +14,8 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from PIL import Image
 from fastapi import HTTPException
+from PIL import Image
 
 from .files import Rejected, canonical, digest
 from .store import ROOT
@@ -187,12 +187,15 @@ class Execution:
         if (job['status'] not in ('reference_review', 'trial_review', 'review')
                 or job.get('pending') or digest(job) != request['revision']):
             raise Rejected('PLAN_STALE')
+        if job['references'] != [f'reference-{i}.png' for i in range(4)]:
+            raise Rejected('PLAN_STALE')
         if job['status'] == 'reference_review':
             names = job['references']
-            if names != [f'reference-{i}.png' for i in range(4)]:
-                raise Rejected('PLAN_STALE')
         else:
             names = [item['file'] for item in job['items'] if item.get('file')]
+            expected = 3 if job['status'] == 'trial_review' else job['spec']['count']
+            if len(names) != expected or len(job['items']) != job['spec']['count'] or job['reference'] not in job['references']:
+                raise Rejected('PLAN_STALE')
             for i, name in enumerate(names):
                 if name not in [f'image-{i:03d}-{n}.png' for n in range(3)] or job['items'][i]['slot'] != i:
                     raise Rejected('PLAN_STALE')
@@ -222,6 +225,9 @@ class Execution:
                     or (action == 'approve_trial' and (job['status'] != 'trial_review' or indices != [0, 1, 2]))
                     or (action == 'save' and job['status'] == 'reference_review')):
                 raise Rejected('INVALID_INPUT')
+            if action != 'choose_reference' and any(job['items'][i].get('user_reviewed') and
+                                                    not job['items'][i]['accepted'] for i in indices):
+                raise Rejected('CONFLICT')
             if action != 'save' and gpu_guard.managed_conflicts():
                 raise Rejected('CONFLICT')
             if action == 'save' and (self.files.root / 'datasets' / destination(job['spec'])).exists():
@@ -232,7 +238,7 @@ class Execution:
                 self.builder.approve(job['id'], names[indices[0]])
             else:
                 for i in indices:
-                    job['items'][i].update(accepted=True, user_reviewed=True)
+                    job['items'][i].update(accepted=True, agent_reviewed=True)
                 if action == 'approve_trial':
                     self.builder.save(job)
                     self.builder.approve_trial(job['id'])

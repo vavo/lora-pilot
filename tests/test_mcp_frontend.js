@@ -184,3 +184,16 @@ test('a late connection-test result cannot update a departed tab', async () => {
   assert.equal(p.mcp('test-result').textContent, '');
   assert.equal(p.mcp('test').disabled, true);
 });
+
+test('dataset creation and generated previews require an explicit grant', async () => {
+  const state = ready();
+  state.execution_enabled = true;
+  state.scopes.push('datasets:create');
+  const p = await page(state);
+  const create = p.mcp('scopes').querySelectorAll('input').find(el => el.value === 'datasets:create');
+  assert.equal(create.checked, false);
+  create.checked = true;
+  p.mcp('password').value = 'owner-fixture';
+  await p.mcp('create').onclick();
+  assert.ok(p.requests[0].body.scopes.includes('datasets:create'));
+});
