@@ -200,14 +200,15 @@
   }
   async function loadMore() {
     if (!G.next || G.loadingMore || G.phase !== "ready") return false;
-    const screen = G.screen, token = G.token;
+    const screen = G.screen, token = G.token, deletes = G.gone.size;
     G.loadingMore = true; syncMore();
     try {
       const data = await screen.json(`/api/gallery?${apiQuery(G.f, G.next)}`);
       if (!alive(screen) || token !== G.token) return false;
       const known = new Set(G.items.map(i => i.id));
-      G.items = G.items.concat((data.items || []).filter(i => !known.has(i.id)));
-      G.next = data.next_cursor || null; G.total = data.total ?? G.total; G.stale = false;
+      // A delete made while this page was on its way wins: its files stay gone, and the local total stays.
+      G.items = G.items.concat((data.items || []).filter(i => !known.has(i.id) && !G.gone.has(i.id)));
+      G.next = data.next_cursor || null; if (deletes === G.gone.size) G.total = data.total ?? G.total; G.stale = false;
     } catch (error) {
       if (!alive(screen) || token !== G.token) return false;
       G.stale = true;
@@ -225,7 +226,7 @@
       G.counts = counts;
       if (!quiet && before && before.total !== counts.total) G.newFiles = true;
       if (quiet) G.newFiles = false;
-      renderHead(); renderRail(); renderNotices(); syncMeta();
+      renderHead(); renderRail(); renderNotices(); syncMeta(); renderState();
     } catch (error) { /* The grid keeps its own stale state. */ }
   }
   const refreshAfterChange = () => refreshCounts(true);
@@ -316,6 +317,7 @@
     const gone = new Set(done);
     const lb = G.lb, wasAt = lb ? indexOfId(lb.id) : -1;
     G.items = G.items.filter(i => !gone.has(i.id));
+    for (const id of gone) G.gone.add(id);
     G.total = Math.max(0, G.total - gone.size);
     for (const id of gone) G.sel.delete(id);
     pruneSelection();
@@ -485,7 +487,7 @@
     (same || (cards.length && findKey(cards[Math.min(at, cards.length - 1)], `open:${G.items[Math.min(at, cards.length - 1)].id}`)))?.focus({preventScroll: true});
   }
   function syncMore() {
-    R.more.hidden = !(G.next && G.phase === "ready");
+    R.more.hidden = !(G.next && G.phase === "ready" && G.items.length);  // An empty page has its own Load more.
     R.loadMore.disabled = G.loadingMore;
     setText(R.loadMore, G.loadingMore ? "Loading…" : "Load more");
   }
@@ -523,7 +525,10 @@
     if (G.phase === "building") kids.push(stateCard("The Gallery is building its index…", "This takes a short while the first time. ControlPilot tries again by itself.", btn("Try again", () => load(false), {key: "retry"})));
     else if (G.phase === "locked") kids.push(G.lockCard ||= lockedCard()); // One card: a re-render keeps the typed password.
     else if (G.phase === "error") kids.push(stateCard("The Gallery could not load", G.errorMsg, btn("Try again", () => load(false), {key: "retry"})));
-    else if (G.phase === "ready" && !G.items.length && !filtered && G.counts?.total === 0) {
+    // Empty only with no next page and no count above 0: after deleting every loaded file, more can still exist, also with a filter.
+    else if (G.phase === "ready" && !G.items.length && G.next) kids.push(stateCard(filtered ? "More matches are on the next page" : "More files are on the next page", "", btn("Load more", () => loadMore(), {key: "more", class: "btn primary"})));
+    else if (G.phase === "ready" && !G.items.length && G.total > 0) kids.push(stateCard("No files on this page", "Reload to see the rest.", btn("Reload", () => load(false), {key: "retry", class: "btn primary"})));
+    else if (G.phase === "ready" && !G.items.length && !filtered) {
       kids.push(stateCard("No images yet", "Images and videos you make in Generate show up here. Files that ComfyUI saves show up too.", h("a", {class: "btn primary", href: "#generate", "data-open-section": "generate", text: "Go to Generate"})));
     } else if (G.phase === "ready" && !G.items.length) kids.push(stateCard("Nothing matches", "No file fits these filters.", btn("Clear filters", clearFilters, {key: "clear", class: "btn primary"})));
     if (G.phase !== "locked") G.lockCard = null;
@@ -1098,7 +1103,7 @@
     const hash = window.location?.hash || "";
     // "#gallery" alone brings back the filters of the last visit.
     const f = /^#gallery\?/.test(hash) ? parseHash(hash) : {...DEFAULTS, ...(window.galleryFilters || {})};
-    G = {screen, f, items: [], next: null, total: 0, counts: null, phase: "loading", stale: false, errorMsg: "", loadingMore: false, token: 0, cards: new Map(), sel: new Set(), anchor: null,
+    G = {screen, f, items: [], next: null, total: 0, counts: null, phase: "loading", stale: false, errorMsg: "", loadingMore: false, token: 0, gone: new Set(), cards: new Map(), sel: new Set(), anchor: null,
       lb: null, dialog: null, msg: null, busy: "", newFiles: false, importDismissed: dismissed, allTags: false, renaming: null, newName: "", colError: "", railOpen: false, railDirty: false, retryTimer: null, bar: null};
     screen.onCleanup(() => { if (G?.screen === screen) { document.body.classList.remove?.("gal-lb-open"); G = null; R = null; } });
     window.galleryFilters = {...f};

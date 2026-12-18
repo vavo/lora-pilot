@@ -11,7 +11,7 @@
   const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter(k => k != null && k !== false));
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   const previewUrl = (dataset, file) => `/api/datasets/${enc(dataset)}/preview?file=${enc(file)}`;
-  const MIN = 10;
+  const MIN = window.loraFlowLogic.PHOTO_MIN;
   const BUILD_FOLDER = /^[0-9]{1,6}_[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;  // BuildSpec.dataset on the server: <repeats>_<name>.
   // The folder a job saves into: its exact folder, or 1_<name> for a job that has none (destination() on the server).
   const jobFolder = spec => typeof spec?.dataset === "string" ? spec.dataset : typeof spec?.name === "string" ? `1_${spec.name}` : null;
@@ -147,8 +147,8 @@
     renderStep();
   }
   function usedLine() {
-    const {h} = P.sh, used = (Array.isArray(P.row.used_by) ? P.row.used_by : []).filter(u => u && u.id);
-    return used.length ? h("span", {}, "used by ", used.flatMap((u, i) => [i ? ", " : null, h("a", {href: `#loras/${u.id}`, text: u.name})])) : h("span", {text: "not used"});
+    const {h} = P.sh, flow = window.loraFlowLogic, parts = flow.usedParts(P.row.used_by);
+    return parts.length ? h("span", {}, "used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : h("span", {text: "not used"});
   }
   function renderMeta() {
     if (!P.metaEl) return;

@@ -230,7 +230,7 @@ test('New LoRA: an Advanced pick of another model selects no card and is sent; t
 test('New LoRA: RealVisXL missing selects Illustration; a card whose model is not in the catalog is disabled; neither installed selects another model', async () => {
   let B = await openNew([{id: 'realvisxl-v5', label: 'RV', installed: false}, {id: 'sdxl-base', label: 'SDXL', installed: true}]);
   assert.equal(card(B, 'illustration').getAttribute('aria-checked'), 'true');
-  assert.match(card(B, 'photo').textContent, /Will download/);
+  assert.match(card(B, 'photo').textContent, /Downloads when you create/);
   B = await openNew([{id: 'sdxl-base', label: 'SDXL', installed: true}]);
   assert.equal(card(B, 'photo').disabled, true);
   B = await openNew([{id: 'realvisxl-v5', label: 'RV', installed: false}, {id: 'sdxl-base', label: 'SDXL', installed: false}, {id: 'other', label: 'Other', installed: true}]);

@@ -3085,7 +3085,8 @@ Limit the caption to ${maxWords} words or fewer.`;
             document.getElementById('draft-discard').hidden = !savedDraft;
             document.getElementById('draft-resume').hidden = !batchDraft || batchBusy || batchDraft.pending.length === 0;
             document.getElementById('draft-without').hidden = !draftError || draftBypass || batchBusy;
-            document.getElementById('draft-status').textContent = draftBypass ? 'Recovery is off. Keep this page open and save or export before leaving.' : draftError || (savedDraft
+            document.getElementById('draft-recovery').querySelector('.hint').hidden = draftBypass;
+            document.getElementById('draft-status').textContent = draftBypass ? 'Draft recovery is off. Save or export before leaving.' : draftError || (savedDraft
                 ? `A draft of ${savedDraft.name || 'Untitled dataset'} is available. Restore or discard it before editing.`
                 : draftWrites ? 'Saving browser draft…' : batchDraft?.pending.length
                     ? `${isBatchProcessing ? 'Captioning' : 'Paused'} · ${batchDraft.pending.length} images unfinished. ${batchDraft.error || ''}`
@@ -3596,7 +3597,8 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         const tagpilotStarted = (async function initFromQuery() {
             try {
-                savedDraft = await draftStore.open();
+                draftBypass = window.isSecureContext === false;
+                if (!draftBypass) savedDraft = await draftStore.open();
                 if (!savedDraft?.items.length) savedDraft = null;
                 draftReady = !savedDraft;
             } catch (error) { draftError = error.message + ' Draft recovery is unavailable; keep this page open.'; }

@@ -106,25 +106,24 @@ class Element {
     get('settings-sidebar-compact').checked = true;
     get('settings-copilot-allow-urls').checked = true;
     get('settings-notifications-bubble').checked = false;
-    get('settings-panel-general').events.change();
-    assert.equal(get('settings-ui-status').textContent, 'Unsaved changes.');
-    await get('settings-ui-save').events.click();
-    assert.deepEqual(requests[0], ['/api/settings/ui', {theme:'dark', sidebar_compact:true, ...(failure ? {} : {starting_base_model:'gone-model'}), notifications_bubble:false, copilot_bubble:true}]);
-    assert.equal(get('settings-ui-save').disabled, false);
+    // Each control saves when it changes; there is no Save button.
+    await get('settings-sidebar-compact').events.change();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(requests[0], ['/api/settings/ui', {theme:'dark', sidebar_compact:true, ...(failure ? {} : {starting_base_model:'gone-model'}), notifications_bubble:false, copilot_bubble:true, spending_reminder_usd:null}]);
     const status = get('settings-ui-status').textContent;
     if (failure === '/api/settings/ui') {
-      assert.equal(requests.length, 1);
-      assert.equal(applied.length, 0);
-      assert.match(status, /Could not save preferences: Service unavailable/);
+      assert.equal(requests.length, 2);  // the Copilot group still saves
+      assert.match(status, /Could not save: Service unavailable/);
+      assert.equal(get('settings-sidebar-compact').checked, false);  // back to the last saved value
     } else {
       assert.deepEqual(requests[1], ['/api/settings/copilot-defaults', {allow_all_urls:true}]);
-      assert.equal(applied[0][0], 'ui');
+      assert.equal(applied.some(item => item[0] === 'ui'), true);
       if (failure) {
-        assert.equal(applied.length, 1);
-        assert.match(status, /Appearance saved. Copilot preferences were not saved: Service unavailable/);
+        assert.match(status, /Could not save: Service unavailable/);
+        assert.equal(get('settings-copilot-allow-urls').checked, false);
       } else {
-        assert.equal(applied[1][0], 'copilot');
-        assert.equal(status, 'Preferences saved.');
+        assert.equal(applied.at(-1)[0], 'copilot');
+        assert.equal(status, 'Saved.');
       }
     }
   }

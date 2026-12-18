@@ -39,3 +39,6 @@ window.modelFamilyFor = function (model) {
   if (model.category === "SDXL") return window.modelFamilies.find(f => f.id === "sdxl");
   return window.modelFamilies.find(f => f.id === "components");
 };
+
+// The one "models" count for the Dashboard and the Models page: installed base and helper models. LoRAs are counted apart.
+window.modelCount = list => (Array.isArray(list) ? list : []).filter(m => m && m.installed && m.type !== "lora");

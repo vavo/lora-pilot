@@ -10,6 +10,8 @@
   const dsLabel = name => String(name || "").replace(/^\d+_/, "");
   // lora-build-stage.js holds the generate form and the build view. It reads the page through this getter, never a copy.
   const {genState, loadPreflight, genFields, genReady, startBuild, buildStage} = window.loraBuildStage({get P() { return P; }, send, fill, dsLabel, setItem, refresh, F});
+  // lora-runs-done.js holds the finished view of the Runs stage: checkpoint samples and the compare grid.
+  const {controller: runsDone} = window.loraRunsDone({get P() { return P; }, send, F});
   const previewUrl = (dataset, file) => `/api/datasets/${encodeURIComponent(dataset)}/preview?file=${encodeURIComponent(file)}`;
   // lora-photos-stage.js holds the photo grid of the Dataset stage and the "My photos" dataset.
   const {photosView, makeOwnDataset} = window.loraPhotosStage({get P() { return P; }, send, fill, dsLabel, previewUrl, refresh, F});
@@ -26,6 +28,15 @@
   const KINDS = [["person", "Person", "A real face or a likeness"], ["character", "Character", "A creature, robot, mascot"], ["style", "Style", "A look across many subjects"]];
   const TRIGGER = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 
+  // One call with an end: after ms the request is dropped and the error says so. A page that is left drops it too.
+  async function bounded(screen, key, ms, url, options) {
+    const read = screen.latest(key);
+    let timer;
+    const end = new Promise((_, reject) => { timer = setTimeout(() => { read.dispose(); reject(new Error("ControlPilot did not answer in time.")); }, ms); });
+    try { return await Promise.race([read.json(url, options), end]); }
+    finally { clearTimeout(timer); }
+  }
+  const PULL_LIVE = ["running", "queued"];
   async function getBases(screen, family) {
     try { return ((await screen.json(`/api/training/base-models?family=${encodeURIComponent(family || "sdxl")}`)).models || []).filter(m => m && typeof m === "object").map((m, i) => [m, i]).sort((a, b) => (b[0].installed - a[0].installed) || (a[1] - b[1])).map(x => x[0]); } catch (error) { return null; }
   }
@@ -107,7 +118,7 @@
     if (P.note) { P.host.append(h("div", {class: "lp-box lp-box-err", role: "alert"}, h("p", {}, P.note, P.noteLink ? [" ", h("a", {href: P.noteLink.href, text: P.noteLink.text})] : null))); P.note = ""; }
     const st = F().stageStates(item)[stage];
     if (st.state === "locked") {
-      const to = F().defaultStage(item);
+      const to = st.to || F().defaultStage(item);
       P.host.append(h("div", {class: "lw-locked"}, P.sh.svg('<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>'), h("h2", {text: `${F().STAGE_TITLES[stage]} is locked`}), h("p", {text: st.reason}),
         h("a", {class: "btn primary", href: F().routeHash(item.id, to), text: `Go to ${F().STAGE_TITLES[to]}`})));
       return;
@@ -391,10 +402,12 @@
     const page = P;  // An answer for an older page must not write into the page shown now.
     const {h, svg} = P.sh;
     const S = {profile: "regular", base: P.item.base_model || "", bases: P.bases || [], pf: null, pfError: "", gpu: null, runs: null, runsError: "", details: {}, open: {}, error: "", msg: "", starting: false, lastKey: "",
-      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0};
+      est: null, estFor: "", estError: "", estErrorFor: "", hw: {}, sug: null, sugNote: "", timer: 0, estSeq: 0, estSent: "", pfSeq: 0, pull: null, pullSeq: 0};
     if (!S.base) S.base = (defaultBase(S.bases) || {}).id || "";
     const startEl = h("div", {class: "lw-start"}), activeEl = h("div", {class: "lw-active"}), runsEl = h("div", {class: "lw-runs"});
     const el = h("div", {class: "lw-train"}, activeEl, startEl, runsEl);
+    const done = runsDone({page, redraw: () => drawAll(), pick: (run, art) => pick(run, art), testIt: (run, art) => testIt(run, art)});
+    const finishedRun = () => F().finishedRun(S.runs, item());
     const item = () => P.item;
     const family = () => item().family || "sdxl";
     const hardware = () => F().hardwareBody(family(), S.hw);
@@ -464,6 +477,31 @@
     buildAdvanced();
     const activeRun = () => (S.runs || []).find(r => ["queued", "running", "stopping"].includes(r.status));
 
+    // The running download of the base model, from GET /api/models/pulls. A failed read means no download is shown.
+    // The newest job of the base model, any state. null: no job, or the read failed or timed out.
+    async function basePull(id) {
+      if (!id || (S.bases || []).find(b => b.id === id)?.installed !== false) return null;
+      try {
+        const jobs = (await bounded(page.screen, "base-pull", 8000, "/api/models/pulls")).jobs;
+        return (Array.isArray(jobs) ? jobs : []).find(j => j && typeof j === "object" && j.name === id) || null;
+      } catch (error) { return null; }
+    }
+    const pullLive = () => !!S.pull && PULL_LIVE.includes(S.pull.state);
+    // Reads the pull again. When it ended, the base models are read again and the checks run again, so Start unlocks.
+    async function pullTick() {
+      const seq = ++S.pullSeq, base = S.base, was = pullLive();
+      const job = await basePull(base);
+      if (P !== page || !page.screen.active || seq !== S.pullSeq || base !== S.base) return;
+      const same = JSON.stringify(job) === JSON.stringify(S.pull);
+      S.pull = job;
+      if (was && (!job || job.state === "done")) {
+        const fresh = await getBases(page.screen, item().family);
+        if (P !== page || !page.screen.active || base !== S.base) return;
+        if (fresh) S.bases = fresh;
+        drawStart(); checks(); return;
+      }
+      if (!same) drawStart();
+    }
     async function checks() {
       if (!F().captionsDone(item())) return;
       const seq = ++S.pfSeq;  // A preflight for an older base model must not show on the new one.
@@ -471,9 +509,10 @@
         const pf = await send(P.screen, "/api/training/preflight", "POST", spec());
         if (P !== page || !page.screen.active || seq !== S.pfSeq) return;
         S.pf = pf; S.pfError = "";
-      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); }
+      } catch (error) { if (P !== page || !page.screen.active || seq !== S.pfSeq) return; S.pf = null; S.pfError = P.sh.errorText(error); S.pull = null; }
       drawStart();
       suggest();
+      if (S.pf) pullTick();
     }
     async function loadRuns() {
       try {
@@ -485,6 +524,7 @@
         const failed = S.runs.find(r => r.status === "failed" && !r.error);
         for (const run of [failed, act, open && S.open[open.id] !== false ? open : null, ...S.runs.filter(r => S.open[r.id])]) if (run && (run === act || !S.details[run.id])) await loadDetail(run.id);
       } catch (error) { if (P !== page || !page.screen.active) return; S.runsError = P.sh.errorText(error); if (!S.runs) S.runs = []; }
+      if (P !== page || !page.screen.active) return;
       drawAll();
     }
     async function loadDetail(id) {
@@ -507,7 +547,7 @@
     }
     function baseSelect() {
       if (!S.bases.length) return null;
-      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; S.sug = null; drawAdvanced(); drawStart(); checks(); estimate(); }}},
+      const select = h("select", {class: "lw-select", id: "lw-base", "aria-label": "Base model", on: {change: () => { S.base = select.value; S.pf = null; S.pull = null; S.pullSeq++; S.sug = null; drawAdvanced(); drawStart(); checks(); estimate(); }}},
         S.bases.map(b => h("option", {value: b.id, text: `${b.label}${b.installed ? "" : " (not installed)"}`, selected: b.id === S.base})));
       select.value = S.base;
       return h("div", {class: "lw-field"}, h("label", {for: "lw-base", class: "lw-label", text: "Base model"}), select);
@@ -516,10 +556,14 @@
       const it = item();
       if (!F().captionsDone(it) && !F().hasCheckpoint(it)) { startEl.replaceChildren(); return; }
       if (activeRun() || F().runActive(it)) { startEl.replaceChildren(); return; }
+      if (finishedRun() && !S.showStart) {
+        fill(startEl, h("div", {class: "lw-sechead"}, h("h2", {text: "Start another run"}), h("button", {type: "button", class: "btn", id: "lw-start-another", text: "Start another run", on: {click: () => { S.showStart = true; drawStart(); document.getElementById("lw-start")?.focus(); }}})));
+        return;
+      }
       const state = estState();
       const order = {gpu: 0, base: 1, captions: 2, trigger: 3, disk: 4};
       const estCards = F().estimateCards(it, state === "ok" ? S.est : null, state === "error" ? S.estError : "", S.profile);
-      const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
+      const cards = [...F().checkCards({...it, base_model: S.base}, S.pf, S.bases, S.gpu, S.pfError, S.pull), ...(state === "invalid" ? [] : estCards)].sort((a, b) => order[a.id] - order[b.id]);
       const estBlock = F().estimateBlockers(state === "ok" ? S.est : null, problems());
       const blockers = [...F().startBlockers({...it, base_model: S.base}, S.pf, S.bases), ...estBlock];
       const view = F().presetView(S.profile, S.est, state, S.estError);
@@ -555,7 +599,7 @@
     }
     async function pick(run, art) {
       S.msg = ""; S.error = "";
-      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art.name)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
+      try { await patch(F().pickBody(run.id, art.name)); S.msg = `“${F().checkpointLabel(art)}” of run ${run.number} is now the checkpoint of this LoRA.`; }
       catch (error) { if (P !== page || !page.screen.active) return; S.error = P.sh.errorText(error); }
       drawAll();
     }
@@ -569,7 +613,8 @@
       const detail = S.details[run.id], it = item();
       const active = ["queued", "running", "stopping"].includes(run.status);
       const arts = F().sortCheckpoints(detail?.artifacts || []);
-      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded"));
+      // The finished view shows the newest run's checkpoints already: its row stays closed until opened.
+      const isOpen = S.open[run.id] ?? (run.status === "succeeded" && run === (S.runs || []).find(r => r.status === "succeeded") && run !== finishedRun());
       const head = h("div", {class: "lw-run-h"},
         h("span", {class: `lp-status ${F().runTone(run)}`, text: F().runStatusText(run)}),
         h("div", {class: "lw-run-t"}, h("strong", {text: `Run ${run.number} · ${F().profileLabel(run.spec?.profile)}`}),
@@ -590,9 +635,9 @@
         else body.push(h("ul", {class: "lw-cps"}, arts.map(art => {
           const chosen = it.checkpoint?.chosen && it.checkpoint.run_id === run.id && it.checkpoint.name === art.name;
           return h("li", {class: `lw-cp${chosen ? " is-chosen" : ""}`, "data-checkpoint": art.name},
-            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art.name)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
-            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
-              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art.name)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
+            h("div", {class: "lw-cp-t"}, h("strong", {text: F().checkpointLabel(art)}), chosen ? h("span", {class: "lp-status ok", text: "Chosen"}) : null, h("small", {class: "mono", text: `${art.name} · ${window.formatBytes(art.size_bytes)}`})),
+            h("div", {class: "lw-cp-a"}, chosen ? null : h("button", {type: "button", class: "btn", text: "Use this checkpoint", "aria-label": `Use ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => pick(run, art)}}),
+              detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", text: "Test this checkpoint", "aria-label": `Test ${F().checkpointLabel(art)} of run ${run.number}`, on: {click: () => testIt(run, art)}})));
         })));
       }
       return h("div", {class: "lw-run", "data-run": run.id}, head, body);
@@ -607,11 +652,23 @@
         done && !item().checkpoint?.chosen ? h("p", {class: "lp-note", text: "Pick the checkpoint you like best. Test it first if you are not sure."}) : null);
     }
     function drawAll() {
-      const act = activeRun();
-      activeEl.replaceChildren();
-      drawStart(); drawRuns();
+      if (P !== page || !page.screen.active) return;
+      const focus = document.activeElement, spot = el.contains(focus) ? [focus.id, focus.getAttribute?.("data-focus")] : [];
+      const wrap = el.querySelector?.(".lw-cmpwrap"), scroll = wrap ? wrap.scrollLeft : 0;
+      const fin = finishedRun(), detail = fin && S.details[fin.id];
+      done.setRun(fin);
+      // A failed "Use this checkpoint" shows here: the start form, when open, shows its own S.error.
+      const err = S.error && !S.showStart ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null;
+      const body = !detail ? h("p", {class: "lp-note", text: "Loading checkpoints…"}) : detail.error ? h("p", {class: "lp-err", role: "alert", text: detail.error}) : null;
+      if (!fin) { fill(el, activeEl, startEl, runsEl); activeEl.replaceChildren(); drawStart(); drawRuns(); }
+      else if (P.route.sub === "compare") { fill(el, activeEl); fill(activeEl, err, body || done.compare(fin, detail)); }
+      else { fill(el, activeEl, runsEl, startEl); fill(activeEl, err, body || done.finished(fin, detail)); drawStart(); drawRuns(); }
+      const again = (spot[0] && document.getElementById(spot[0])) || (spot[1] && el.querySelector?.(`[data-focus="${spot[1]}"]`));
+      if (again && again !== document.activeElement) again.focus({preventScroll: true});
+      const fresh = el.querySelector?.(".lw-cmpwrap");
+      if (fresh && scroll) fresh.scrollLeft = scroll;
     }
-    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); }, update: it => {
+    return {el, start: () => { drawAdvanced(); drawAll(); checks(); estimate(); loadRuns(); P.screen.poll(() => done.poll(), 2500); P.screen.poll(() => pullLive() ? pullTick() : null, 3000); }, update: it => {
       const key = `${it.latest_run?.id}:${it.latest_run?.status}:${it.latest_run?.progress}:${it.checkpoint?.name}:${it.checkpoint?.chosen}`;
       if (key !== S.lastKey) { S.lastKey = key; if (!S.starting) loadRuns(); }
       // A new item can change the estimate body (its trigger word, family or dataset): ask again for the new one.
@@ -662,7 +719,14 @@
     async function poll() {
       if (!P || !active() || S.busy) return;
       const seq = S.writes;
-      try { const next = await P.screen.json(api()); if (seq !== S.writes) return; S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
+      try {
+        const next = await P.screen.json(api()); if (seq !== S.writes) return;
+        if (P !== page) return;
+        S.state = next;
+        if (active()) return drawOut();
+        drawAll();
+        await refresh().catch(() => {});
+      } catch (error) { /* try again on the next tick */ }
     }
     async function reset() {
       S.writes++; S.useMsg = "";
@@ -716,7 +780,7 @@
       fill(formEl, 
         h("div", {class: "lw-field"}, h("span", {class: "lw-label", text: "Checkpoint"}), !S.detail ? h("p", {class: "lp-note", text: S.error || "Loading checkpoints…"}) : h("div", {class: "lw-chips", role: "radiogroup", "aria-label": "Checkpoint"}, arts.map(a => {
           const on = S.artifact === a.name, chosen = base.chosen && base.run_id === runId && base.name === a.name;
-          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a.name).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a.name) === "Final" ? "Last" : F().checkpointLabel(a.name).split(" ")[0]}));
+          return h("button", {type: "button", role: "radio", class: `lw-chip${on ? " is-on" : ""}`, "aria-checked": String(on), "data-artifact": a.name, title: a.name, on: {click: () => { S.artifact = a.name; if (S.opening) { S.openSeq++; S.opening = false; drawOut(); } drawForm(); }}}, h("strong", {text: F().checkpointLabel(a).replace(/^(Epoch|Step) /, "")}), h("small", {text: chosen ? "Chosen" : F().checkpointLabel(a) === "Final" ? "Last" : F().checkpointLabel(a).split(" ")[0]}));
         }))),
         h("div", {class: "lw-field"}, h("label", {for: "lw-prompt", class: "lw-label", text: "Prompt"}), prompt,
           h("div", {class: "lw-sugg"}, F().SUGGESTIONS.map(s => h("button", {type: "button", class: "lw-sg", text: s, on: {click: () => { S.prompt = F().suggestionPrompt(P.item.trigger, s); drawForm(); }}})))),
@@ -825,17 +889,32 @@
           dataset = String(JSON.parse(text).extracted_to || "").split("/").filter(Boolean).pop() || "";
         }
         S.status = "Creating your LoRA…"; draw();
+        const base = baseOf();
         const item = await send(screen, "/api/lora-library", "POST", F().createBody({name: S.name, kind: S.kind, trigger: S.trigger, family: S.family, base_model: S.base, dataset}));
+        // The LoRA exists now. A base model that is not installed starts to download. A failed start is a note, not a stop.
+        let pullNote = "";
+        if (base && base.installed === false) {
+          S.status = "Starting the base model download…"; draw();
+          let why = "";
+          try {
+            const job = await bounded(screen, "pull-start", 15000, `/api/models/${encodeURIComponent(base.id)}/pull/start`, {method: "POST", headers: $json, body: "{}"});
+            // Only a running, queued or done job counts. An error job or a strange answer is a note.
+            if (!job || typeof job !== "object" || ![...PULL_LIVE, "done"].includes(job.state)) why = job && typeof job === "object" && job.state === "error" ? job.error || job.last_line || "The download stopped at once." : "ControlPilot sent an answer it cannot read.";
+          } catch (error) { why = P?.sh ? P.sh.errorText(error) : String(error); }
+          if (P !== page || !screen.active) return;
+          if (why) pullNote = `The base model “${base.label}” did not start to download. ${why} Download it in Models before you train.`;
+        }
         if (S.source === "generate") {
           // The LoRA exists now. When the build does not start, its Dataset stage opens with the reason and the form to try again.
           S.status = "Starting your build…"; draw();
           try { await startBuild(page, item, S.gen); }
           catch (error) {
             if (P !== page || !screen.active) return;
-            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}`;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its images did not start. ${P.sh.errorText(error)}${pullNote ? ` ${pullNote}` : ""}`;
             P.ctx.go(F().routeHash(item.id, "dataset")); return;
           }
           if (P !== page || !screen.active) return;
+          if (pullNote) window.pendingLorasNote = pullNote;
           P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
@@ -845,12 +924,14 @@
           try { await makeOwnDataset(page, item); }
           catch (error) {
             if (P !== page || !screen.active) return;
-            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its photo dataset was not. ${P.sh.errorText(error)} Choose “Add my photos” to try again.`;
+            window.pendingLorasNote = `Your LoRA “${item.name}” was made, but its photo dataset was not. ${P.sh.errorText(error)} Choose “Add my photos” to try again.${pullNote ? ` ${pullNote}` : ""}`;
           }
           if (P !== page || !screen.active) return;
+          if (pullNote && !window.pendingLorasNote) window.pendingLorasNote = pullNote;
           P.ctx.go(F().routeHash(item.id, "dataset"));
           return;
         }
+        if (pullNote) window.pendingLorasNote = pullNote;
         P.ctx.go(F().routeHash(item.id, F().landingStage(item)));
       } catch (error) { if (!screen.active) return; S.busy = false; S.status = ""; S.error = P.sh.errorText(error); draw(); }
     }
@@ -882,7 +963,7 @@
       const cards = S.family !== "sdxl" ? null : h("div", {class: "lw-cards lw-cards-2", role: "radiogroup", "aria-label": "Base model"}, BASE_CARDS.map(c => {
         const b = known(c.base), off = !S.basesFailed && S.bases != null && !b, on = S.base === c.base;
         return h("button", {type: "button", role: "radio", class: `lw-opt${on ? " is-on" : ""}`, "aria-checked": String(on), "data-base-card": c.id, id: `lw-base-${c.id}`, disabled: off, on: {click: () => { S.baseTouched = true; setBase(c.base); draw(); }}},
-          h("strong", {text: c.title}), h("small", {text: c.text}), h("small", {text: off ? "Not in the catalog." : b ? (b.installed ? "Installed" : "Will download") : ""}));
+          h("strong", {text: c.title}), h("small", {text: c.text}), h("small", {text: off ? "Not in the catalog." : b ? (b.installed === true ? "Installed" : b.installed === false ? `Downloads when you create${b.size_bytes ? ` · ${window.formatBytes(b.size_bytes)}` : ""}` : "Checked when you create") : ""}));
       }));
       const sel = h("select", {class: "lw-select", id: "lw-model", "aria-label": "Model", on: {change: () => { S.baseTouched = true; setBase(sel.value); draw(); }}},
         (S.bases || []).some(b => b.id === S.base) ? null : h("option", {value: S.base, text: S.base ? S.base : "Choose a model…"}),
@@ -907,10 +988,9 @@
       return h("aside", {class: "lw-card lw-side", "aria-label": "Before you start"}, h("p", {class: "lw-faint", text: "Before we start"}), h("h2", {text: "What we know"}),
         h("ul", {class: "lw-pfs"},
           S.bases == null ? line("wait", "Checking base models…", "") : S.basesFailed ? line("wait", "Base model", "The model list did not load. ControlPilot checks it when you create.") : !base ? line("warn", "No base model", "Install one in Models before you train.")
-            : base.installed ? line("ok", "Base model is installed", base.label) : line("warn", "Base model is not installed", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}. Download it in Models before you train.`),
+            : base.installed === true ? line("ok", "Base model is installed", base.label) : base.installed !== false ? line("wait", "Base model", `${base.label}. Checked when you create.`) : line("wait", "Base model downloads when you create", `${base.label}${base.size_bytes ? ` · ${window.formatBytes(base.size_bytes)}` : ""}`),
           ds ? line("ok", "Images", ds) : line("wait", "Images", "Choose them on the next screen."),
           triggerBad() ? line("warn", "Trigger word", triggerBad()) : S.trigger ? line("ok", "Trigger word", S.trigger) : line("wait", "Trigger word", "Optional. You can set it later.")),
-        base && !base.installed ? h("a", {class: "btn", href: "#models", "data-open-section": "models", text: "Open Models"}) : null,
         S.error ? h("p", {class: "lp-err", role: "alert", text: S.error}) : null,
         S.status ? h("p", {class: "lp-note", role: "status", text: S.status}) : null,
         h("button", {type: "button", class: "btn primary lw-go", id: "lw-create", disabled: !canCreate(), text: S.busy ? "Creating…" : nameBad() ? "Name your LoRA to start" : S.source === "generate" ? "Create LoRA and make images" : "Create LoRA", on: {click: create}}));

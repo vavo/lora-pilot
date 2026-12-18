@@ -211,11 +211,13 @@
       const st = states[id], locked = st.state === "locked";
       const current = opts.current === id;
       const mark = h("span", {class: "lw-mark", "aria-hidden": "true"}, st.state === "done" ? svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>') : locked ? svg('<rect x="6" y="11" width="12" height="9" rx="2"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/>') : st.state === "warn" ? svg('<path d="M12 8v5M12 16.5v.01"/>') : st.state === "working" ? svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>') : h("span", {text: String(n + 1)}));
-      const body = h("span", {class: "lw-step-t"}, h("strong", {text: flow().STAGE_TITLES[id]}), h("small", {text: st.text}));
+      // Compact (list row): the mark sits in the label line, a thin bar under it, the text under the bar.
+      const body = opts.compact ? h("span", {class: "lw-step-t"}, h("strong", {}, mark, h("span", {text: flow().STAGE_TITLES[id]})), h("span", {class: "lw-bar", "aria-hidden": "true"}, h("i", {})), h("small", {text: st.text}))
+        : h("span", {class: "lw-step-t"}, h("strong", {text: flow().STAGE_TITLES[id]}), h("small", {text: st.text}));
       const cls = `lw-step is-${st.state}${current ? " is-here" : ""}`;
       const tip = locked ? st.reason : st.text;
-      const step = locked ? h("span", {class: cls, "aria-disabled": "true", title: tip}, mark, body)
-        : h("a", {class: cls, href: flow().routeHash(lora.id, id), "aria-current": current ? "step" : null, title: tip, "data-stage": id, on: opts.onPick ? {click: event => { event.preventDefault(); opts.onPick(id); }} : {}}, mark, body);
+      const step = locked ? h("span", {class: cls, "aria-disabled": "true", title: tip}, opts.compact ? null : mark, body)
+        : h("a", {class: cls, href: flow().routeHash(lora.id, id), "aria-current": current ? "step" : null, title: tip, "data-stage": id, on: opts.onPick ? {click: event => { event.preventDefault(); opts.onPick(id); }} : {}}, opts.compact ? null : mark, body);
       wrap.append(h("li", {}, step));
     });
     return wrap;
