@@ -719,7 +719,14 @@
     async function poll() {
       if (!P || !active() || S.busy) return;
       const seq = S.writes;
-      try { const next = await P.screen.json(api()); if (seq !== S.writes) return; S.state = next; if (!active()) { await refresh().catch(() => {}); } drawOut(); } catch (error) { /* try again on the next tick */ }
+      try {
+        const next = await P.screen.json(api()); if (seq !== S.writes) return;
+        if (P !== page) return;
+        S.state = next;
+        if (active()) return drawOut();
+        drawAll();
+        await refresh().catch(() => {});
+      } catch (error) { /* try again on the next tick */ }
     }
     async function reset() {
       S.writes++; S.useMsg = "";
