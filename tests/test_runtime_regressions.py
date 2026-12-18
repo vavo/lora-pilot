@@ -100,16 +100,82 @@ class DiffusionPipeRunTests(unittest.TestCase):
                 self.assertFalse((self.root / "missing").exists())
                 target.unlink()
 
-    def test_saved_config_cannot_redirect_to_another_config(self):
-        other = dpipe.CONFIG_DIR / "other.toml"
-        other.write_text("unchanged")
-        (dpipe.CONFIG_DIR / "training_config.toml").symlink_to(other)
-        with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+    def test_configs_require_an_existing_directory_under_configs(self):
+        outside = self.root / 'configs-neighbor'
+        outside.mkdir()
+        (dpipe.CONFIG_DIR / 'escape').symlink_to(outside, target_is_directory=True)
+        with patch.object(dpipe, '_resolve_deepspeed_bin', return_value=Path('/fake/deepspeed')):
+            for path in ('missing', '../configs-neighbor', str(outside), 'escape'):
+                with self.subTest(path=path), self.assertRaises(dpipe.HTTPException) as error:
+                    self.request.config_dir = path
+                    dpipe.start_training(self.request)
+                self.assertEqual(error.exception.status_code, 400)
+        self.assertFalse((dpipe.CONFIG_DIR / 'missing').exists())
+        self.assertEqual(list(outside.iterdir()), [])
+        self.spawn.assert_not_called()
+
+    def test_config_parent_changed_during_training_config_generation(self):
+        parent = dpipe.CONFIG_DIR / 'project'
+        (parent / 'run').mkdir(parents=True)
+        self.request.config_dir = 'project/run'
+        outside = self.root / 'elsewhere'
+        outside.mkdir()
+        clean = dpipe._clean_toml_dict
+
+        def change_parent(config):
+            result = clean(config)
+            if 'monitoring' in config:
+                parent.rename(dpipe.CONFIG_DIR / 'original')
+                parent.symlink_to(outside, target_is_directory=True)
+            return result
+
+        with patch.object(dpipe, '_resolve_deepspeed_bin', return_value=Path('/fake/deepspeed')), \
+             patch.object(dpipe, '_clean_toml_dict', side_effect=change_parent):
             with self.assertRaises(dpipe.HTTPException) as error:
                 dpipe.start_training(self.request)
         self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(list(outside.iterdir()), [])
         self.spawn.assert_not_called()
-        self.assertEqual(other.read_text(), "unchanged")
+
+    def test_nested_configs_replace_only_their_own_entries(self):
+        folder = dpipe.CONFIG_DIR / 'project/run'
+        folder.mkdir(parents=True)
+        self.request.config_dir = 'project/run'
+        original = self.root / 'existing'
+        original.write_text('unchanged')
+        for name in ('dataset_config.toml', 'training_config.toml'):
+            (folder / name).hardlink_to(original)
+        with patch.object(dpipe, '_resolve_deepspeed_bin', return_value=Path('/fake/deepspeed')):
+            result = dpipe.start_training(self.request)
+        self.assertEqual(original.read_text(), 'unchanged')
+        self.assertEqual(result['config'], str(folder.resolve() / 'training_config.toml'))
+        self.assertIn('num_repeats', (folder / 'dataset_config.toml').read_text())
+        self.assertIn(str(folder.resolve() / 'dataset_config.toml'), (folder / 'training_config.toml').read_text())
+
+    def test_saved_config_cannot_redirect_to_another_config(self):
+        other = dpipe.CONFIG_DIR / "other.toml"
+        other.write_text("unchanged")
+        for name in ("dataset_config.toml", "training_config.toml"):
+            target = dpipe.CONFIG_DIR / name
+            target.symlink_to(other)
+            with self.subTest(name=name), patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")):
+                with self.assertRaises(dpipe.HTTPException) as error:
+                    dpipe.start_training(self.request)
+                self.assertEqual(error.exception.status_code, 400)
+                self.spawn.assert_not_called()
+                self.assertEqual(other.read_text(), "unchanged")
+                target.unlink()
+
+    def test_failed_config_replace_preserves_previous_file_and_removes_temporary(self):
+        target = dpipe.CONFIG_DIR / "dataset_config.toml"
+        target.write_text("original")
+        with patch.object(dpipe, "_resolve_deepspeed_bin", return_value=Path("/fake/deepspeed")), \
+             patch.object(dpipe.os, "replace", side_effect=OSError("write failed")):
+            with self.assertRaises(OSError):
+                dpipe.start_training(self.request)
+        self.spawn.assert_not_called()
+        self.assertEqual(list(dpipe.CONFIG_DIR.iterdir()), [target])
+        self.assertEqual(target.read_text(), "original")
 
     def test_launch_uses_generated_config_even_if_saved_file_changes(self):
         create = dpipe.create_training_config

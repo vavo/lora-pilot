@@ -1897,11 +1897,11 @@ def tagpilot_provider_key(provider: str, payload: TagPilotProviderKeyRequest):
     return {"status": "ok", "provider": provider_id, "configured": bool(api_key)}
 
 
-def _local_captioner_download():
-    """While a first run downloads the local captioner, the words that say so; None when it is installed or not downloading."""
+def _local_captioner_status():
+    """Return local readiness and the message for any download in progress."""
     try:
         if tagpilot_ai_service.tagpilot_local.model_ready(tagpilot_ai_service.tagpilot_local.model_directory(os.environ)):
-            return None
+            return True, ""
     except OSError as exc:  # An unreadable models folder is an error, never "installed" or "not downloading".
         raise HTTPException(status_code=503, detail="The captioner files could not be read: " + (exc.strerror or exc.__class__.__name__)) from exc
     pull = _model_downloads.status("dataset-local-captioner")
@@ -1911,15 +1911,15 @@ def _local_captioner_download():
     elif _dataset_builder.setup_row("dataset-local-captioner"):
         done = " with the other image models"  # Queued in a build's setup, after the models before it.
     else:
-        return None  # Not downloading: the worker says it is not installed.
-    return f"The captioner (Qwen3-VL) is still downloading{done}. Captions can start when it is ready. You can leave this page."
+        return False, ""
+    return False, f"The captioner (Qwen3-VL) is still downloading{done}. Captions can start when it is ready. You can leave this page."
 
 
 def _local_captioner_waits(provider):
     """A first run downloads the local captioner in setup. Until it is on disk, captions wait and say so."""
     if (provider or "").strip().lower() != "local":
         return
-    text = _local_captioner_download()
+    _, text = _local_captioner_status()
     if text:
         raise HTTPException(status_code=409, detail=text)
 
@@ -1927,8 +1927,8 @@ def _local_captioner_waits(provider):
 @app.get("/api/tagpilot/captioner")
 def tagpilot_captioner():
     """The Captions stage reads this before you caption: downloading (with words) or not."""
-    text = _local_captioner_download()
-    return {"downloading": bool(text), "text": text or ""}
+    installed, text = _local_captioner_status()
+    return {"installed": installed, "downloading": bool(text), "text": text}
 
 
 @app.post("/api/tagpilot/generate")

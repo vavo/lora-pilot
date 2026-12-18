@@ -1,6 +1,8 @@
 import json
 import os
+import secrets
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
@@ -8,8 +10,10 @@ import time
 
 try:
     from .services import gpu_guard
+    from .services.storage import parent_fd
 except ImportError:
     from services import gpu_guard
+    from services.storage import parent_fd
 from collections import deque
 from pathlib import Path
 from typing import List, Optional, Union
@@ -226,6 +230,34 @@ def _materialize_training_config(content: bytes) -> Path:
     return safe_cfg
 
 
+def _save_config(config_dir: Path, filename: str, content: bytes) -> Path:
+    # Pin the existing directory for the whole write. Never reopen it by request path.
+    try:
+        relative = config_dir.relative_to(CONFIG_DIR.resolve()) / filename
+        with parent_fd(CONFIG_DIR, relative) as (directory, name):
+            try:
+                mode = os.stat(name, dir_fd=directory, follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                if not stat.S_ISREG(mode):
+                    raise HTTPException(400, "Invalid config destination")
+
+            # Replace the entry instead of truncating an existing hard link.
+            temporary = f".{filename}.{secrets.token_hex(12)}"
+            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "wb") as stream:
+                    stream.write(content)
+                os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+            except BaseException:
+                os.unlink(temporary, dir_fd=directory)
+                raise
+    except (ValueError, FileNotFoundError, NotADirectoryError):
+        raise HTTPException(400, "Invalid config directory") from None
+    return config_dir / filename
+
+
 def create_dataset_config(
     dataset_path: Path,
     config_dir: Path,
@@ -259,12 +291,7 @@ def create_dataset_config(
         "directory": [{"path": str(dataset_path), "num_repeats": num_repeats}],
     }
     cfg = _clean_toml_dict(cfg)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    out = config_dir / "dataset_config.toml"
-    out = _resolve_under_root(str(out), root=CONFIG_DIR, field="dataset config path")
-    with out.open("w") as f:
-        toml.dump(cfg, f)
-    return out
+    return _save_config(config_dir, "dataset_config.toml", toml.dumps(cfg).encode("utf-8"))
 
 
 def create_training_config(
@@ -369,14 +396,8 @@ def create_training_config(
         },
     }
     cfg = _clean_toml_dict(cfg)
-    config_dir.mkdir(parents=True, exist_ok=True)
-    out = config_dir / "training_config.toml"
-    resolved = os.path.realpath(str(out))
-    if not resolved.startswith(os.path.join(os.path.realpath(CONFIG_DIR), "")) or resolved != str(out):
-        raise HTTPException(status_code=400, detail="Invalid training config destination")
     content = toml.dumps(cfg).encode("utf-8")
-    with open(resolved, "wb") as f:
-        f.write(content)
+    out = _save_config(config_dir, "training_config.toml", content)
     return out, content
 
 
