@@ -1185,16 +1185,17 @@ function createTagPilotDraftStore() {
         request.onerror = () => reject(request.error);
     });
     return {
-        async open() {
+        // The full page and the embed each have their own draft, so one never replaces or clears the other.
+        async open(name = 'tagpilot-draft') {
             if (!navigator.locks) throw new Error('Draft recovery needs a secure browser connection (HTTPS or localhost).');
             await new Promise((resolve, reject) => {
-                navigator.locks.request('tagpilot-draft', {ifAvailable: true}, lock => {
+                navigator.locks.request(name, {ifAvailable: true}, lock => {
                     if (!lock) { reject(new Error('Another TagPilot tab is using draft recovery. Close it, then reload.')); return; }
                     resolve();
                     return new Promise(() => {}); // Released automatically when this page closes.
                 }).catch(reject);
             });
-            const request = indexedDB.open('tagpilot-draft', 1);
+            const request = indexedDB.open(name, 1);
             request.onupgradeneeded = () => {
                 request.result.createObjectStore('draft');
                 request.result.createObjectStore('images');
@@ -1226,6 +1227,17 @@ function createTagPilotDraftStore() {
                 files = next;
             });
             return queue;
+        },
+        clear() {
+            queue = queue.catch(() => {}).then(async () => {
+                const transaction = database.transaction(['draft', 'images'], 'readwrite');
+                const done = completed(transaction);
+                transaction.objectStore('images').clear();
+                transaction.objectStore('draft').delete('current');
+                await done;
+                files = new Map();
+            });
+            return queue;
         }
     };
 }
@@ -1242,7 +1254,7 @@ function createTagPilotDraftStore() {
         let notificationTimer = null;
         let currentTriggerWord = "";
         let isBatchProcessing = false;
-        let batchDraft = null, savedDraft = null, draftReady = false, draftWrites = 0, draftError = '', batchBusy = false, draftBypass = false;
+        let batchDraft = null, savedDraft = null, draftReady = false, draftWrites = 0, draftError = '', batchBusy = false, draftBypass = false, draftStored = false;
         const draftStore = createTagPilotDraftStore();
         let cropper = null;
         let currentCropItemId = null;
@@ -1477,6 +1489,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 document.getElementById('embed-trigger-slot').appendChild(document.querySelector('.dataset-field:has(#trigger-word-input)'));
                 // The embed saves by itself, so it has no "Save to workspace" button.
                 saveWorkspaceButton.remove();
+                // The embed saves captions only, so a crop would be lost on the handoff. The full page keeps Crop.
+                previewCropButton.remove();
                 document.getElementById('embed-actions').remove();
                 saveTrainingButton.classList.add('primary');
                 document.getElementById('embed-save-retry').onclick = () => hostAdapter.saveAll();
@@ -1568,11 +1582,10 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 if (this.embed) window.parent.postMessage(message, window.location.origin);
             },
 
-            // Autosave, embed only. One entry per image: its caption goes to the server on its own,
-            // one request at a time, and always with the newest text. A failed save stays dirty until Retry or the next change.
+            // Autosave, embed only. One entry per dataset and image, kept across dataset switches: its caption goes to the server
+            // on its own, one request at a time, and always with the newest text. A failed save stays dirty until Retry or the next change.
+            // An entry of a closed dataset still sends, but counts as away; when that dataset opens again, its images take the entry back.
             saves: new Map(),
-            parked: [], // not saved, from a dataset that is closed
-            parkedSends: [],
             lastDirty: -1,
 
             saveKey(item) {
@@ -1621,10 +1634,6 @@ Expected outcome is a human-readable continuous text consisting of several sente
                             entry.dirty = true;
                             throw error;
                         }
-                        if (this.saves.get(key) !== entry) { // Another dataset is open now: this one is saved, so it is no longer parked.
-                            this.parked = this.parked.filter(parked => parked !== entry);
-                            return;
-                        }
                     }
                     this.saves.delete(key);
                 } catch (error) {
@@ -1637,16 +1646,13 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 }
             },
 
-            // Open images and the parked ones of another dataset: leaving the page asks while any is not saved.
+            // Every caption that is not on disk, of any dataset: leaving the page asks while any is not saved.
             unsaved() {
-                return this.saves.size + this.parked.length;
+                return this.saves.size;
             },
 
             // Saves every waiting caption now and answers true when all of them are on disk.
             async saveAll() {
-                const parked = this.parked.splice(0);
-                parked.forEach(entry => this.sendParked(entry));
-                await Promise.all(this.parkedSends.splice(0));
                 for (const [key, entry] of this.saves) {
                     if (entry.running) continue;
                     entry.failed = false;
@@ -1654,35 +1660,41 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 }
                 while ([...this.saves.values()].some(entry => entry.running || entry.timer)) await new Promise(resolve => setTimeout(resolve, 50));
                 this.saveState();
-                return this.saves.size === 0 && this.parked.length === 0;
+                return this.saves.size === 0;
             },
 
-            // Another dataset opens: nothing of the old one may save, count or show any more.
-            // Entries that are not saved yet move to parked: they keep their own dataset and send once more, but never count here.
+            // A dataset opens. Captions of the one before send now, without waiting for the pause.
+            // An image of the opened dataset with an entry takes it back: it shows the text that is not saved yet,
+            // and a new edit goes into the same entry, after any request that still runs. So Retry can never send older text.
+            // An entry whose image the opened dataset no longer has is dropped, so it does not stay unsaved forever.
             resetSaves() {
-                for (const entry of this.saves.values()) {
-                    clearTimeout(entry.timer);
-                    entry.timer = null;
-                    if (entry.running || entry.failed) this.parked.push(entry);
-                    else if (entry.dirty) this.sendParked(entry);
+                const name = this.datasetName();
+                const items = new Map(dataset.map(item => [item.file.name, item]));
+                for (const [key, entry] of this.saves) {
+                    if (entry.dataset !== name) {
+                        if (entry.timer) this.runSave(key);
+                        continue;
+                    }
+                    const item = items.get(entry.item.file.name);
+                    // The image is gone from the folder it was loaded from: its caption has nowhere to go.
+                    if (!item && !entry.running) {
+                        clearTimeout(entry.timer);
+                        this.saves.delete(key);
+                        continue;
+                    }
+                    if (item && item !== entry.item) {
+                        item.tags = entry.item.tags;
+                        entry.item = item;
+                    }
+                    if (entry.timer) this.runSave(key);
                 }
-                this.saves.clear();
                 this.saveState();
-            },
-
-            sendParked(entry) {
-                entry.parked = true;
-                const done = fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})}, 30000)
-                    .then(response => { if (!response.ok) this.parked.push(entry); }, () => this.parked.push(entry))
-                    .then(() => this.saveState());
-                this.parkedSends.push(done);
             },
 
             // The page closes: send what is left with keepalive, so the browser finishes the requests.
             flushOnLeave() {
                 if (!this.embed) return;
-                for (const entry of [...this.saves.values(), ...this.parked]) {
+                for (const entry of this.saves.values()) {
                     clearTimeout(entry.timer);
                     entry.timer = null;
                     try {
@@ -1696,9 +1708,11 @@ Expected outcome is a human-readable continuous text consisting of several sente
             saveState() {
                 if (!this.embed) return;
                 const count = this.unsaved();
-                const failedEntry = [...this.saves.values()].find(entry => entry.failed);
+                const name = this.datasetName();
+                const here = [...this.saves.values()].filter(entry => entry.dataset === name);
+                const failedEntry = here.find(entry => entry.failed);
                 const failed = Boolean(failedEntry);
-                const away = this.parked.length;
+                const away = count - here.length;
                 const box = document.getElementById('embed-save-status');
                 const text = document.getElementById('embed-save-text');
                 box.hidden = !dataset.length;
@@ -1706,8 +1720,8 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 // The server's reason shows short; the whole text is in the title.
                 const reason = failedEntry?.error ? String(failedEntry.error) : '';
                 const short = reason.length > 70 ? `${reason.slice(0, 67)}…` : reason;
-                const awayText = away && !(this.saves.size) ? `Saved · ${plural(away, 'caption')} of another dataset ${away === 1 ? 'is' : 'are'} not saved` : '';
-                text.textContent = failed ? (short ? `Not saved: ${short}` : 'Not saved') : this.saves.size ? 'Saving…' : awayText || 'All changes saved';
+                const awayText = away && !here.length ? `Saved · ${plural(away, 'caption')} of another dataset ${away === 1 ? 'is' : 'are'} not saved` : '';
+                text.textContent = failed ? (short ? `Not saved: ${short}` : 'Not saved') : here.length ? 'Saving…' : awayText || 'All changes saved';
                 text.title = failed ? reason : awayText;
                 document.getElementById('embed-save-retry').hidden = !(failed || away > 0);
                 if (count !== this.lastDirty) {
@@ -2069,7 +2083,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
         document.getElementById('draft-restore').onclick = restoreBrowserDraft;
         document.getElementById('draft-discard').onclick = () => {
             if (!confirm('Discard the recovered browser draft? Saved workspace files will not change.')) return;
-            savedDraft = null; draftReady = true; void saveBrowserDraft();
+            savedDraft = null; draftReady = true; showDraftStatus(); void saveBrowserDraft();
         };
         document.getElementById('draft-resume').onclick = () => {
             if (batchDraft?.kind === 'tags') { openTagSettings(); void startBatchTagging(batchDraft); }
@@ -3184,13 +3198,16 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         function handleTriggerWordChange(e) {
             const newTrigger = e.target.value.trim();
-            dataset.forEach(item => {
-                const text = placeTrigger(item.tags, false);
-                const before = item.tags;
-                item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(text, newTrigger) : text;
-                if (item.tags !== before) hostAdapter.changed(item);
-            });
+            // Strip the old trigger while it is still current, then queue the saves with the new one,
+            // so a caption that is only the new trigger is sent as empty text.
+            const texts = dataset.map(item => placeTrigger(item.tags, false));
             currentTriggerWord = newTrigger;
+            dataset.forEach((item, index) => {
+                const before = item.tags;
+                item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(texts[index], newTrigger) : texts[index];
+                // A queued save of this image also takes the new trigger, even when its text stays the same.
+                if (item.tags !== before || hostAdapter.saves.has(hostAdapter.saveKey(item))) hostAdapter.changed(item);
+            });
             hostAdapter.triggerUndo = null;
             renderTagUpdates();
         }
@@ -3283,13 +3300,18 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         async function saveBrowserDraft() {
-            // The embed saves every caption to the workspace itself. Its browser draft only keeps an unfinished batch.
-            if (draftBypass || (hostAdapter.embed && !batchDraft?.pending.length)) return true;
+            // The embed saves every caption to the workspace itself. Its browser draft only keeps an unfinished batch:
+            // once the batch is done or discarded, the draft goes away, so a reload does not offer it again.
+            if (draftBypass) return true;
+            const clear = hostAdapter.embed && !batchDraft?.pending.length;
+            if (clear && !draftStored) return true;
             if (!draftReady) return false;
             draftWrites++; showDraftStatus();
             try {
-                await draftStore.save({items: dataset, name: datasetNameInput.value, trigger: currentTriggerWord,
+                if (clear) await draftStore.clear();
+                else await draftStore.save({items: dataset, name: datasetNameInput.value, trigger: currentTriggerWord,
                     generation: generationRecord, batch: batchDraft});
+                draftStored = !clear;
                 draftError = '';
                 return true;
             } catch (error) {
@@ -3717,7 +3739,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         function openCrop(itemId) {
             const item = findDatasetItemById(itemId);
-            if (!item) return;
+            if (!item || hostAdapter.embed) return;
             currentCropItemId = itemId;
             cropImage.src = getFileObjectUrl(item.file);
             cropModal.style.display = 'flex';
@@ -3776,7 +3798,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         function cropPreviewImage() {
-            if (!currentPreviewItemId || !findDatasetItemById(currentPreviewItemId)) return;
+            if (hostAdapter.embed || !currentPreviewItemId || !findDatasetItemById(currentPreviewItemId)) return;
             const itemId = currentPreviewItemId;
             hidePreview();
             openCrop(itemId);
@@ -3791,13 +3813,14 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         const tagpilotStarted = (async function initFromQuery() {
+            await hostAdapter.start();
             try {
                 draftBypass = window.isSecureContext === false;
-                if (!draftBypass) savedDraft = await draftStore.open();
+                if (!draftBypass) savedDraft = await draftStore.open(hostAdapter.embed ? 'tagpilot-embed-draft' : 'tagpilot-draft');
+                draftStored = Boolean(savedDraft);
                 if (!savedDraft?.items.length) savedDraft = null;
                 draftReady = !savedDraft;
             } catch (error) { draftError = error.message + ' Draft recovery is unavailable; keep this page open.'; }
-            await hostAdapter.start();
             if (hostAdapter.embed && !savedDraft?.batch?.pending?.length) { savedDraft = null; draftReady = true; }
             showDraftStatus();
             document.getElementById('workspace').inert = false;
