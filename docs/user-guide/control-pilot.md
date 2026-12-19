@@ -1,6 +1,6 @@
 # ControlPilot
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-19_
 
 ControlPilot brings the path from a folder of images to a usable LoRA into one workspace. Start with your dataset, prepare captions, choose a training profile, and bring the result into ComfyUI. Models, service controls, and detailed logs remain close when you need them.
 
@@ -11,6 +11,8 @@ Open ControlPilot through your pod's exposed port `7878`, or visit `http://local
 The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. Expand **Hardware details** for more readings or **Scheduled shutdown** to set a timer.
 
 To make an image, open **Generate**, choose an installed SDXL, SD 1.5 or FLUX.1 base model, enter a prompt and optionally add LoRAs. If ComfyUI is stopped, choose **Start ComfyUI**. Results stay in Generate history until you choose **Save to Gallery**. For other model families or a custom workflow, choose **Open ComfyUI**.
+
+If a downloaded LoRA appears in **LoRAs** but not in **Generate**, check its model family. Generate filters out incompatible LoRAs. It recognizes FLUX.2 when the file metadata identifies it, but cannot run it. Use a matching FLUX.2 base model and workflow in ComfyUI.
 
 Open **Datasets** to prepare training images, **LoRAs** to manage training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
 
@@ -34,7 +36,7 @@ If a status source becomes unavailable, its last known jobs remain visible with 
 
 Datasets accepts ZIP archives containing images and optional matching captions. A saved collection shows real image previews, its image count, and how many images have a matching nonempty caption file. Coverage is a useful starting signal; it does not assess whether those captions describe the images well.
 
-Open a dataset to work through **Images** and **Captions**. Choose **Use in a new LoRA** to start training setup with that dataset selected.
+Open a dataset to work through **Images** and **Captions**. Choose **Use in a new LoRA** to start training setup with that dataset selected. In **Captions**, wait for **All changes saved** before leaving. If you see **Not saved**, check the message and choose **Retry**.
 
 Use **Check quality** to inspect unreadable images, exact duplicates, small images and missing or empty captions before training. The report leaves your files unchanged and links to the affected images. A complete caption count still needs your review: file checks cannot judge whether the descriptions are useful.
 

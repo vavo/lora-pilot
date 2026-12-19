@@ -247,6 +247,8 @@ The UI requires human contact-sheet confirmation before calling `finish` and sen
 | `DELETE` | `/api/datasets/{name}` | Deletes dataset + best-effort zip cleanup |
 | `PATCH` | `/api/datasets/{name}` | Body: `{"name":"new_name"}` |
 | `GET` | `/api/tagpilot/load` | Query: required `name`, optional `offset` and `limit`; returns base64 files |
+| `POST` | `/api/tagpilot/caption` | Embedded autosave. JSON strings `dataset`, `image` and `text`. Blank text removes the caption. Returns 409 if training is using the dataset. |
+| `GET` | `/api/tagpilot/captioner` | Local captioner status: `installed`, `downloading` and `text`. |
 | `POST` | `/api/tagpilot/save` | Query `name` + multipart `file` |
 | `POST` | `/api/tagpilot/save-item` | Required query `name` plus multipart fields below |
 | `GET` | `/api/tagpilot/providers` | Provider status for local Qwen3-VL/Gemini/Grok/OpenAI; local configured means weights are installed; does not expose secret values |
