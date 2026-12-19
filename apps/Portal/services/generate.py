@@ -32,7 +32,7 @@ from .training_runs import now, under, write_json
 
 log = logging.getLogger(__name__)
 FAMILIES = ('sdxl', 'sd15', 'flux1')
-FAMILY_LABELS = {'sdxl': 'SDXL', 'sd15': 'SD 1.5', 'flux1': 'FLUX.1', 'sd35_medium': 'SD 3.5', 'sd35_large': 'SD 3.5',
+FAMILY_LABELS = {'sdxl': 'SDXL', 'sd15': 'SD 1.5', 'flux1': 'FLUX.1', 'flux2': 'FLUX.2', 'sd35_medium': 'SD 3.5', 'sd35_large': 'SD 3.5',
                  'lumina2': 'Lumina 2', 'anima': 'Anima', 'hunyuan_image21': 'HunyuanImage 2.1'}
 ACTIVE = {'submitting', 'queued', 'running', 'stopping'}
 HISTORY_LIMIT = 200
@@ -126,6 +126,8 @@ def safetensors_metadata(path):
 
 def lora_family(metadata, keys):
     text = ' '.join(str(metadata.get(key, '')) for key in ('modelspec.architecture', 'ss_base_model_version')).lower()
+    if 'flux2' in re.sub(r'[-._]', '', text):  # AI Toolkit writes flux2, musubi-tuner flux_2_dev and Flux.2-dev.
+        return 'flux2'
     for marker, family in (('flux', 'flux1'), ('stable-diffusion-xl', 'sdxl'), ('sdxl', 'sdxl'), ('sd3', 'sd35_medium'),
                            ('stable-diffusion-v1', 'sd15'), ('sd_v1', 'sd15'), ('lumina', 'lumina2'),
                            ('hunyuan', 'hunyuan_image21')):
