@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import contextmanager
 import json
+import os
 import subprocess
 import threading
 import unittest
@@ -115,6 +116,18 @@ class LockForkTests(Workspace):
             self.store.close()
             self.store.claim()
         # A real second owner is still refused at once.
+        with self.assertRaises(BlockingIOError):
+            Store(self.root).claim()
+
+    def test_forked_child_close_keeps_parent_owner_lock(self):
+        self.store.claim()
+        pid = os.fork()
+        if pid == 0:
+            try:
+                self.store.close()
+            finally:
+                os._exit(0)
+        os.waitpid(pid, 0)
         with self.assertRaises(BlockingIOError):
             Store(self.root).claim()
 
