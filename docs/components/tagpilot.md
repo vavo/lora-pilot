@@ -1,6 +1,6 @@
 # Caption images with TagPilot
 
-_Last updated: 2026-10-30_
+_Last updated: 2026-12-19_
 
 A training image tells the model what something looks like. Its caption helps explain what it is looking at. TagPilot brings those two parts together, so you can move from a folder of photos to a dataset you understand and trust.
 
@@ -10,7 +10,9 @@ In **Datasets**, open a dataset and choose **Captions** to edit its images and a
 
 Choose **Add photos** to select PNG, JPEG, or WebP images. You can include matching `.txt` files in the same selection; `portrait.jpg` and `portrait.txt` belong together. **Import dataset ZIP** adds an existing collection with its text files. Both actions add to the current session and skip images whose contents are already present.
 
-Opening a dataset from ControlPilot’s Datasets page loads its saved images and annotations. The direct equivalent is `/tagpilot/?dataset=1_my_dataset`. Files remain in the browser while you edit, and changes reach your workspace only when you choose **Save to workspace**.
+In a dataset or LoRA’s **Captions** step, TagPilot saves each caption to the workspace after you pause typing. Wait for **All changes saved**. If a save fails, correct the problem shown and choose **Retry**. A warning can refer to another dataset you edited in the same session.
+
+In the full editor, open a saved dataset with a URL such as `/tagpilot/?dataset=1_my_dataset`. Edits stay in the browser until you choose **Save to workspace**. Use this editor to crop images or export a ZIP.
 
 The editor displays **50 images per page**. Page controls show the visible range and total image count. Moving between pages preserves your edits. Tag all, Caption all, trigger-word changes, the dataset tag viewer, saving, and exporting always operate on the complete collection.
 
@@ -52,11 +54,11 @@ The **Dataset name** determines the ZIP filename and workspace save destination.
 
 Changing the name before saving creates or updates that destination. It does not rename or remove a previously saved folder. Use the Datasets page when you need to manage the saved folder itself.
 
-On plain HTTP outside localhost, you can start captioning right away. Browser drafts are off. Choose **Save to workspace** or **Export ZIP** before leaving the page.
+On plain HTTP outside localhost, browser drafts are off. The **Captions** step still saves captions to the workspace. In the full editor, choose **Save to workspace** or **Export ZIP** before leaving.
 
-On HTTPS or localhost, TagPilot keeps one recovery draft in this browser, including images, edits and unfinished batch work. Wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch; fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
+On HTTPS or localhost, the full editor and the embedded **Captions** step keep separate browser drafts. The embedded editor keeps a draft only for unfinished batches and removes it when you finish or discard the batch. The full editor also keeps your images and edits. Wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch; fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
 
-Recovery is local to this browser and ControlPilot address. Captioning stops when you close the page. Only one TagPilot tab can own the draft. Storage failures are shown and stop a batch before another image starts. **Continue without recovery** explicitly switches to a page-only session if storage is unavailable; keep that page open until you save or export. Clearing site data, private browsing, or moving to a different pod address can lose the draft. **Save to workspace** or **Export ZIP** remains the durable handoff; browser drafts never replace saved dataset files automatically.
+Recovery is local to this browser and ControlPilot address. Captioning stops when you close the page. Only one tab can own each draft at a time. Storage failures are shown and stop a batch before another image starts. **Continue without recovery** explicitly switches to a page-only session if storage is unavailable; keep that page open until you save or export. Clearing site data, private browsing, or moving to a different pod address can lose the draft. **Save to workspace** or **Export ZIP** remains the durable handoff; browser drafts never replace saved dataset files automatically.
 
 Inside ControlPilot, **Save & open guided training** saves first and opens the same dataset in training only after success. Every image must have a caption or tags beyond the trigger word. Generated datasets retain `generation.json`, including the original generation record and preparation metadata for the edited trigger and annotation modes, in both the workspace and ZIP. Returning through the builder reopens these saved edits; it does not regenerate captions.
 
