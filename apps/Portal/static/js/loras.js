@@ -7,7 +7,7 @@
 
   // ---- Pure helpers (exported for tests as window.lorasLogic) ----
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const FAMILY_LABELS = {sdxl: "SDXL", sd15: "SD 1.5", flux1: "FLUX.1", sd35_medium: "SD 3.5 Medium", sd35_large: "SD 3.5 Large", anima: "Anima", lumina2: "Lumina-Image 2.0", hunyuan_image21: "HunyuanImage 2.1"};
+  const FAMILY_LABELS = {sdxl: "SDXL", sd15: "SD 1.5", flux1: "FLUX.1", flux2: "FLUX.2", sd35_medium: "SD 3.5 Medium", sd35_large: "SD 3.5 Large", anima: "Anima", lumina2: "Lumina-Image 2.0", hunyuan_image21: "HunyuanImage 2.1"};
   const familyLabel = lora => lora.family ? FAMILY_LABELS[lora.family] || lora.family : "";
   function metaParts(lora) {
     const parts = [];
