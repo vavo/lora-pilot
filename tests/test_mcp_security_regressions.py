@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import contextmanager
 import json
+import subprocess
 import threading
 import unittest
 import uuid
@@ -93,6 +94,29 @@ class LedgerCapacityTests(Workspace):
             with self.store.transaction() as data:
                 data['plans'].clear()
             self.assertEqual(len(self.store.read()['operations']), 1)
+
+
+class LockForkTests(Workspace):
+    def test_store_locks_survive_concurrent_subprocess_forks(self):
+        # A forked child shares the lock's open file until it execs; close alone leaves it locked.
+        stop = threading.Event()
+
+        def spawn():
+            while not stop.is_set():
+                subprocess.run(['true'], check=False)
+
+        thread = threading.Thread(target=spawn, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(stop.set)
+        for _ in range(1500):
+            with self.store.transaction():
+                pass
+            self.store.close()
+            self.store.claim()
+        # A real second owner is still refused at once.
+        with self.assertRaises(BlockingIOError):
+            Store(self.root).claim()
 
 
 class ResourceSchedulingTests(Workspace):

@@ -23,6 +23,14 @@ CONTROL_RESERVE_BYTES = 64 * 1024
 MAX_OPERATIONS = 2048
 
 
+def release(fd):
+    # A child forked by another thread shares the lock until it execs; only an unlock frees it.
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 class Store:
     def __init__(self, workspace, clock=time.time):
         self.files = Files(workspace)
@@ -105,7 +113,7 @@ class Store:
     @contextmanager
     def transaction(self, create=False, control=False):
         with self.lock, self.ledger.directory(ROOT, private=True) as directory:
-            fd = os.open('state.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+            fd = os.open('state.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
             try:
                 info = os.fstat(fd)
                 import stat
@@ -138,14 +146,14 @@ class Store:
                 if encoded != original:
                     self.ledger.write(ROOT + '/state.json', encoded, replace=bool(original != b'{}'))
             finally:
-                os.close(fd)
+                release(fd)
 
     def claim(self):
         with self.lock:
             if self.owner is not None:
                 return
             with self.ledger.directory(ROOT, private=True) as directory:
-                fd = os.open('owner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+                fd = os.open('owner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
             try:
                 import stat
                 info = os.fstat(fd)
@@ -162,13 +170,13 @@ class Store:
                             op['state'] = 'unknown'
             except Exception:
                 self.owner = None
-                os.close(fd)
+                release(fd)
                 raise
 
     def close(self):
         with self.lock:
             if self.owner is not None:
-                os.close(self.owner)
+                release(self.owner)
                 self.owner = None
 
     def audit(self, data, action, principal='owner', object_id=None):
