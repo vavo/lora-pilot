@@ -176,12 +176,29 @@ class GenerateTests(unittest.TestCase):
                        dict(family='sd35_large')]:
             with self.subTest(values=values):
                 body = {**dict(family='sdxl', base_model='realvisxl-v5', prompt='a portrait'), **values}
-                self.assertEqual(self.client.post('/api/generate/jobs', json=body).status_code, 422)
+                self.assertEqual(self.client.post("/api/generate/jobs", json=body).status_code, 400)
         self.assertEqual(self.submit(base_model='sdxl-base').status_code, 400)  # Not installed.
         self.assertEqual(self.submit(sampler='not-a-sampler').status_code, 400)
         self.assertEqual(self.submit(loras=[dict(name='../outside.safetensors')]).status_code, 400)
         self.assertEqual(self.submit(loras=[dict(name='style.safetensors'), dict(name='style.safetensors')]).status_code, 400)
         self.assertEqual(self.comfy.prompts, {})
+
+    def test_defaults_and_custom_sizes(self):
+        sdxl = self.submit().json()['request']
+        self.assertEqual((sdxl['cfg'], sdxl['sampler'], sdxl['scheduler']), (4.5, 'euler_ancestral', 'karras'))
+        flux = self.submit(family='flux1', base_model='flux1-dev').json()['request']
+        self.assertEqual((flux['sampler'], flux['scheduler']), ('euler', 'simple'))
+        self.assertEqual(self.submit(width=320, height=1984).status_code, 200)
+        for values in [dict(width=192), dict(width=2112), dict(width=1000), dict(width='wide'), dict(height=None, width=[1]), dict(cfg='x')]:
+            with self.subTest(values=values):
+                self.assertEqual(self.submit(**values).status_code, 400)
+        sd15 = self.submit(family='sd15', base_model='sd15-base').json()['request']
+        self.assertEqual((sd15['cfg'], sd15['sampler'], sd15['scheduler']), (4.5, 'euler_ancestral', 'karras'))
+        for path in ('/api/generate/jobs', '/api/generate/workflow'):
+            for kwargs in (dict(json=['not', 'an', 'object']), dict(json=None), dict(content=b'{bad', headers={'content-type': 'application/json'}),
+                           dict(content=b'', headers={'content-type': 'application/json'})):
+                with self.subTest(path=path, kwargs=kwargs):
+                    self.assertEqual(self.client.post(path, **kwargs).status_code, 400)
 
     def test_a_lora_of_another_family_is_refused_and_an_unknown_one_warns(self):
         response = self.submit(loras=[dict(name='flux.safetensors')])
