@@ -227,7 +227,7 @@ html:not(.host) [data-host-only], html:not(.embed) .embed-only { display: none; 
 html.embed body { background: transparent; font-size: 14px; }
 html.embed .workspace, html.embed .settings-page { max-width: none; padding: 0; }
 html.embed .settings-page { padding-bottom: 24px; }
-html.embed .page-header, html.embed .preparation-steps, html.embed .dataset-details, html.embed .toolbar, html.embed .import-hint,
+html.embed .workspace .page-header, html.embed .preparation-steps, html.embed .dataset-details, html.embed .toolbar, html.embed .import-hint,
 html.embed #tag-viewer-section, html.embed .workspace-footer .hint { display: none; }
 html.embed .embed-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 14px; }
 html.embed .embed-head > div:last-child { display: flex; gap: 10px; }
@@ -581,8 +581,9 @@ html.embed .draft-recovery.quiet { display: none; }
                     Defaults for tagging, captioning and cropping.
                 </p>
             </div>
-            <button type="button" id="closeSettings" class="">
-                Close
+            <button type="button" id="closeSettings" class="icon-button" aria-label="Close settings" title="Close (Esc)">
+                <span class="icon" aria-hidden="true" style="--icon:var(--i-x)">
+                </span>
             </button>
         </header>
         <div class="settings-columns">
@@ -2150,7 +2151,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             if (isTagModel(saved)) return saved;
             const legacy = localStorage.getItem('selectedModel');
             if (isTagModel(legacy)) return legacy;
-            return 'gemini';
+            return 'deepdanbooru';
         }
 
         function getSavedCaptionModel() {

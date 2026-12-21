@@ -8,7 +8,7 @@ window.loraPhotosStage = function (core) {
   const ICON = {
     plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>', edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'};
-  const sizeBadge = n => n < MIN ? {tone: "warn", text: `Add ${MIN - n}+ more`} : n < 20 ? {tone: "", text: `${n} images · 20–40 is best`} : {tone: "ok", text: "Good size"};
+  const sizeBadge = (n, own) => n < MIN ? {tone: "warn", text: `Add ${MIN - n}+ more`} : n < 20 ? {tone: "", text: own ? "20–40 is best" : `${n} images · 20–40 is best`} : {tone: "ok", text: "Good size"};
   const enc = encodeURIComponent;
 
   // An empty dataset for a LoRA, named from the LoRA, linked to it. Returns {name, item}. A name in use gets _2, _3 …
@@ -58,7 +58,7 @@ window.loraPhotosStage = function (core) {
     const nextLink = (step, text, cls = "btn primary") => h("a", {class: cls, href: nextHref(step), text, on: o.open ? {click: event => { if (o.open(step)) event.preventDefault(); }} : {}});
     const changed = () => (o.changed ? o.changed() : core.refresh()).catch(() => {});
     const keyOf = () => o.key ? o.key() : `${F().captionsDone(page.item)}:${F().uncaptioned(page.item)}`;
-    const S = {images: null, used: null, usedError: "", mode: "", error: "", seq: 0, adding: false, removing: new Set(), busy: "", actionError: "", waitNote: "", rejected: [], showAll: false, key: "", drag: false};
+    const S = {images: null, used: null, usedError: "", mode: "", error: "", seq: 0, adding: false, removing: new Set(), asking: new Set(), editing: null, busy: "", actionError: "", waitNote: "", rejected: [], showAll: false, key: "", drag: false};
     let dead = false;
     const live = () => !dead && cur() === page && page.screen.active && page.item.id === loraId;
     const base = `/api/datasets/${enc(name)}/images`;
@@ -111,8 +111,14 @@ window.loraPhotosStage = function (core) {
       if (added) changed();
     }
     async function remove(file) {
-      if (S.removing.has(file) || S.mode !== "photos") return;
+      if (S.removing.has(file) || S.asking.has(file)) return;
       if (S.adding) { waitNote(); return; }
+      // Outside edit mode a photo leaves at once. A dataset that other LoRAs use (or that is not known yet) asks first, as Edit dataset does.
+      if (S.mode !== "photos" && (others().length || !S.used)) {
+        S.asking.add(file);
+        try { await edit(); } finally { S.asking.delete(file); }
+        if (!live() || S.mode !== "photos") return;
+      }
       S.removing.add(file); S.actionError = ""; draw();
       try {
         await page.screen.json(`${base}?file=${enc(file)}`, {method: "DELETE"});
@@ -121,11 +127,13 @@ window.loraPhotosStage = function (core) {
         S.images = S.images.filter(x => x.file !== file);
         S.removing.delete(file);
         // Focus moves to the next photo's remove button, else the one before it, else the add tile.
-        draw(S.images[at] ? `lw-rm-${at}` : S.images[at - 1] ? `lw-rm-${at - 1}` : "lw-add-tile");
+        draw(S.images[at] ? `lw-rm-${at}` : S.images[at - 1] ? `lw-rm-${at - 1}` : "lw-edit");
         changed();
       } catch (error) { if (!live()) return; S.removing.delete(file); S.actionError = `“${file}” was not removed. ${page.sh.errorText(error)}`; draw(); }
     }
-    async function edit() {
+    // One choice dialog at a time: a second click while it is open waits for the same answer.
+    function edit() { return S.editing || (S.editing = editNow().finally(() => { S.editing = null; })); }
+    async function editNow() {
       if (S.busy) return;
       const others_ = others();
       if (others_.length || !S.used) {
@@ -148,7 +156,7 @@ window.loraPhotosStage = function (core) {
       S.mode = "photos"; draw("lw-add");
     }
 
-    function badge(n) { const b = sizeBadge(n); return h("span", {class: `lp-status ${b.tone}`.trim(), text: b.text}); }
+    function badge(n) { const b = sizeBadge(n, !!o.next); return h("span", {class: `lp-status ${b.tone}`.trim(), text: b.text}); }
     function notices() {
       return [S.usedError ? h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "Could not tell if other LoRAs use this dataset."}), h("p", {text: `${S.usedError} Edit asks first until it loads.`}),
           h("button", {type: "button", class: "btn", id: "lw-photos-retry", text: "Try again", on: {click: load}})) : null,
@@ -159,15 +167,16 @@ window.loraPhotosStage = function (core) {
           h("button", {type: "button", class: "btn lp-quiet", text: "Dismiss", on: {click: () => { S.rejected = []; draw("lw-add"); }}})) : null];
     }
     function tile(x, i, photos) {
-      const rm = photos ? h("button", {type: "button", class: "lw-x", id: `lw-rm-${i}`, "data-file": x.file, "aria-label": `Remove photo ${i + 1}`, "aria-disabled": S.removing.has(x.file) ? "true" : null, on: {click: () => remove(x.file)}}, svg(ICON.x)) : null;
+      const rm = h("button", {type: "button", class: "lw-x", id: `lw-rm-${i}`, "data-file": photos ? x.file : null, "aria-label": `Remove photo ${i + 1}`, "aria-disabled": S.removing.has(x.file) ? "true" : null, on: {click: () => remove(x.file)}}, svg(ICON.x));
       return h("div", {class: `lw-tile${S.removing.has(x.file) ? " is-out" : ""}`, id: `lw-tile-${i}`, tabindex: photos ? null : "-1", "data-file": x.file, title: x.file},
         h("div", {class: "lw-im"}, h("img", {src: previewUrl(name, x.file), alt: `Photo ${i + 1}`, loading: "lazy"}), !photos && x.captioned ? h("span", {class: "tk", title: "Captioned"}, svg(ICON.check)) : null, rm),
         h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: String(i + 1)})));
     }
     function line() {
       const parts = window.loraFlowLogic.usedParts(others());
-      return h("div", {class: "lw-libq"}, svg(ICON.db), h("strong", {text: dsLabel(name), title: dsLabel(name)}),
-        parts.length ? h("span", {}, "· also used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : null,
+      // The dataset page shows the name and who uses it in its head: its line keeps only the actions.
+      return h("div", {class: "lw-libq"}, o.next ? null : svg(ICON.db), o.next ? null : h("strong", {text: dsLabel(name), title: dsLabel(name)}),
+        parts.length && !o.next ? h("span", {}, "· also used by ", parts.map(p => typeof p === "string" ? p : h("a", {href: `#loras/${p.id}`, text: p.name}))) : null,
         h("span", {class: "lw-sp"}),
         o.onChange ? h("button", {type: "button", class: "btn lp-quiet", text: "Change dataset", on: {click: o.onChange}}) : null,
         S.mode === "done" ? h("button", {type: "button", class: "btn lp-quiet", id: "lw-edit", "aria-disabled": S.busy ? "true" : null, on: {click: edit}}, svg(ICON.edit), h("span", {text: S.busy ? "Copying…" : "Edit dataset"})) : null);
@@ -190,8 +199,10 @@ window.loraPhotosStage = function (core) {
         // On the LoRA page, Captions and Runs stay locked below 10 images. The way on is to add photos, never a link that loops back.
         const few = !o.next && n > 0 && n < MIN && !F().hadRuns(page.item);
         const more = h("button", {type: "button", class: "btn primary", id: "lw-add-more", text: `Add ${MIN - n} more`, on: {click: edit}});
-        head = h("div", {class: "lw-shead"}, h("span", {class: `lp-status ${n ? "ok" : "warn"}`, text: n ? `${n} kept` : "No photos"}), badge(n), h("span", {class: "lw-sp"}),
-          few ? more : n ? nextLink(done ? "train" : "captions", done ? o.trainText || "Go to Runs" : `Caption ${plural(un, "image", "images")}`) : null);
+        // The dataset page shows the counts and "Use in a new LoRA" in its head: the grid repeats neither.
+        const own = !!o.next;
+        head = h("div", {class: "lw-shead"}, own && n ? null : h("span", {class: `lp-status ${n ? "ok" : "warn"}`, text: n ? `${n} kept` : "No photos"}), badge(n), h("span", {class: "lw-sp"}),
+          few ? more : n && !(own && done) ? nextLink(done ? "train" : "captions", done ? o.trainText || "Go to Runs" : `Caption ${plural(un, "image", "images")}`) : null);
       }
       const tiles = shown.map((x, i) => tile(x, i, photos));
       if (photos) tiles.push(h("button", {type: "button", class: "lw-tile q lw-addt", id: "lw-add-tile", "aria-label": "Add photos", "aria-disabled": working() ? "true" : null, on: {click: () => { if (working()) waitNote(); else input.click(); }}},
@@ -210,7 +221,7 @@ window.loraPhotosStage = function (core) {
       S.key = keyOf();
       if (!working()) S.waitNote = "";
       fill(el, input, body());
-      const want = focusId || spot, target = want ? document.getElementById(want) || (focusId ? document.getElementById("lw-add-tile") : null) : null;
+      const want = focusId || spot, target = want ? document.getElementById(want) || (focusId ? document.getElementById("lw-add-tile") || document.getElementById("lw-edit") : null) : null;
       target?.focus({preventScroll: true});
     }
     draw();

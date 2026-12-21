@@ -196,7 +196,7 @@ test('rename in flight then the page is left: a late answer does not navigate', 
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const patch = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; assert.ok(patch);
   B.dp.hide();
   answer(patch, {new_path: '/workspace/datasets/1_new'}); await settle();
@@ -207,7 +207,7 @@ test('rename failing keeps the typed name', async () => {
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'typed';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; p.done = true; p.reject(new Error('exists')); await settle();
   assert.match(text(B), /exists/);
   assert.equal(find(B, n => n.tagName === 'INPUT').value, 'typed');
@@ -217,7 +217,7 @@ test('double click on Save name sends one PATCH', async () => {
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  const b = button(B, 'Save name'); b.click(); b.click(); await settle();
+  const b = find(B, n => n.tagName === 'INPUT'); b.dispatch('keydown', {key: 'Enter'}); b.dispatch('keydown', {key: 'Enter'}); await settle();
   assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 1);
 });
 

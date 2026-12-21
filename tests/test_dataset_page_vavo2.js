@@ -155,9 +155,9 @@ test('rename failing then Save again sends a second PATCH (busy flag is released
   find(B, n => n.id === 'dp-more').click(); await settle();
   find(B, n => n.getAttribute?.('role') === 'menuitem' && /Rename/.test(n.textContent)).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; p.done = true; p.reject(new Error('exists')); await settle();
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 1);
 });
 
@@ -166,7 +166,7 @@ test('rename to a name the page cannot open (new_path "/x/a b/") shows an error 
   find(B, n => n.id === 'dp-more').click(); await settle();
   find(B, n => n.getAttribute?.('role') === 'menuitem' && /Rename/.test(n.textContent)).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/..'}); await settle();
   assert.deepEqual(B.went, []); assert.match(text(B), /new name was not sent back/);
 });
