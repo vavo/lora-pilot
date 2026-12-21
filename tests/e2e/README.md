@@ -1,0 +1,43 @@
+# Browser tests of user paths
+
+These tests click through ControlPilot in a real Chromium, as a user does. Each test is one user path from start to end.
+
+| Test | Path |
+|---|---|
+| `test_fresh_box_generate.py` | A fresh box → get a base model → generate an image → find it in the Gallery |
+
+## Run them
+
+```sh
+python3 -m pip install playwright==1.63.0
+python3 -m playwright install chromium
+python3 -m unittest discover -s tests/e2e -t tests/e2e
+```
+
+The normal `python3 -m unittest discover -s tests` run does not include these tests. CI runs them as a separate step.
+
+## What is real and what is fake
+
+The tests start the real ControlPilot app from this checkout, with an empty workspace in a temp folder. `fakes/app.py` replaces the parts that need a GPU or the network:
+
+- **ComfyUI:** `fakes/fake_comfy.py` follows the real HTTP and websocket contracts. It writes flat-colour PNGs with the API graph in a `prompt` text chunk, like the real `SaveImage`.
+- **Model downloads:** a pull writes an empty sparse file of the catalog size.
+- **`supervisorctl` and `nvidia-smi`:** small shell stubs. All services report RUNNING.
+
+The fakes do not prove image quality, real downloads or GPU memory use.
+
+## Run them against a real box
+
+Set `LP_E2E_BASE_URL` to a running LoRA Pilot, for example a test pod:
+
+```sh
+LP_E2E_BASE_URL=http://<pod-address>:7878 python3 -m unittest discover -s tests/e2e -t tests/e2e
+```
+
+When the box has a ControlPilot password, also set `LP_E2E_PASSWORD`. Then nothing local starts. The tests download models, generate images and train on that box, so use a test pod only. A step that needs a fake skips itself.
+
+## Other switches
+
+- `LP_E2E_HEADED=1` shows the browser.
+- `LP_E2E_KEEP=1` keeps the temp workspace and prints its path.
+- On a failure, a screenshot and the server log go to `/tmp/lp-e2e-artifacts` (`LP_E2E_ARTIFACTS`). CI keeps them as the `e2e-artifacts` artifact.

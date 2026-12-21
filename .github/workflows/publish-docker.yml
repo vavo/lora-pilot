@@ -59,6 +59,18 @@ jobs:
           python3 -m pip install fastapi==0.139.2 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
           python3 -m unittest discover -s tests
       - run: node --test tests/test_*.js
+      - name: Browser tests of user paths (fake services)
+        run: |
+          python3 -m pip install playwright==1.63.0
+          python3 -m playwright install --with-deps --only-shell chromium
+          python3 -m unittest discover -s tests/e2e -t tests/e2e
+      - name: Keep browser test screenshots and server logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: /tmp/lp-e2e-artifacts
+          if-no-files-found: ignore
 
   publish:
     needs: validate

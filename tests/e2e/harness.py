@@ -8,6 +8,7 @@ real ComfyUI). Nothing local starts and nothing is seeded. The tests then make r
 trainings on that box, so use it only on a test pod.
 
 Other switches:
+- LP_E2E_PASSWORD: the ControlPilot password of the box at LP_E2E_BASE_URL, when it has one.
 - LP_E2E_HEADED=1 shows the browser.
 - LP_E2E_KEEP=1 keeps the temp workspace and prints its path.
 - On a failure, a screenshot and the server log go to $LP_E2E_ARTIFACTS (default /tmp/lp-e2e-artifacts).
@@ -134,7 +135,11 @@ class BrowserTest(unittest.TestCase):
         else:
             cls.base_url = BASE_URL
         cls.pw = sync_playwright().start()
-        cls.browser = cls.pw.chromium.launch(headless=os.environ.get('LP_E2E_HEADED') != '1')
+        # Keep the Chromium sandbox on. GitHub's Ubuntu runners block the user namespaces that it needs,
+        # so CI (a throwaway VM that opens only this app) uses the headless shell without it.
+        ci = os.environ.get('CI') == 'true'
+        cls.browser = cls.pw.chromium.launch(headless=os.environ.get('LP_E2E_HEADED') != '1',
+                                             channel=None if ci else 'chromium', chromium_sandbox=not ci)
 
     @classmethod
     def tearDownClass(cls):
@@ -147,6 +152,11 @@ class BrowserTest(unittest.TestCase):
     def setUp(self):
         self.context = self.browser.new_context(base_url=self.base_url, viewport={'width': 1440, 'height': 900})
         self.context.set_default_timeout(15_000)
+        password = os.environ.get('LP_E2E_PASSWORD')
+        if password and not self.local:
+            # A real box with a ControlPilot password: log in once; the session cookie stays in this context.
+            answer = self.context.request.post('/api/settings/auth/login', data={'password': password})
+            self.assertTrue(answer.ok, f'Login to {self.base_url} failed: {answer.status}')
         self.page = self.context.new_page()
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
