@@ -1,7 +1,7 @@
-<link rel="stylesheet" href="/css/settings.css?v=20261214b" />
+<link rel="stylesheet" href="/css/settings.css?v=20261221a" />
 <div class="set-page">
   <a id="settings-back-models" class="journey-link settings-return" href="#models" hidden>Back to Models</a>
-  <header class="set-ph"><h1>Settings</h1><p>Only what you might need to change.</p></header>
+  <header class="set-ph"><h1>Settings</h1></header>
   <div class="settings-tabs" role="tablist" aria-label="Settings categories">
     <button id="settings-tab-general" role="tab" aria-controls="settings-panel-general" aria-selected="true" tabindex="0" type="button">General</button>
     <button id="settings-tab-storage" role="tab" aria-controls="settings-panel-storage" aria-selected="false" tabindex="-1" type="button">Storage</button>
@@ -14,7 +14,7 @@
 
   <section id="settings-panel-general" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-general">
     <section class="settings-card">
-      <div class="settings-head"><h2>Theme<span class="tipw"><button type="button" class="tip" aria-label="About Theme" aria-describedby="tip-theme"></button><span class="tipp" id="tip-theme" role="tooltip">Light and dark are both full designs. “Follow system” switches with your computer’s setting. The same choice sits in the top bar.</span></span></h2><p>Pick what suits the room. It is remembered in this browser.</p></div>
+      <div class="settings-head"><h2>Theme<span class="tipw"><button type="button" class="tip" aria-label="About Theme" aria-describedby="tip-theme"></button><span class="tipp" id="tip-theme" role="tooltip">Light and dark are both full designs. “Follow system” switches with your computer’s setting. The same choice sits in the top bar.</span></span></h2></div>
       <fieldset class="settings-themes"><legend class="sr-only">Theme</legend><div class="settings-seg">
         <label><input type="radio" name="settings-theme" value="light" /><span>Light</span></label>
         <label><input type="radio" name="settings-theme" value="dark" /><span>Dark</span></label>
@@ -23,36 +23,33 @@
     </section>
     <section class="settings-card settings-toggles">
       <div class="settings-toggle-row">
-        <div class="settings-toggle-copy"><label for="settings-sidebar-compact">Compact sidebar</label><span class="tipw"><button type="button" class="tip" aria-label="About Compact sidebar" aria-describedby="tip-compact"></button><span class="tipp" id="tip-compact" role="tooltip">Shows only icons in the sidebar. It gives your work more room. You can switch back at any time.</span></span><p>Show only icons in the sidebar.</p></div>
+        <div class="settings-toggle-copy"><label for="settings-sidebar-compact">Compact sidebar</label><span class="tipw"><button type="button" class="tip" aria-label="About Compact sidebar" aria-describedby="tip-compact"></button><span class="tipp" id="tip-compact" role="tooltip">Shows only icons in the sidebar. It gives your work more room. You can switch back at any time.</span></span></div>
         <input id="settings-sidebar-compact" class="svc-switch" type="checkbox" role="switch" />
       </div>
       <div class="settings-toggle-row">
-        <div class="settings-toggle-copy"><label for="settings-start-model">Starting base model</label><span class="tipw"><button type="button" class="tip" aria-label="About Starting base model" aria-describedby="tip-start-model"></button><span class="tipp" id="tip-start-model" role="tooltip">The model Generate picks for you the first time. You can still change it in Generate under Advanced.</span></span><p id="settings-start-model-note">Used when you open Generate and haven't chosen another.</p></div>
+        <div class="settings-toggle-copy"><label for="settings-start-model">Starting base model</label><span class="tipw"><button type="button" class="tip" aria-label="About Starting base model" aria-describedby="tip-start-model"></button><span class="tipp" id="tip-start-model" role="tooltip">The model Generate picks for you the first time. You can still change it in Generate under Advanced.</span></span><p id="settings-start-model-note"></p></div>
         <select id="settings-start-model" class="select"><option value="">Automatic</option></select>
       </div>
       <div class="settings-toggle-row">
-        <div class="settings-toggle-copy"><label for="settings-notifications-bubble">Job notices in the status bar</label><span class="tipw"><button type="button" class="tip" aria-label="About job notices" aria-describedby="tip-notices"></button><span class="tipp" id="tip-notices" role="tooltip">A short note appears in the status bar when a job ends. The jobs tray keeps every notice.</span></span><p>Show a short notice when a job finishes.</p></div>
+        <div class="settings-toggle-copy"><label for="settings-notifications-bubble">Job notices in the status bar</label><span class="tipw"><button type="button" class="tip" aria-label="About job notices" aria-describedby="tip-notices"></button><span class="tipp" id="tip-notices" role="tooltip">A short note appears in the status bar when a job ends. The jobs tray keeps every notice.</span></span></div>
         <input id="settings-notifications-bubble" class="svc-switch" type="checkbox" role="switch" checked />
       </div>
       <div class="settings-toggle-row">
-        <div class="settings-toggle-copy"><label for="settings-copilot-bubble">Copilot button</label><span class="tipw"><button type="button" class="tip" aria-label="About the Copilot button" aria-describedby="tip-copilot-btn"></button><span class="tipp" id="tip-copilot-btn" role="tooltip">Shows or hides the Copilot chat button in the status bar.</span></span><p>Show the Copilot chat button in the status bar.</p></div>
+        <div class="settings-toggle-copy"><label for="settings-copilot-bubble">Copilot button</label><span class="tipw"><button type="button" class="tip" aria-label="About the Copilot button" aria-describedby="tip-copilot-btn"></button><span class="tipp" id="tip-copilot-btn" role="tooltip">Shows or hides the Copilot chat button in the status bar.</span></span></div>
         <input id="settings-copilot-bubble" class="svc-switch" type="checkbox" role="switch" checked />
       </div>
       <div class="settings-toggle-row">
-        <div class="settings-toggle-copy"><label for="settings-copilot-allow-urls">Copilot: allow all URLs by default</label><span class="tipw"><button type="button" class="tip" aria-label="About Copilot links" aria-describedby="tip-copilot-urls"></button><span class="tipp" id="tip-copilot-urls" role="tooltip">When on, Copilot can open any web address without asking you first. Leave it off if you are not sure.</span></span><p>Let Copilot open any URL without asking.</p></div>
+        <div class="settings-toggle-copy"><label for="settings-copilot-allow-urls">Copilot: allow all URLs by default</label><span class="tipw"><button type="button" class="tip" aria-label="About Copilot links" aria-describedby="tip-copilot-urls"></button><span class="tipp" id="tip-copilot-urls" role="tooltip">When on, Copilot can open any web address without asking you first. Leave it off if you are not sure.</span></span></div>
         <input id="settings-copilot-allow-urls" class="svc-switch" type="checkbox" role="switch" />
       </div>
     </section>
-    <section class="settings-card">
-      <div class="settings-head"><h2>Help icons<span class="tipw"><button type="button" class="tip" aria-label="About Help icons" aria-describedby="tip-help-icons"></button><span class="tipp" id="tip-help-icons" role="tooltip">The small (i) icons next to settings and tools. Hover, focus or tap one to read a short explanation.</span></span></h2><p>Every setting and tool has a small (i) icon. Hover it, or tap it on a phone.</p></div>
-    </section>
-    <p id="settings-ui-status" class="settings-status settings-autosave" role="status">Changes save as you make them.</p>
+    <p id="settings-ui-status" class="settings-status settings-autosave" role="status"></p>
   </section>
 
   <section id="settings-panel-storage" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-storage" hidden>
     <div id="storage-page">
       <section class="settings-card">
-        <div class="settings-head settings-head-row"><div><h2>Storage<span class="tipw"><button type="button" class="tip" aria-label="About Storage" aria-describedby="tip-storage"></button><span class="tipp" id="tip-storage" role="tooltip">Everything you make lives in /workspace. On a RunPod pod, that folder is the persistent volume and it survives a restart.</span></span></h2><p>See what uses your workspace.</p></div><button id="storage-scan" type="button" class="btn secondary">Refresh storage</button></div>
+        <div class="settings-head settings-head-row"><div><h2>Storage<span class="tipw"><button type="button" class="tip" aria-label="About Storage" aria-describedby="tip-storage"></button><span class="tipp" id="tip-storage" role="tooltip">Everything you make lives in /workspace. On a RunPod pod, that folder is the persistent volume and it survives a restart.</span></span></h2></div><button id="storage-scan" type="button" class="btn secondary">Refresh storage</button></div>
         <div class="storage-capacity-summary"><span id="storage-disk" class="settings-note"></span><div id="storage-capacity-meter" class="storage-meter" data-state="unknown" role="img" aria-label="Storage usage unavailable"><i></i></div></div>
         <p id="storage-status" class="settings-status" role="status"></p><div id="storage-error"></div>
         <details class="settings-details"><summary>How this is measured</summary><p class="settings-note">Category totals are file sizes, excluding symbolic links and duplicate hard links. Allocation comes from RunPod when available, with measured workspace usage and unknown whole-volume free space. A manually configured allocation estimates remaining space; shared filesystem totals stay hidden. Model storage may use another mount.</p></details>
@@ -64,7 +61,7 @@
       <details class="settings-card storage-fold" id="storage-fold">
         <summary><span><strong>Free up space</strong><span class="settings-note">Review private copies and checkpoints from finished runs.</span></span></summary>
         <div class="storage-fold-body">
-        <div class="settings-head"><h2>Review cleanup<span class="tipw"><button type="button" class="tip" aria-label="About cleanup" aria-describedby="tip-cleanup"></button><span class="tipp" id="tip-cleanup" role="tooltip">Nothing is selected for you. Cleanup removes only private copies and checkpoints from finished guided runs. Your original datasets stay.</span></span></h2><p>Choose individual checkpoints or the private dataset copies and training caches from finished runs. Nothing is selected automatically. Deleted checkpoints will no longer be available to download or compare from that run.</p></div>
+        <div class="settings-head"><h2>Review cleanup<span class="tipw"><button type="button" class="tip" aria-label="About cleanup" aria-describedby="tip-cleanup"></button><span class="tipp" id="tip-cleanup" role="tooltip">Nothing is selected for you. Cleanup removes only private copies, training caches and checkpoints from finished guided runs. Your original datasets stay. Removed checkpoints can no longer be downloaded or compared.</span></span></h2></div>
         <p class="settings-note">Original datasets, shared models, general application caches and run history stay protected here. Manage other outputs in <a href="#gallery" data-open-section="gallery">Gallery</a> and installed models in <a href="#models" data-open-section="models">Models</a>. Stop other workloads before cleanup.</p>
         <div class="settings-row"><div class="field"><label for="storage-search">Find cleanup items</label><input id="storage-search" type="search" class="input" placeholder="Run or checkpoint name" /></div><div class="field"><label for="storage-filter">Type</label><select id="storage-filter" class="select"><option value="">All types</option><option>Checkpoint</option><option>Dataset snapshot</option><option>Training caches</option></select></div></div>
         <p id="storage-count" class="settings-note"></p><div id="storage-items"></div>
@@ -82,22 +79,21 @@
   </section>
 
   <section id="settings-panel-keys" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-keys" hidden>
-    <p class="settings-intro">Saved keys stay on this machine and are never shown again. Enter a new value to replace one.</p>
     <section class="settings-card">
-      <div class="settings-head settings-head-row"><div><h2>Hugging Face<span class="tipw"><button type="button" class="tip" aria-label="About the Hugging Face token" aria-describedby="tip-hf"></button><span class="tipp" id="tip-hf" role="tooltip">Some models need a token to download. Create one on Hugging Face and paste it here. It stays on this machine and is never shown again.</span></span></h2><p>Download models that need an access token.</p></div><span id="settings-hf-saved" class="pill">Checking token…</span></div>
+      <div class="settings-head settings-head-row"><div><h2>Hugging Face<span class="tipw"><button type="button" class="tip" aria-label="About the Hugging Face token" aria-describedby="tip-hf"></button><span class="tipp" id="tip-hf" role="tooltip">Some models need a token to download. Create one on Hugging Face and paste it here. It stays on this machine and is never shown again.</span></span></h2></div><span id="settings-hf-saved" class="pill">Checking token…</span></div>
       <div class="field">
-        <label for="settings-hf-token">Replace token</label>
+        <label for="settings-hf-token">Token</label>
         <div class="settings-row">
-          <input id="settings-hf-token" class="input" type="password" placeholder="Enter a new token" autocomplete="off" spellcheck="false" /><button id="settings-hf-reveal" class="btn secondary" type="button" aria-pressed="false">Show</button>
+          <input id="settings-hf-token" class="input" type="password" placeholder="Enter a token" autocomplete="off" spellcheck="false" />
           <button id="settings-hf-save" class="btn primary" type="button">Save token</button>
           <button id="settings-hf-clear" class="btn secondary" type="button">Clear</button>
         </div>
-        <div class="settings-note">Leave blank to keep your saved token. <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">Manage tokens on Hugging Face</a>. Some models also need you to accept their licence on Hugging Face. <a href="#models" id="settings-return-models">Return to Models</a></div>
+        <div class="settings-note"><a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">Create Hugging Face API token</a></div>
         <div id="settings-hf-status" class="status settings-status" role="status"></div>
       </div>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>Captioning keys</h2><p>Used by Caption images to write captions with an online model.</p></div>
+      <div class="settings-head"><h2>Captioning keys<span class="tipw"><button type="button" class="tip" aria-label="About captioning keys" aria-describedby="tip-captioning"></button><span class="tipp" id="tip-captioning" role="tooltip">Used by Caption images to write captions with an online model.</span></span></h2></div>
       <div class="settings-keyrows">
         <div class="settings-keyrow" data-provider="openai">
           <div class="settings-keyhead"><label for="settings-prov-openai-input">OpenAI</label><span class="tipw"><button type="button" class="tip" aria-label="About the OpenAI key" aria-describedby="tip-openai"></button><span class="tipp" id="tip-openai" role="tooltip">Used by Caption images to write captions with OpenAI. The key stays on this machine.</span></span><span id="settings-prov-openai-state" class="pill">Checking…</span></div>
@@ -130,7 +126,7 @@
       </div>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>GitHub Copilot<span class="tipw"><button type="button" class="tip" aria-label="About the Copilot token" aria-describedby="tip-copilot-token"></button><span class="tipp" id="tip-copilot-token" role="tooltip">A GitHub token that lets Copilot work. Saving it restarts the Copilot sidecar.</span></span></h2><p>Connect the assistant to your GitHub account.</p></div>
+      <div class="settings-head"><h2>GitHub Copilot<span class="tipw"><button type="button" class="tip" aria-label="About the Copilot token" aria-describedby="tip-copilot-token"></button><span class="tipp" id="tip-copilot-token" role="tooltip">A GitHub token that lets Copilot work. Saving it restarts the Copilot sidecar.</span></span></h2></div>
       <div class="field">
         <label for="settings-copilot-token">Copilot GitHub token</label>
         <div class="settings-row">
@@ -138,7 +134,6 @@
           <button id="settings-copilot-save" class="btn primary" type="button">Save</button>
           <button id="settings-copilot-clear" class="btn secondary" type="button">Clear</button>
         </div>
-        <div class="settings-note">After you change this token, the Copilot sidecar restarts so the drawer picks it up.</div>
         <div id="settings-copilot-status" class="status settings-status" role="status"></div>
       </div>
     </section>
@@ -146,7 +141,7 @@
 
   <section id="settings-panel-spending" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-spending" hidden>
     <section class="settings-card">
-      <div class="settings-head"><h2>Spending<span class="tipw"><button type="button" class="tip" aria-label="About Spending" aria-describedby="tip-spending"></button><span class="tipp" id="tip-spending" role="tooltip">An estimate: hours the pod has been on times the hourly rate. Your host bills you, not LoRA Pilot. Check the host’s page for the exact amount.</span></span></h2><p>Your host bills you, not LoRA Pilot.</p></div>
+      <div class="settings-head"><h2>Spending<span class="tipw"><button type="button" class="tip" aria-label="About Spending" aria-describedby="tip-spending"></button><span class="tipp" id="tip-spending" role="tooltip">An estimate: hours the pod has been on times the hourly rate. Your host bills you, not LoRA Pilot. Check the host’s page for the exact amount.</span></span></h2></div>
       <p id="settings-spend-empty" class="settings-empty" hidden></p>
       <dl id="settings-spend-rows" class="settings-kv" hidden>
         <dt>Hourly rate</dt><dd id="settings-spend-rate">–</dd>
@@ -157,7 +152,7 @@
       <p id="settings-spend-status" class="settings-status" role="status">Loading…</p>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>Spending reminder<span class="tipw"><button type="button" class="tip" aria-label="About the spending reminder" aria-describedby="tip-reminder"></button><span class="tipp" id="tip-reminder" role="tooltip">Shows a note in the bar at the top when this session costs more than this. It never stops anything.</span></span></h2><p>A note in the status bar when a session passes this amount. Nothing is stopped.</p></div>
+      <div class="settings-head"><h2>Spending reminder<span class="tipw"><button type="button" class="tip" aria-label="About the spending reminder" aria-describedby="tip-reminder"></button><span class="tipp" id="tip-reminder" role="tooltip">Shows a note in the bar at the top when this session costs more than this. It never stops anything.</span></span></h2></div>
       <div class="settings-row">
         <label class="svc-autostart"><input id="settings-reminder-on" class="svc-switch" type="checkbox" role="switch" /><span>Remind me</span></label>
         <span class="settings-dollar">$</span><input id="settings-reminder-usd" class="input" type="number" min="0.01" step="any" value="5" aria-label="Reminder amount in dollars" /><span class="settings-note">per session</span>
@@ -165,7 +160,7 @@
       <p id="settings-reminder-status" class="settings-status" role="status"></p>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>Shutdown defaults</h2><p>These values prefill the Dashboard shutdown scheduler. Saving them does not start a shutdown.</p></div>
+      <div class="settings-head"><h2>Shutdown defaults<span class="tipw"><button type="button" class="tip" aria-label="About shutdown defaults" aria-describedby="tip-shutdown-defaults"></button><span class="tipp" id="tip-shutdown-defaults" role="tooltip">These values prefill the Dashboard shutdown scheduler. Saving them does not start a shutdown.</span></span></h2></div>
       <div class="field">
         <label for="settings-shutdown-mode">RunPod shutdown mode</label><span class="tipw"><button type="button" class="tip" aria-label="About the shutdown mode" aria-describedby="tip-shutdown-mode"></button><span class="tipp" id="tip-shutdown-mode" role="tooltip">Stop keeps the pod so you can start it again. Remove deletes the pod and its local storage for good. Auto picks one from your storage type.</span></span>
         <select id="settings-shutdown-mode" class="select">
@@ -183,7 +178,6 @@
           <label class="settings-time-field">Seconds<input id="settings-shutdown-secs" class="input" type="number" min="0" max="59" value="0" /></label>
           <button id="settings-shutdown-save" class="btn primary" type="button">Save defaults</button>
         </div>
-        <div class="settings-note">Used to prefill the Dashboard shutdown scheduler.</div>
       </div>
       <div id="settings-shutdown-status" class="status settings-status" role="status"></div>
     </section>
@@ -191,7 +185,7 @@
 
   <section id="settings-panel-access" class="settings-panel" role="tabpanel" aria-labelledby="settings-tab-access" hidden>
     <section class="settings-card">
-      <div class="settings-head"><h2>ControlPilot password<span class="tipw"><button type="button" class="tip" aria-label="About the ControlPilot password" aria-describedby="tip-cp-password"></button><span class="tipp" id="tip-cp-password" role="tooltip">Protects the ControlPilot pages and API with a login. ComfyUI has its own settings.</span></span></h2><p>Protect ControlPilot with a password. It guards the Portal UI and API with a session login.</p></div>
+      <div class="settings-head"><h2>ControlPilot password<span class="tipw"><button type="button" class="tip" aria-label="About the ControlPilot password" aria-describedby="tip-cp-password"></button><span class="tipp" id="tip-cp-password" role="tooltip">Protects the ControlPilot pages and API with a session login. ComfyUI has its own settings.</span></span></h2></div>
       <label class="svc-autostart" title="Require password for ControlPilot">
         <input id="settings-password-enabled" class="svc-switch" type="checkbox" />
         <span>Require password</span>
@@ -207,7 +201,7 @@
       </div>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>ComfyUI access<span class="tipw"><button type="button" class="tip" aria-label="About ComfyUI protection" aria-describedby="tip-comfy"></button><span class="tipp" id="tip-comfy" role="tooltip">Changing this restarts ComfyUI and stops running generations. Apply it when your queue is empty.</span></span></h2><p>Off by default: existing ComfyUI URLs and API clients keep working without credentials. When on, browsers use your ControlPilot login and external API clients need a token.</p></div>
+      <div class="settings-head"><h2>ComfyUI access<span class="tipw"><button type="button" class="tip" aria-label="About ComfyUI protection" aria-describedby="tip-comfy"></button><span class="tipp" id="tip-comfy" role="tooltip">Off by default: existing ComfyUI URLs and API clients work without credentials. When on, browsers use your ControlPilot login and API clients need a token. Changing it restarts ComfyUI and stops running generations, so apply it when your queue is empty.</span></span></h2></div>
       <label class="svc-autostart">
         <input id="settings-comfy-enabled" class="svc-switch" type="checkbox" />
         <span>Protect ComfyUI and its API</span>
@@ -236,11 +230,10 @@
       <textarea id="settings-comfy-example" class="input" rows="3" readonly></textarea></div></details>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>Jupyter<span class="tipw"><button type="button" class="tip" aria-label="About Jupyter" aria-describedby="tip-jupyter"></button><span class="tipp" id="tip-jupyter" role="tooltip">Saving restarts Jupyter. An empty token lets Jupyter make a new one at the next start.</span></span></h2><p>Manage notebook access and allowed origins.</p></div>
+      <div class="settings-head"><h2>Jupyter<span class="tipw"><button type="button" class="tip" aria-label="About Jupyter" aria-describedby="tip-jupyter"></button><span class="tipp" id="tip-jupyter" role="tooltip">Saving restarts Jupyter. An empty field keeps the saved token. Clear removes it, and Jupyter makes a new one at the next start.</span></span></h2></div>
       <div class="field">
         <label for="settings-jupyter-token">Jupyter token</label>
-        <input id="settings-jupyter-token" class="input" type="password" placeholder="Leave empty to regenerate on restart" />
-        <div class="settings-note">Saving restarts Jupyter. Leaving the token blank removes it and lets Jupyter generate a new one on next start.</div>
+        <div class="settings-row"><input id="settings-jupyter-token" class="input" type="password" placeholder="Leave empty to regenerate on restart" autocomplete="off" /><button id="settings-jupyter-clear" class="btn secondary" type="button">Clear</button></div>
       </div>
       <div class="field">
         <label for="settings-jupyter-origin">Jupyter extra allow-origin pattern</label>

@@ -50,7 +50,7 @@ Guided training brings SDXL, FLUX.1 dev, SD 1.5, and SD 3.5 Medium/Large into th
 
 ## Connect model access without losing your place
 
-The Models catalog's **Access settings** action opens Settings directly on **Connections**. Hugging Face credentials remain hidden after saving, and the saved indicator distinguishes a configured token from an empty field. Both **Back to Models** and **Return to Models** return to the selected catalog family. Some gated models also require license acceptance on Hugging Face; saving a token does not grant that approval.
+The Models catalog's **Access settings** action opens Settings directly on **Connections**. Hugging Face credentials remain hidden after saving, and the saved indicator distinguishes a configured token from an empty field. **Back to Models** returns to the selected catalog family. Some gated models also require license acceptance on Hugging Face; saving a token does not grant that approval.
 
 ## Manage services and model files
 
