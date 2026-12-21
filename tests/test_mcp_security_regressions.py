@@ -131,6 +131,36 @@ class LockForkTests(Workspace):
         with self.assertRaises(BlockingIOError):
             Store(self.root).claim()
 
+    def test_failed_unlock_on_close_clears_owner(self):
+        import errno
+        import fcntl
+        self.store.claim()
+        fd = self.store.owner
+        flock = fcntl.flock
+
+        def failing_unlock(target, operation):
+            if operation == fcntl.LOCK_UN:
+                raise OSError(errno.EIO, 'unlock failed')
+            return flock(target, operation)
+
+        with patch('fcntl.flock', side_effect=failing_unlock), self.assertRaises(OSError):
+            self.store.close()
+        with self.assertRaises(OSError) as closed:
+            os.fstat(fd)
+        self.assertEqual(closed.exception.errno, errno.EBADF)
+        # A repeated close must not close a descriptor that reused the number.
+        spare = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(spare, fd)
+        os.close(spare)
+        self.addCleanup(os.close, fd)
+        self.store.close()
+        os.fstat(fd)
+        second = Store(self.root)
+        self.addCleanup(second.close)
+        second.claim()
+        with self.assertRaises(BlockingIOError):
+            self.store.claim()
+
 
 class ResourceSchedulingTests(Workspace):
     def setUp(self):

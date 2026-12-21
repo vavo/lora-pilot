@@ -174,15 +174,17 @@ class Store:
                         if op['state'] in {'accepted', 'dispatching'}:
                             op['state'] = 'unknown'
             except Exception:
-                self.owner = None
+                self.owner = self.owner_pid = None
                 release(fd, pid)
                 raise
 
     def close(self):
         with self.lock:
             if self.owner is not None:
-                release(self.owner, self.owner_pid)
-                self.owner = None
+                # Clear first: release closes the descriptor even when the unlock fails.
+                fd, pid = self.owner, self.owner_pid
+                self.owner = self.owner_pid = None
+                release(fd, pid)
 
     def audit(self, data, action, principal='owner', object_id=None):
         data['audit'].append(dict(at=self.clock(), action=action, principal=principal, object_id=object_id))
