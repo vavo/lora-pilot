@@ -1,0 +1,179 @@
+"""Start ControlPilot for one browser test and give it a Playwright page.
+
+Local run (default): the real app from this checkout on a free port, with a new empty workspace and the fake
+services of fakes/app.py. Nothing needs a GPU or the network.
+
+LP_E2E_BASE_URL=http://host:port: the tests drive that running box instead (for example the pod check with the
+real ComfyUI). Nothing local starts and nothing is seeded. The tests then make real downloads, generations and
+trainings on that box, so use it only on a test pod.
+
+Other switches:
+- LP_E2E_HEADED=1 shows the browser.
+- LP_E2E_KEEP=1 keeps the temp workspace and prints its path.
+- On a failure, a screenshot and the server log go to $LP_E2E_ARTIFACTS (default /tmp/lp-e2e-artifacts).
+"""
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+FAKES = Path(__file__).resolve().parent / 'fakes'
+BASE_URL = os.environ.get('LP_E2E_BASE_URL', '').rstrip('/')
+ARTIFACTS = Path(os.environ.get('LP_E2E_ARTIFACTS', tempfile.gettempdir() + '/lp-e2e-artifacts'))
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # The normal unit-test run has no Playwright; the e2e job installs it.
+    sync_playwright = None
+
+STUBS = {
+    # Every service reports RUNNING. Start, stop and restart only change that state.
+    'supervisorctl': '''#!/bin/sh
+s=$(dirname "$0")/../state
+show() { st=$(cat "$s/$1" 2>/dev/null || echo RUNNING)
+  if [ "$st" = RUNNING ]; then printf '%-25s RUNNING   pid 4242, uptime 1:02:03\\n' "$1"; else printf '%-25s STOPPED   Not started\\n' "$1"; fi; }
+cmd=${1:-}; shift || true
+case "$cmd" in
+status) for n in "$@"; do show "$n"; done ;;
+start|restart) for n in "$@"; do echo RUNNING > "$s/$n"; echo "$n: started"; done ;;
+stop) for n in "$@"; do echo STOPPED > "$s/$n"; echo "$n: stopped"; done ;;
+esac
+exit 0
+''',
+    # One idle 24 GB GPU and no compute processes.
+    'nvidia-smi': '''#!/bin/sh
+case "$*" in
+*query-gpu*) echo "0, NVIDIA RTX A5000 (e2e fake), 0, 0, 512, 24576" ;;
+esac
+exit 0
+''',
+}
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+class Server:
+    """The app in a subprocess: a workspace in a temp folder, fake binaries first on PATH."""
+
+    def __init__(self, env=None):
+        self.dir = Path(tempfile.mkdtemp(prefix='lp-e2e-'))
+        self.workspace = self.dir / 'workspace'
+        for path in (self.workspace, self.dir / 'bin', self.dir / 'state'):
+            path.mkdir(parents=True)
+        for name, body in STUBS.items():
+            (self.dir / 'bin' / name).write_text(body)
+            (self.dir / 'bin' / name).chmod(0o755)
+        # Two free ports next to each other are not guaranteed; pick each one on its own.
+        self.port, comfy_port = free_port(), free_port()
+        self.url = f'http://127.0.0.1:{self.port}'
+        self.env = {**os.environ, 'PATH': f'{self.dir / "bin"}:{os.environ["PATH"]}', 'WORKSPACE_ROOT': str(self.workspace),
+                    'COMFY_PORT': str(comfy_port), 'DEFAULT_MODELS_MANIFEST': str(REPO / 'config/models.manifest.default'),
+                    'CP_PREVIEW_STEP_SECONDS': '0.05', 'PYTHONUNBUFFERED': '1', **(env or {})}
+        for key in ('RUNPOD_POD_ID', 'RUNPOD_API_KEY', 'HF_TOKEN', 'MEDIAPILOT_ACCESS_PASSWORD', 'LP_E2E_BASE_URL'):
+            self.env.pop(key, None)
+        self.proc = None
+
+    def start(self):
+        self.log = open(self.dir / 'server.log', 'wb')
+        self.proc = subprocess.Popen(
+            [sys.executable, '-m', 'uvicorn', 'app:app', '--app-dir', str(FAKES), '--host', '127.0.0.1',
+             '--port', str(self.port), '--log-level', 'warning'],
+            cwd=REPO, env={**self.env, 'PYTHONPATH': str(REPO)}, stdout=self.log, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if self.proc.poll() is not None:
+                break
+            try:
+                with urllib.request.urlopen(self.url + '/healthz', timeout=2):
+                    return self
+            except OSError:
+                time.sleep(0.2)
+        self.stop()
+        raise RuntimeError('ControlPilot did not start:\n' + (self.dir / 'server.log').read_text()[-4000:])
+
+    def stop(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(10)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        if getattr(self, 'log', None):
+            self.log.close()
+
+    def cleanup(self):
+        if os.environ.get('LP_E2E_KEEP') == '1':
+            print(f'\nLP_E2E_KEEP: workspace kept in {self.dir}', file=sys.stderr)
+        else:
+            shutil.rmtree(self.dir, ignore_errors=True)
+
+
+@unittest.skipIf(sync_playwright is None, 'Playwright is not installed (pip install playwright, then playwright install chromium)')
+class BrowserTest(unittest.TestCase):
+    """One server and one browser per test class; a new page per test."""
+
+    server = None
+    local = not BASE_URL
+
+    @classmethod
+    def setUpClass(cls):
+        if cls.local:
+            cls.server = Server().start()
+            cls.base_url = cls.server.url
+        else:
+            cls.base_url = BASE_URL
+        cls.pw = sync_playwright().start()
+        cls.browser = cls.pw.chromium.launch(headless=os.environ.get('LP_E2E_HEADED') != '1')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.pw.stop()
+        if cls.server:
+            cls.server.stop()
+            cls.server.cleanup()
+
+    def setUp(self):
+        self.context = self.browser.new_context(base_url=self.base_url, viewport={'width': 1440, 'height': 900})
+        self.context.set_default_timeout(15_000)
+        self.page = self.context.new_page()
+        self.errors = []
+        self.page.on('pageerror', lambda error: self.errors.append(str(error)))
+
+    def run(self, result=None):
+        # Count failures before and after: tearDown cannot see this test's outcome on Python 3.11+.
+        result = result or self.defaultTestResult()
+        self._failures_before = len(result.failures) + len(result.errors)
+        self._result = result
+        return super().run(result)
+
+    def tearDown(self):
+        result = self._result
+        if len(result.failures) + len(result.errors) > self._failures_before:
+            ARTIFACTS.mkdir(parents=True, exist_ok=True)
+            name = self.id().rsplit('.', 2)[-2] + '.' + self._testMethodName
+            try:
+                self.page.screenshot(path=str(ARTIFACTS / f'{name}.png'), full_page=True)
+            except Exception:
+                pass
+            if self.server:
+                shutil.copy(self.server.dir / 'server.log', ARTIFACTS / f'{name}.server.log')
+        self.context.close()
+
+    def assert_no_page_errors(self):
+        self.assertEqual(self.errors, [], 'The page threw uncaught JavaScript errors')
+
+    def require_local(self, why):
+        if not self.local:
+            self.skipTest(f'Needs the local fake services: {why}')
