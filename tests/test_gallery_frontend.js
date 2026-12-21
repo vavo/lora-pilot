@@ -392,3 +392,59 @@ test('a late Generate again answer for one image leaves the pending request for 
   await second;
   assert.equal(t.page.state().lb.busy, false);
 });
+
+const sample = n => Array.from({length: n}, (_, i) => ({id: `c${i}#1`, name: `x-${i}.png`, file_url: `/f/${i}.png`, label: `E${i} · prompt 1`, prompt: i % 2 ? undefined : 'p'}));
+async function mountViewer() {
+  const t = await mount();
+  t.screen.dispose(); t.context.stopGallery();
+  return t;
+}
+
+test('the viewer over a given list: arrows move, Delete, Space and Up/Down do nothing, Esc closes and gives focus back once', async () => {
+  const t = await mountViewer(); const before = t.calls.length;
+  const screen = t.context.createScreenLifecycle();
+  let focused = 0;
+  assert.equal(t.page.openViewer(sample(30), {screen, index: 5, back: () => ({focus() { focused++; }})}), true);
+  assert.equal(t.page.state().lb.id, 'c5#1');
+  for (const k of ['Delete', ' ', 'ArrowUp', 'ArrowDown']) t.page.handleKey(key(k));
+  assert.equal(t.calls.length, before);
+  assert.equal(t.confirms.length, 0);
+  t.page.handleKey(key('ArrowRight')); assert.equal(t.page.state().lb.id, 'c6#1');
+  t.page.handleKey(key('ArrowLeft')); assert.equal(t.page.state().lb.id, 'c5#1');
+  t.page.handleKey(key('Escape'));
+  assert.equal(t.page.state(), null);
+  assert.equal(focused, 1);
+  assert.equal(t.doc.listeners.keydown?.length || 0, 0);
+});
+
+test('the viewer: a disposed screen closes it, and a screen already gone is refused', async () => {
+  const t = await mountViewer();
+  const screen = t.context.createScreenLifecycle();
+  t.page.openViewer(sample(3), {screen, index: 0});
+  screen.dispose();
+  assert.equal(t.page.state(), null);
+  assert.equal(t.doc.listeners.keydown?.length || 0, 0);
+  assert.equal(t.page.openViewer(sample(3), {screen}), false);
+  const next = t.context.createScreenLifecycle(); next.poll = () => {};
+  await t.context.initGallery(next);
+  assert.equal(t.page.state().viewer, undefined);
+  assert.equal(t.page.state().items.length, 5);
+});
+
+test('the viewer: closing it unlinks its cleanup, an empty list and an open Gallery refuse, a missing file shows a note', async () => {
+  const t = await mountViewer();
+  assert.equal(t.page.openViewer([], {}), false);
+  const screen = t.context.createScreenLifecycle();
+  t.page.openViewer(sample(1), {screen, index: 99});
+  const lb = t.page.state().lb;
+  lb.media.fire('error');
+  assert.match(textOf(lb.stage), /not on disk/);
+  assert.equal(lb.prev.disabled, true);
+  assert.equal(lb.next.disabled, true);
+  assert.equal(t.page.handleKey(key(' ', {tagName: 'BUTTON'})), false, 'a focused button keeps Space');
+  t.page.handleKey(key('Escape'));
+  assert.equal(t.page.state(), null);
+  screen.dispose();  // the cleanup was unlinked: nothing runs twice
+  const gallery = await mount();
+  assert.equal(gallery.page.openViewer(sample(2), {screen: gallery.screen}), false);
+});
