@@ -196,7 +196,7 @@ These routes use ControlPilot's `/api/*` authentication. A MediaPilot password (
 | `POST` | `/api/gallery/download` | `ids` (at most 500). A ZIP; two files with one name get distinct names |
 | `POST`, `GET` | `/api/gallery/upscale` | `ids` (at most 50 images). Sends each image through the upscale workflow in ComfyUI and returns the jobs; `GET` lists the newest 100. The result goes to `outputs/comfy/LoRA-Pilot/Upscaled/` |
 
-Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`.
+Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`. Both URLs end in `?v=<mtime_ns>-<size>`. With that version, `/file` and `/thumb` answer `Cache-Control: private, max-age=86400`, so the browser keeps them. When a ControlPilot or Gallery password is set, or the URL has no version, they answer `no-store` like the rest of `/api`.
 
 Search keeps MediaPilot's syntax: free words, `prompt:`, `lora:`, `model:`, `sampler:`, `scheduler:`, `tag:` and `name:` with a word, and `steps`, `cfg` or `seed` with `=`, `<`, `>`, `<=` or `>=` (for example `lora:robot steps>20`). Words match from their start, and accents do not count.
 
