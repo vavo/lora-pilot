@@ -110,6 +110,16 @@ class ReviewApiTests(unittest.TestCase):
                 self.assertEqual(self.call('POST', '', comment(**{field: {'x': 'a', 'y': 1, 'w': 1, 'h': None}})).status_code, 400)
         self.assertEqual(self.call('POST', '', comment(point={'x': 2, 'y': 0})).status_code, 400)
 
+    def test_half_an_emoji_answers_400_not_500(self):
+        # A client cut inside a surrogate pair; json.dumps sends it as a lone \\ud83d escape.
+        for field in ('screen', 'note', 'snippet'):
+            with self.subTest(field=field):
+                body = json.dumps(comment(**{field: 'ok \ud83d'})).encode()
+                res = self.client.post('/api/review', content=body,
+                                       headers={'x-feedback-key': 'maros', 'content-type': 'application/json'})
+                self.assertEqual(res.status_code, 400)
+        self.assertEqual(self.call('POST', '', comment(screen='Image viewer \U0001F600')).status_code, 201)
+
     def test_links_and_paths_cannot_carry_script(self):
         self.assertEqual(self.call('POST', '', comment(url='javascript:alert(1)')).status_code, 400)
         self.assertEqual(self.call('POST', '', comment(path='javascript:alert(1)')).status_code, 400)

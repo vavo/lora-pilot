@@ -170,19 +170,20 @@ textarea.reply:focus{height:72px}
 
   // An open modal or full-screen view is a screen of its own: "Image viewer · img_3.png". A pin placed
   // in it records that, and shows again only when the same modal opens on the same item.
-  const MODALS = "dialog[open], [aria-modal='true']";
+  const MODALS = "dialog[open], [aria-modal='true'], .modal.show"; // .modal.show: ControlPilot's older div modals
   function modalKey() {
     const open = [...document.querySelectorAll(MODALS)].filter((m) => !m.closest("[data-feedback-host]") && m.getClientRects().length);
     const m = open.pop();
     if (!m) return "";
     const by = m.getAttribute("aria-labelledby");
     const named = by && document.getElementById(by);
-    const head = m.querySelector("h1,h2,h3");
+    const head = m.querySelector("h1,h2,h3,.modal-title");
     const label = (m.getAttribute("aria-label") || (named && textOf(named)) || (head && textOf(head)) || m.id || "Dialog").trim();
-    const img = m.querySelector("img[src]");
+    const img = [...m.querySelectorAll("img[src]")].pop(); // the last one: Compare puts the reference first
     const heads = [...m.querySelectorAll("h1,h2,h3")].map(textOf).filter((t) => t && t !== label);
-    const item = heads[0] || (img && (img.alt || decodeURIComponent(img.src.split(/[?#]/)[0].split("/").pop() || ""))) || "";
-    return (item ? `${label} · ${item}` : label).replace(/\s+/g, " ").slice(0, 60);
+    const item = heads[0] || (img && (img.alt || img.src.split(/[?#]/)[0].split("/").pop())) || "";
+    // Cut by code point: half an emoji would be refused by the server.
+    return [...(item ? `${label} · ${item}` : label).replace(/\s+/g, " ")].slice(0, 60).join("");
   }
 
   /* ---------- selectors (from site-feedback/lib.ts) ---------- */
@@ -702,7 +703,7 @@ textarea.reply:focus{height:72px}
     if (box && box.classList.contains("sug") && !box.hidden && (e.key === "Tab" || e.key === "Enter") && !e.metaKey && !e.ctrlKey) {
       e.preventDefault(); insertMention(e.target, box.querySelector("button").dataset.n); return;
     }
-    if (box && box.classList.contains("sug") && !box.hidden && e.key === "Escape") { e.stopPropagation(); box.hidden = true; return; }
+    if (box && box.classList.contains("sug") && !box.hidden && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); box.hidden = true; return; }
     // preventDefault: Escape in the overlay must not also close a <dialog> the overlay sits in.
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); st.open = false; draw(); }
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.target.name === "note" || e.target.name === "reply")) e.target.form.requestSubmit();
@@ -719,15 +720,22 @@ textarea.reply:focus{height:72px}
   // Escape while picking or with a comment card open closes only that; the modal or viewer under it stays open.
   // Inside the overlay its own keydown handler deals with Escape.
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || ours(e) || !(st.mode === "pick" || st.mode === "new" || st.mode === "pin")) return;
-    e.preventDefault(); e.stopPropagation(); cancel();
+    if (e.key !== "Escape" || ours(e) || !(st.open || st.mode === "pick" || st.mode === "new" || st.mode === "pin")) return;
+    e.preventDefault(); e.stopPropagation();
+    if (st.mode !== "idle") cancel(); else { st.open = false; draw(); }
   }, true);
   // A modal <dialog> (showModal) sits in the top layer and makes the rest of the page inert, so no
   // z-index reaches above it. The overlay moves into the top open modal dialog, and back when it closes.
+  let lastField = null;
+  root.addEventListener("focusin", (e) => { if (e.target.tagName === "TEXTAREA") lastField = e.target; });
   const isModal = (d) => { try { return d.matches(":modal"); } catch { return true; } };
   function hostIn() {
     const top = [...document.querySelectorAll("dialog[open]")].filter(isModal).pop() || document.body;
-    if (host.parentNode !== top) top.appendChild(host);
+    if (host.parentNode === top) return;
+    top.appendChild(host);
+    // showModal(), close() and the move all take focus away: a comment being written gets it back.
+    const f = lastField;
+    if (f && f.isConnected && (st.mode === "new" || st.mode === "pin")) f.focus({ preventScroll: true });
   }
 
   addEventListener("scroll", reflow, { passive: true });

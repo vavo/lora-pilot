@@ -40,9 +40,11 @@ function overlay(open, byId = {}) {
       querySelectorAll: sel => (sel === 'dialog[open]' ? open.filter(m => m.tagName === 'DIALOG') : open),
     },
     decodeURIComponent,
+    root: {addEventListener: () => {}},
+    st: {mode: 'idle'},
     textOf: el => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim(),
   });
-  vm.runInContext(`${cut('const MODALS', '/* ---------- selectors')}${cut('const isModal', '\n\n  addEventListener("scroll"')}this.modalKey = modalKey; this.hostIn = hostIn;`, ctx);
+  vm.runInContext(`${cut('const MODALS', '/* ---------- selectors')}${cut('let lastField', '\n\n  addEventListener("scroll"')}this.modalKey = modalKey; this.hostIn = hostIn;`, ctx);
   return {ctx, body, host};
 }
 
@@ -62,6 +64,16 @@ test('a native dialog is named by its labelled title', () => {
   assert.equal(overlay([dialog], {'ds-modal-title': title}).ctx.modalKey(), 'Upload a dataset');
 });
 
+test('an older div modal (.modal.show) is named by its .modal-title', () => {
+  const title = node({tag: 'div', text: 'Service Log'});
+  title.tagName = 'DIV';
+  const modal = node({attrs: {id: 'svc-log-modal'}});
+  modal.querySelector = sel => (sel.includes('.modal-title') ? title : null);
+  modal.querySelectorAll = () => [];
+  assert.equal(overlay([modal]).ctx.modalKey(), 'Service Log');
+  assert.match(src, /const MODALS = "dialog\[open\], \[aria-modal='true'\], \.modal\.show"/);
+});
+
 test('the top open modal wins, and a hidden one or the overlay\'s own dialogs do not count', () => {
   const lower = node({attrs: {'aria-modal': 'true', 'aria-label': 'Image viewer'}});
   const upper = node({attrs: {'aria-modal': 'true', 'aria-label': 'Add tag'}});
@@ -73,6 +85,13 @@ test('the top open modal wins, and a hidden one or the overlay\'s own dialogs do
 test('a long modal name stays within the 60 characters the review API accepts', () => {
   const dialog = node({attrs: {'aria-modal': 'true', 'aria-label': 'x'.repeat(50)}, kids: [node({tag: 'h3', text: 'y'.repeat(50)})]});
   assert.equal(overlay([dialog]).ctx.modalKey().length, 60);
+});
+
+test('a long name is cut by code point, never inside an emoji the server would refuse', () => {
+  const dialog = node({attrs: {'aria-modal': 'true', 'aria-label': 'x'.repeat(59) + '\u{1F600} tail'}});
+  const key = overlay([dialog]).ctx.modalKey();
+  assert.equal(key, 'x'.repeat(59) + '\u{1F600}');
+  assert.doesNotMatch(key, /[\ud800-\udbff](?![\udc00-\udfff])/);
 });
 
 test('the overlay moves into an open modal dialog and back to the body when it closes', () => {
