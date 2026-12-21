@@ -1,4 +1,5 @@
 // Vendored from the pin-feedback overlay (feedback.js, commit 8220895). ControlPilot loads it only with LP_REVIEW=1.
+// Local change: the overlay sits above full-screen views and moves into an open modal <dialog> (see hostIn).
 // pin-feedback overlay: point at an element, write a note, see every note on this page as a
 // numbered pin, and reply to it in a thread. One script tag, no build:
 //
@@ -154,7 +155,7 @@ textarea.reply:focus{height:72px}
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   // Where a comment belongs: by default the page's path and hash; a site's hooks can say better.
   const route = () => hook("route", (location.pathname.slice(BASE.length) || "/") + location.hash);
-  const screenKey = () => hook("screen", "");
+  const screenKey = () => hook("screen", modalKey());
   const demoNow = () => hook("demo", "");
   // A relative link that reproduces a comment's page and state (default: the page it was on).
   const hrefOf = (c) => { try { const v = hooks.href && hooks.href(c); if (typeof v === "string") return v; } catch {} return c.path; };
@@ -166,6 +167,23 @@ textarea.reply:focus{height:72px}
     if (s < 86400) return `${Math.round(s / 3600)} h ago`;
     return new Date(iso).toLocaleDateString();
   };
+
+  // An open modal or full-screen view is a screen of its own: "Image viewer · img_3.png". A pin placed
+  // in it records that, and shows again only when the same modal opens on the same item.
+  const MODALS = "dialog[open], [aria-modal='true']";
+  function modalKey() {
+    const open = [...document.querySelectorAll(MODALS)].filter((m) => !m.closest("[data-feedback-host]") && m.getClientRects().length);
+    const m = open.pop();
+    if (!m) return "";
+    const by = m.getAttribute("aria-labelledby");
+    const named = by && document.getElementById(by);
+    const head = m.querySelector("h1,h2,h3");
+    const label = (m.getAttribute("aria-label") || (named && textOf(named)) || (head && textOf(head)) || m.id || "Dialog").trim();
+    const img = m.querySelector("img[src]");
+    const heads = [...m.querySelectorAll("h1,h2,h3")].map(textOf).filter((t) => t && t !== label);
+    const item = heads[0] || (img && (img.alt || decodeURIComponent(img.src.split(/[?#]/)[0].split("/").pop() || ""))) || "";
+    return (item ? `${label} · ${item}` : label).replace(/\s+/g, " ").slice(0, 60);
+  }
 
   /* ---------- selectors (from site-feedback/lib.ts) ---------- */
   const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : s);
@@ -250,7 +268,8 @@ textarea.reply:focus{height:72px}
 
   const host = document.createElement("div");
   host.setAttribute("data-feedback-host", "");
-  host.style.cssText = `position:absolute;top:0;left:0;width:0;height:0;z-index:95;--pf-right:${RIGHT}px`;
+  // Above any full-screen view or modal the page draws with z-index.
+  host.style.cssText = `position:absolute;top:0;left:0;width:0;height:0;z-index:2147483647;--pf-right:${RIGHT}px`;
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${STYLE}</style><div class="fb"><div class="pins"></div><div class="ol" hidden></div><div class="hl" hidden><span></span></div><div class="ui"></div></div>`;
   const $pins = root.querySelector(".pins"), $hl = root.querySelector(".hl"), $ol = root.querySelector(".ol"), $ui = root.querySelector(".ui");
@@ -684,7 +703,8 @@ textarea.reply:focus{height:72px}
       e.preventDefault(); insertMention(e.target, box.querySelector("button").dataset.n); return;
     }
     if (box && box.classList.contains("sug") && !box.hidden && e.key === "Escape") { e.stopPropagation(); box.hidden = true; return; }
-    if (e.key === "Escape") { e.stopPropagation(); cancel(); st.open = false; draw(); }
+    // preventDefault: Escape in the overlay must not also close a <dialog> the overlay sits in.
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); st.open = false; draw(); }
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && (e.target.name === "note" || e.target.name === "reply")) e.target.form.requestSubmit();
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.name === "edit") root.querySelector('[data-act="editsave"]').click();
   });
@@ -696,13 +716,26 @@ textarea.reply:focus{height:72px}
   root.addEventListener("mouseout", (e) => { if (st.hover && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(`[data-pin="${st.hover}"]`))) { st.hover = null; drawOutline(); } });
   // Events in the shadow tree bubble to the page as the host: keep the app's own handlers out of it.
   ["input", "change", "keydown", "click"].forEach((t) => host.addEventListener(t, (e) => e.stopPropagation()));
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.mode === "pick") cancel(); }, true);
+  // Escape while picking or with a comment card open closes only that; the modal or viewer under it stays open.
+  // Inside the overlay its own keydown handler deals with Escape.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || ours(e) || !(st.mode === "pick" || st.mode === "new" || st.mode === "pin")) return;
+    e.preventDefault(); e.stopPropagation(); cancel();
+  }, true);
+  // A modal <dialog> (showModal) sits in the top layer and makes the rest of the page inert, so no
+  // z-index reaches above it. The overlay moves into the top open modal dialog, and back when it closes.
+  const isModal = (d) => { try { return d.matches(":modal"); } catch { return true; } };
+  function hostIn() {
+    const top = [...document.querySelectorAll("dialog[open]")].filter(isModal).pop() || document.body;
+    if (host.parentNode !== top) top.appendChild(host);
+  }
 
   addEventListener("scroll", reflow, { passive: true });
   addEventListener("resize", reflow);
   document.addEventListener("load", reflow, true); // an image finishing loading moves what's below it
   addEventListener("hashchange", () => { if (st.mode !== "pick") { st.mode = "idle"; st.card = null; st.lost = null; } draw(); tryFocus(); });
   const mo = new MutationObserver(() => {
+    hostIn();
     reflow();
     if (st.mode === "idle" && st.open && st.lastKey !== screenKey()) { st.lastKey = screenKey(); if (!st.focus) draw(); }
   });
@@ -714,7 +747,7 @@ textarea.reply:focus{height:72px}
       q.delete("pf");
       history.replaceState(history.state, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
     }
-    document.body.appendChild(host);
+    hostIn();
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     draw();
     load();
