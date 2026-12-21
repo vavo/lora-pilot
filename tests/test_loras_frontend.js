@@ -17,13 +17,13 @@ test('the LoRAs page is wired into the shell, the sidebar and the Dashboard', ()
   assert.match(file('js/main.js'), /"datasets", "loras", "gallery"/);
   assert.match(file('js/main.js'), /loras: \{ view: "\/views\/loras\.html/);
   const index = file('index.html');
-  assert.match(index, /<a href="#loras" data-section="loras">[\s\S]*?LoRAs<\/span>/);
+  assert.match(index, /<a href="#loras" data-section="loras">[\s\S]*?Training<\/span>/);
   assert.match(index, /css\/loras\.css/);
   assert.match(index, /js\/loras\.js/);
   const dash = file('views/dashboard.html');
-  assert.match(dash, /href="#loras" data-open-section="loras">Open LoRAs/);
+  assert.match(dash, /href="#loras" data-open-section="loras">Open Training/);
   assert.doesNotMatch(dash, /href="#trainpilot"/);
-  assert.match(file('views/loras.html'), /<h1>LoRAs<\/h1>[\s\S]*href="#loras\/new"[^>]*>New LoRA/);
+  assert.match(file('views/loras.html'), /<h1>Training<\/h1>[\s\S]*href="#loras\/new"[^>]*>New LoRA/);
 });
 
 test('rows are grouped, with family, trigger, checkpoints and dataset in the meta line', () => {

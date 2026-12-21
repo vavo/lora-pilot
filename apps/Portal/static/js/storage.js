@@ -10,7 +10,7 @@ window.storagePage = (() => {
     $('storage-selected').textContent=items.length?`${items.length} ${items.length===1?'item':'items'} selected · about ${bytes(items.reduce((sum,item)=>sum+item.reclaim_bytes,0))} reclaimable`:'No files selected.';
     $('storage-review').disabled=busy || !items.length || !!data?.warnings.length;
   }
-  const spaceRows={Models:['#models','models','Manage in Models'],Datasets:['#datasets','datasets','Open Datasets'],Outputs:['#gallery','gallery','Open Gallery'],'Training snapshots':['#loras','loras','Open LoRAs']};
+  const spaceRows={Models:['#models','models','Manage in Models'],Datasets:['#datasets','datasets','Open Datasets'],Outputs:['#gallery','gallery','Open Gallery'],'Training snapshots':['#loras','loras','Open Training']};
   // One row per category: its size and, where the files can be managed, a link to that page.
   function renderCategories(categories){
     $('storage-categories').replaceChildren(...categories.map(item=>{
