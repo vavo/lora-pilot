@@ -2292,10 +2292,12 @@ def set_controlpilot_password(request: Request, payload: ControlPilotPasswordReq
         settings = _read_controlpilot_settings()
         enabled = bool(payload.enabled)
         raw_password = (payload.password or "").strip()
+        if enabled and raw_password in ("", SECRET_MASK):
+            if _controlpilot_auth_enabled(settings):
+                return JSONResponse({"status": "ok", "password_enabled": True})
+            raise HTTPException(status_code=422, detail="Password is required when protection is enabled")
         settings["password_enabled"] = enabled
         if enabled:
-            if not raw_password:
-                raise HTTPException(status_code=422, detail="Password is required when protection is enabled")
             settings["password_hash"] = _hash_controlpilot_password(raw_password)
         else:
             settings["password_hash"] = ""
