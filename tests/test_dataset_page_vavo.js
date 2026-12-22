@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const {document} = require(path.resolve(__dirname, 'runs_stage_fake_dom.js'));
-const {settle, pending, answer} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const {settle, pending, answer, useTestClock} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = useTestClock(test);
 const src = p => fs.readFileSync(path.resolve(__dirname, '..', 'apps/Portal/static', p), 'utf8');
 const JOB = 'c'.repeat(32);
 const booted = [];
@@ -300,12 +301,12 @@ test('Add photos on an empty dataset: a failed first grid load does not leave th
 test('a count poll that keeps failing keeps the page and says the counts may be old; a good poll clears it', async () => {
   const B = boot(); await mount(B, row(5, 2), [], 'captions');
   for (let round = 0; round < 2; round++) {
-    await new Promise(r => setTimeout(r, 3100));
+    clock.tick(3100);
     for (const c of list(B)) { c.done = true; c.reject(new Error('down')); }
     await settle();
     assert.match(text(B), /counts may be old/); assert.match(text(B), /2 of 5 captioned/);
   }
-  await new Promise(r => setTimeout(r, 3100));
+  clock.tick(3100);
   for (const c of list(B)) answer(c, [row(5, 4)]);
   await settle();
   assert.doesNotMatch(text(B), /counts may be old/); assert.match(text(B), /4 of 5 captioned/);

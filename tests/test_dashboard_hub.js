@@ -37,7 +37,7 @@ test('Start here: a fresh box starts with Models', () => {
   assert.deepEqual(primaries(hub), ['models']);
   assert.deepEqual([...hub.order], ['models', 'generate', 'train', 'gallery']);
   assert.equal(hub.models.cta, 'Get a base model');
-  assert.match(hub.intro, /^Welcome\. Nothing works without a base model/);
+  assert.equal(hub.intro, undefined);
   // A LoRA file alone is not a base model.
   assert.equal(context.dashboardHub({models: [model('x-lora', 'lora')], runs: runs()}).start, 'models');
 });
@@ -49,7 +49,6 @@ test('Start here: a base model and no training runs points at Generate, which co
   assert.deepEqual(primaries(hub), ['generate']);
   assert.deepEqual([...hub.order], ['generate', 'train', 'gallery', 'models']);
   assert.equal(hub.train.cta, 'Train a LoRA');
-  assert.equal(hub.intro, 'Your GPU box at a glance, and where to go next.');
 });
 
 test('with a base model and runs there is no Start here and exactly one primary button', () => {
@@ -59,7 +58,7 @@ test('with a base model and runs there is no Start here and exactly one primary 
   assert.deepEqual(primaries(hub), ['generate']);
   assert.equal(hub.generate.cta, 'Open Generate');
   assert.equal(hub.train.state, '3 runs · 1 training · 2 succeeded');
-  assert.equal(hub.train.cta, 'Open LoRAs');
+  assert.equal(hub.train.cta, 'Open Training');
 });
 
 test('the LoRAs card counts runs, and successes over the whole history', () => {
@@ -120,7 +119,7 @@ test('Running now renders from the tray hook without a request of its own and st
   assert.deepEqual(elements.get('dash-running').children, [{row: 'Maya portrait'}]);
   emit([]);
   assert.equal(elements.get('dash-running-title').textContent, 'Nothing running');
-  assert.match(elements.get('dash-running').children[0].textContent, /show up here and in the bar above/);
+  assert.match(elements.get('dash-running').children[0].textContent, /show up here/);
   screen.dispose();
   assert.equal(listeners.get('workspace-activity').size, 0);
   emit([{id: 'x', kind: 'training', label: 'Late', state: 'running'}]);
@@ -182,4 +181,18 @@ test('the Dashboard and the Models page count the same models from the same list
 test('a failed models request shows no count on the Dashboard', () => {
   const {context} = load();
   assert.equal(context.dashboardHub({models: null, runs: runs()}).models.state, 'Status unavailable');
+});
+
+test('the Dashboard has no intro line, and Hardware details starts open', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../apps/Portal/static', file), 'utf8');
+  assert.doesNotMatch(read('views/dashboard.html'), /dash-intro|at a glance/);
+  assert.match(read('views/dashboard.html'), /<details class="dash-quiet" open><summary>Hardware details/);
+  assert.match(read('index.html'), /id="workspace-diagnostics-open" class="jobs-tray-link"[^>]*><svg/);
+});
+
+test('review round: Models links to Training, and the Diagnostics button keeps its id, icon and label', () => {
+  const read = file => require('node:fs').readFileSync(require('node:path').join(__dirname, '../apps/Portal/static', file), 'utf8');
+  assert.match(read('js/models.js'), /group\("LoRAs", "make new ones in",[^\n]*"lora", "", "Training"\)/);
+  assert.match(read('index.html'), /<button id="workspace-diagnostics-open"[^>]*><svg[^>]*>[\s\S]*?<\/svg>Diagnostics<\/button>/);
+  assert.doesNotMatch(read('views/dashboard.html'), /starting point for everything/);
 });

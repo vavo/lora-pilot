@@ -673,8 +673,8 @@ class Gallery:
             'SELECT collection_id FROM collection_files WHERE file_id = ?', (row['id'],))]
         item['liked'] = bool(item['liked'])
         item['readable'] = bool(item['readable'])
-        item['file_url'] = f'/api/gallery/files/{row["id"]}/file'
-        item['thumb_url'] = f'/api/gallery/files/{row["id"]}/thumb?v={row["mtime_ns"]}'
+        item['file_url'] = f'/api/gallery/files/{row["id"]}/file?v={row["mtime_ns"]}-{row["size"]}'
+        item['thumb_url'] = f'/api/gallery/files/{row["id"]}/thumb?v={row["mtime_ns"]}-{row["size"]}'
         return item
 
     def get(self, file_id):
@@ -690,7 +690,7 @@ class Gallery:
 
     def path(self, file_id):
         with self.reading() as db:
-            row = db.execute('SELECT root, path, kind, mtime_ns FROM files WHERE id = ?', (file_id,)).fetchone()
+            row = db.execute('SELECT root, path, kind, mtime_ns, size FROM files WHERE id = ?', (file_id,)).fetchone()
         if row is None:
             raise HTTPException(404, 'This file is not in the Gallery')
         path = under(self.roots[row['root']], self.roots[row['root']] / row['path'])  # A link out of the folder: 400.
@@ -702,7 +702,7 @@ class Gallery:
     def thumb(self, file_id):
         from PIL import Image
         path, row = self.path(file_id)
-        target = self.thumbs / f'{file_id}-{row["mtime_ns"]}.webp'
+        target = self.thumbs / f'{file_id}-{row["mtime_ns"]}-{row["size"]}.webp'
         if not target.is_file():
             self.thumbs.mkdir(parents=True, exist_ok=True)
             try:
@@ -1213,7 +1213,8 @@ def create_router(gallery, generator=None):
     @router.get('/files/{file_id}/file')
     def original(file_id: int):
         path, _ = gallery.path(file_id)
-        return FileResponse(path)
+        # The page asks for /file?v=<mtime>, and a changed file gets a new URL, so the browser can keep it.
+        return FileResponse(path, headers={'Cache-Control': 'private, max-age=86400'})
 
     @router.get('/files/{file_id}/workflow')
     def workflow(file_id: int, download: bool = False):
@@ -1225,7 +1226,7 @@ def create_router(gallery, generator=None):
 
     @router.get('/files/{file_id}/thumb')
     def thumb(file_id: int):
-        return FileResponse(gallery.thumb(file_id), media_type='image/webp', headers={'Cache-Control': 'max-age=86400'})
+        return FileResponse(gallery.thumb(file_id), media_type='image/webp', headers={'Cache-Control': 'private, max-age=86400'})
 
     @router.post('/save')
     def save(body: SavePath):

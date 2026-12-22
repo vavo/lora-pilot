@@ -49,7 +49,7 @@ const byKey = (root, key) => find(root, n => n.dataset.key === key);
 const textOf = node => [node.textContent || '', ...node.children.map(textOf)].join(' ');
 
 const item = (id, extra = {}) => ({id, name: `img_${id}.png`, kind: 'image', source: 'comfy', readable: true, liked: false, prompt: `prompt ${id}`, tags: [], collections: [], loras: [], mtime_ns: id * 1e9,
-  file_url: `/api/gallery/files/${id}/file`, thumb_url: `/api/gallery/files/${id}/thumb?v=${id}`, ...extra});
+  file_url: `/api/gallery/files/${id}/file?v=${id}-1`, thumb_url: `/api/gallery/files/${id}/thumb?v=${id}-1`, ...extra});
 const ITEMS = [1, 2, 3, 4, 5].map(i => item(i));
 const COUNTS = {total: 5, sources: {generate: 2, lora_test: 0, upscaled: 0, comfy: 3, invoke: 0}, favourites: 0, not_liked: 5, videos: 0, collections: [{id: 7, name: 'Cabins', count: 2}], tags: [{name: 'robot', count: 2}], loras: [{name: 'a.safetensors', count: 3}],
   status: {scanning: false, mediapilot_import: null}};
@@ -391,4 +391,33 @@ test('a late Generate again answer for one image leaves the pending request for 
   held[2]();
   await second;
   assert.equal(t.page.state().lb.busy, false);
+});
+
+test('the lightbox preloads 4 images before and after the open one, and stops the ones that leave the range', async () => {
+  const many = Array.from({length: 20}, (_, i) => item(i + 1));
+  const t = await mount({list: () => ({items: many, next_cursor: null, total: 20})});
+  const made = [];
+  t.context.Image = function () { this.complete = false; this._src = ''; made.push(this);
+    Object.defineProperty(this, 'src', {get: () => this._src, set: v => { this._src = v; }}); };
+  const live = () => made.filter(i => i._src).map(i => Number(i._src.split('/')[4])).sort((a, b) => a - b);
+  t.page.openLightbox(10);
+  assert.deepEqual(live(), [6, 7, 8, 9, 11, 12, 13, 14]);
+  // Next keeps the preload of the image it opens (11) loading, adds one at the far end and stops the one that fell out (6).
+  const before = made.length;
+  assert.equal(t.page.handleKey(key('ArrowRight')), true);
+  assert.deepEqual(live(), [7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.equal(made.length - before, 2);
+  const six = made.find(i => i._src === '' && i !== undefined);
+  assert.ok(six, 'the preload that left the range is stopped');
+  // Ten quick Nexts never leave more than 9 downloads running (8 around the image, and the image).
+  for (let n = 0; n < 10; n++) t.page.handleKey(key('ArrowRight'));
+  assert.ok(live().length <= 9, String(live()));
+  // The image that was on screen stops when the viewer moves on.
+  const shown = t.page.state().lb.media;
+  shown.complete = false;  // Still downloading.
+  t.page.handleKey(key('ArrowLeft'));
+  assert.equal(shown.src, '', 'the outgoing image download is stopped');
+  // Close stops what is still loading.
+  t.page.handleKey(key('Escape'));
+  assert.deepEqual(live(), []);
 });
