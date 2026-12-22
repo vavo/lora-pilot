@@ -10,12 +10,13 @@ function page({settings = {}, answers}) {
   const node = id => {
     if (!nodes.has(id)) nodes.set(id, {id, hidden: false, disabled: false, textContent: '', placeholder: '', value: '', listeners: {}, attrs: {},
       cls: new Set(), get classList() { const c = this.cls; return {add: n => c.add(n), remove: n => c.delete(n), toggle: (n, on) => on ? c.add(n) : c.delete(n), contains: n => c.has(n)}; },
-      addEventListener(name, fn) { this.listeners[name] = fn; }, setAttribute(k, v) { this.attrs[k] = v; }});
+      addEventListener(name, fn) { this.listeners[name] = fn; }, setAttribute(k, v) { this.attrs[k] = v; }, focus() { doc.activeElement = this; }});
     return nodes.get(id);
   };
   const calls = [];
+  const doc = {activeElement: null, getElementById: node, querySelector: sel => sel === '#theme-toggle button' ? node('theme-light') : null};
   const ctx = vm.createContext({console, setTimeout, setInterval: () => 0, alert() {}, CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o?.detail; } },
-    document: {getElementById: node}});
+    document: doc});
   const listeners = {};
   ctx.window = ctx;
   ctx.addEventListener = (name, fn) => { listeners[name] = fn; };
@@ -26,7 +27,7 @@ function page({settings = {}, answers}) {
   const start = main.indexOf('function setCopilotSectionVisibility'), end = main.indexOf('\n}\n', start) + 3;
   vm.runInContext(main.slice(start, end), ctx);
   vm.runInContext(read('js/copilot-global.js'), ctx);
-  return {ctx, fab: node('copilot-fab'), drawer: node('copilot-drawer'), calls};
+  return {ctx, doc, node, fab: node('copilot-fab'), drawer: node('copilot-drawer'), calls};
 }
 const tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -69,4 +70,20 @@ test('the button waits for the settings: no flash while they load, also with the
   p.ctx.controlPilotSettings = {copilot_bubble: true};
   p.ctx.setCopilotSectionVisibility();
   assert.equal(p.fab.hidden, false);
+});
+
+test('when Copilot stops, focus on the button moves to the open drawer Start, or to the theme buttons (breaking review)', async () => {
+  const p = page({answers: [{copilot_in_path: true}, {copilot_in_path: true}]});
+  await tick();
+  p.fab.focus(); p.fab.listeners.click(); await tick();
+  assert.ok(p.drawer.classList.contains('open'));
+  p.ctx.dispatchEvent(new p.ctx.CustomEvent('copilot-service-action', {detail: 'stop'}));
+  assert.equal(p.fab.hidden, true);
+  assert.equal(p.doc.activeElement, p.node('copilot-drawer-start'));
+  assert.ok(p.drawer.classList.contains('open'), 'the drawer stays open with its Start button');
+  const q = page({answers: [{copilot_in_path: true}]});
+  await tick();
+  q.fab.focus();
+  q.ctx.dispatchEvent(new q.ctx.CustomEvent('copilot-service-action', {detail: 'stop'}));
+  assert.equal(q.doc.activeElement, q.node('theme-light'));
 });

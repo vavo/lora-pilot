@@ -240,6 +240,8 @@ function setCopilotSectionVisibility() {
   if (fab) {
     // Hidden until both the settings and the status are read, so it never flashes when the setting is off.
     const off = hidden || !window.controlPilotSettings || window.copilotRunning !== true;
+    // The drawer stays open when Copilot stops (it has Start), so focus on the hidden button moves to Start, or else to the theme buttons beside it.
+    if (off && document.activeElement === fab) (drawer?.classList.contains("open") ? document.getElementById("copilot-drawer-start") : document.querySelector("#theme-toggle button"))?.focus?.();
     fab.hidden = off;
     fab.classList.toggle("is-hidden", off);
   }
