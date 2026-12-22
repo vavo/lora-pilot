@@ -188,3 +188,17 @@ test('a test image opens the Gallery viewer over both test images, not a new win
   links[0].dispatch('click', {preventDefault() { prevented = true; }});
   assert.equal(prevented, false);
 });
+
+test('a test image label that is not text still shows the result and opens the viewer (breaking review)', async () => {
+  for (const label of [7, {a: 1}, ['x'], true, null]) {
+    const B = boot();
+    const opened = [];
+    B.ctx.galleryPage = {openViewer: items => { opened.push(items); return true; }};
+    const st = done(); st.images = st.images.map(img => ({...img, label}));
+    await openTest(B, A, st);
+    const links = B.root.findAll(n => n.className === 'lw-fig').map(f => f.find(n => n.tagName === 'A'));
+    assert.equal(links.length, 2, `label ${JSON.stringify(label)}`);
+    links[0].dispatch('click', {preventDefault() {}});
+    assert.deepEqual(opened[0].map(i => i.name), ['Test-image-1.png', 'Test-image-2.png']);
+  }
+});

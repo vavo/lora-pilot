@@ -849,7 +849,8 @@
         h("button", {type: "button", class: "btn", text: "Retry", on: {click: async () => { S.stateError = ""; drawOut(); await loadState(); drawAll(); }}}));
       else if (st.status === "succeeded" && st.images?.length) {
         const shown = st.images.filter(img => img && typeof img.url === "string");
-        const items = shown.map((img, n) => ({id: `test#${n}`, name: `${(img.label || "Test image").replace(/\s+/g, "-")}.png`, file_url: img.url, label: img.label || "Test image"}));
+        const labelOf = img => typeof img.label === "string" && img.label ? img.label : "Test image";
+        const items = shown.map((img, n) => ({id: `test#${n}`, name: `${labelOf(img).replace(/\s+/g, "-")}-${n + 1}.png`, file_url: img.url, label: labelOf(img)}));
         // The Gallery viewer opens over the test images. Without it (the Gallery page is open), the link opens the file.
         const view = n => event => {
           const link = event.currentTarget;
