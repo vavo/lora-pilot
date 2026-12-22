@@ -44,7 +44,7 @@ def main():
             print(f'steps: {100 * step // total:3d}%|####| {step}/{total} [{elapsed // 60:02d}:{elapsed % 60:02d}'
                   f'<{remaining // 60:02d}:{remaining % 60:02d}, 50.00it/s, avr_loss=0.1]', flush=True)
         time.sleep(0.005)
-        if step % every == 0 and step < total:
+        if step % every == 0:  # Like Kohya: also at the last step, beside the final file.
             write_lora(output / f'{name}-step{step:08d}.safetensors', name)
     write_lora(output / f'{name}.safetensors', name)
     print('model saved.', flush=True)

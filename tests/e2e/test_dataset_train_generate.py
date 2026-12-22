@@ -76,8 +76,9 @@ class DatasetTrainGenerate(BrowserTest):
         run.get_by_role('button', name='Checkpoints').click()
         checkpoints = run.locator('.lw-cp')
         checkpoints.nth(2).wait_for()
-        if self.local:  # The fake trainer saves at steps 200 and 400 of 600, then the final file.
-            self.assertEqual(checkpoints.count(), 3, 'The run must show two step checkpoints and the final file')
+        if self.local:  # The fake trainer saves at steps 200, 400 and 600 of 600, then the final file.
+            checkpoints.nth(3).wait_for()
+            self.assertEqual(checkpoints.count(), 4, 'The run must show three step checkpoints and the final file')
         final = run.locator(f'.lw-cp[data-checkpoint="{SLUG}.safetensors"]')
         final.get_by_role('button', name=re.compile('^Use Final')).click()
         final.locator('.lp-status', has_text='Chosen').wait_for()

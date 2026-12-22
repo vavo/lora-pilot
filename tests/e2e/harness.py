@@ -94,7 +94,8 @@ class Server:
         self.proc = subprocess.Popen(
             [sys.executable, '-m', 'uvicorn', 'app:app', '--app-dir', str(FAKES), '--host', '127.0.0.1',
              '--port', str(self.port), '--log-level', 'warning'],
-            cwd=REPO, env={**self.env, 'PYTHONPATH': str(REPO)}, stdout=self.log, stderr=subprocess.STDOUT)
+            cwd=REPO, env={**self.env, 'PYTHONPATH': str(REPO), 'LP_E2E_EXIT_WITH_PARENT': '1'},
+            stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
@@ -117,6 +118,8 @@ class Server:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait(10)
+        if self.proc and self.proc.stdin:
+            self.proc.stdin.close()
         if getattr(self, 'log', None):
             self.log.close()
 

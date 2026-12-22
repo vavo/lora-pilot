@@ -8,6 +8,8 @@ Nothing here uses a GPU or the network:
 - Training: a fake trainer (fake_trainer.py) through KOHYA_ROOT and TRAINPILOT_PYTHON_BIN.
 """
 import os
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -56,3 +58,13 @@ model_install.check_source = fake_source
 fake_comfy.serve(int(os.environ['COMFY_PORT']))
 if not fake_comfy.state.listener.server.started:  # Port taken: fail at start, not later in Generate.
     raise RuntimeError(f"The fake ComfyUI could not listen on port {os.environ['COMFY_PORT']}")
+
+
+def exit_with_parent():
+    """harness.py holds our stdin open. It closes when the test runner ends, also on a kill: then stop too."""
+    sys.stdin.buffer.read()
+    os._exit(0)
+
+
+if os.environ.get('LP_E2E_EXIT_WITH_PARENT') == '1':
+    threading.Thread(target=exit_with_parent, daemon=True, name='e2e-parent-watch').start()
