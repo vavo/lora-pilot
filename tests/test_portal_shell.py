@@ -19,7 +19,7 @@ class PortalShellTests(unittest.TestCase):
         main = (STATIC / "js" / "main.js").read_text(encoding="utf-8")
         nav = index[index.index('<nav class="nav"'):index.index("</nav>")]
         labels = re.findall(r'<span class="nav-label">([^<]+)</span>', nav)
-        self.assertEqual(labels[:8], ["Dashboard", "Generate", "Models", "Datasets", "LoRAs", "Gallery", "Services", "Settings"])
+        self.assertEqual(labels[:8], ["Dashboard", "Generate", "Models", "Datasets", "Training", "Gallery", "Services", "Settings"])
         sections = set(re.findall(r'data-section="([a-z]+)"', nav))
         declared = set(re.search(r"const sections = \[([^\]]+)\]", main).group(1).replace('"', "").replace(" ", "").split(","))
         # The classic training form and the full TagPilot have no sidebar entry: Advanced training links the form,

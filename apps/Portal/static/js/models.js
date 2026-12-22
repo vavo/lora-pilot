@@ -450,7 +450,7 @@
       }
     }
     if (groups.base.length) container.append(group("Base models", "What draws the picture", "A base model is what draws the picture. A LoRA only works with base models of the same family.", groups.base, "base"));
-    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "LoRAs"));
+    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "Training"));
     if (groups.helper.length) container.append(group("Helper files and add-ons", "VAEs, text encoders, ControlNets and upscalers", "Helper files are parts that a base model or a workflow needs. Delete one only if you do not use the models that need it.", groups.helper, "helper"));
     if (groups.other.length) container.append(group("Other files", "Not in the catalog", "These files are on the disk but no catalog entry owns them. Nothing here is downloaded again for you.", groups.other, "other", otherNote(usage)));
     const cta = element("section", "models-cta card");
