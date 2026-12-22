@@ -343,7 +343,7 @@
     const key = model ? model.name : file.path;
     const chip = chipOf(entry);
     title.append(element("strong", "", model ? shown(model) : file.name));
-    if (chip) title.append(pill(chip.text, chip.accent ? "models-pill-accent" : ""));
+    if (chip) title.append(pill(chip.text));
     const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
     if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
