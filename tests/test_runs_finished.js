@@ -96,7 +96,7 @@ test('a samples answer for an older page does not draw', async () => {
   assert.equal(B.root.findAll(n => n.tagName === 'IMG').length, 0);
 });
 
-test('compare grid: oldest checkpoint left, one footer button each, chosen is disabled', async () => {
+test('compare grid: epochs are rows (oldest first), prompts are columns, one Use button per row, chosen is disabled', async () => {
   const B = boot();
   await open(B, 'compare', {chosen: true});
   const names = arts(3).map(a => a.name);
@@ -105,14 +105,43 @@ test('compare grid: oldest checkpoint left, one footer button each, chosen is di
   const t = text(B);
   assert.match(t, /Compare checkpoints/);
   assert.match(t, /Back to the run/);
-  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'col').map(n => n.textContent);
-  assert.match(heads[0], /Epoch 1/);
-  assert.match(heads[heads.length - 1], /Final/);
-  const foot = B.root.findAll(n => n.tagName === 'BUTTON' && /Chosen|Use this checkpoint/.test(n.textContent) && n.parent?.tagName === 'TD');
-  assert.equal(foot.length, 4);
-  assert.equal(foot.filter(b => b.disabled).length, 1);
+  const cols = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'col').map(n => n.textContent);
+  assert.match(cols.join('|'), /Prompt 1a\|Prompt 2b\|Prompt 3c/);
+  const rows = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'row').map(n => n.textContent);
+  assert.equal(rows.length, 4);
+  assert.match(rows[0], /Epoch 1/);
+  assert.match(rows[rows.length - 1], /Final/);
+  const use = B.root.findAll(n => n.tagName === 'BUTTON' && /Chosen|Use this/.test(n.textContent) && n.parent?.tagName === 'TH');
+  assert.equal(use.length, 4);
+  assert.equal(use.filter(b => b.disabled).length, 1);
   assert.match(t, /Test Epoch 2/);
   assert.equal(B.root.findAll(n => n.tagName === 'IMG').length, 12);
+  assert.equal(B.root.findAll(n => n.tagName === 'A' && n.getAttribute('target')).length, 0);
+});
+
+test('a sample thumbnail opens the Gallery viewer over the run samples, not a new window', async () => {
+  for (const sub of [null, 'compare']) {
+    const B = boot();
+    const opened = [];
+    B.ctx.galleryPage = {openViewer: (items, o) => { opened.push({items, o}); return true; }};
+    await open(B, sub);
+    const names = arts(3).map(a => a.name);
+    answer(samples(B)[0], state('succeeded', names.flatMap(n => [0, 1, 2].map(i => img(n, i)))));
+    await settle();
+    const links = B.root.findAll(n => n.tagName === 'A' && n.getAttribute('data-sample'));
+    assert.ok(links.length >= 9, sub);
+    assert.equal(links.some(n => n.getAttribute('target')), false);
+    let prevented = false;
+    links[4].dispatch('click', {preventDefault() { prevented = true; }});
+    assert.equal(prevented, true, 'the link does not navigate');
+    assert.equal(opened.length, 1);
+    const {items, o} = opened[0];
+    assert.equal(items[o.index].id, links[4].getAttribute('data-sample'));
+    assert.match(items[o.index].label, /prompt/);
+    assert.equal(new Set(items.map(i => i.id)).size, items.length);
+    assert.equal(typeof o.back, 'function');
+    assert.equal(o.back(), links[4], 'focus returns to the thumbnail');
+  }
 });
 
 test('compare grid without samples offers Make samples', async () => {
@@ -146,7 +175,7 @@ test('a failed "Use this checkpoint" shows its reason in the finished view and i
     await open(B, sub);
     answer(samples(B)[0], state('succeeded', []));
     await settle();
-    buttonsNamed(B, 'Use this checkpoint')[0].click();
+    buttonsNamed(B, sub ? 'Use this' : 'Use this checkpoint')[0].click();
     await settle();
     patchCalls(B)[0].reject(new Error('Disk is read only'));
     await settle();
@@ -207,7 +236,7 @@ test('a final file with a numeric suffix is Final, and the grid shows the same 1
   const F = B.ctx.loraFlowLogic;
   assert.equal(JSON.stringify(F.sampleCheckpoints(artifacts).map(a => a.name).sort()), JSON.stringify([...served].sort()));
   assert.equal(F.checkpointLabel(artifacts[18]), 'Final');
-  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'col').map(n => n.textContent);
+  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'row').map(n => n.textContent);
   assert.equal(heads.length, 16);
   assert.match(heads[0], /^Epoch 4/);
   assert.match(heads[heads.length - 1], /^Final/);

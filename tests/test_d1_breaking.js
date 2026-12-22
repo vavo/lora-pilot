@@ -237,7 +237,7 @@ test('compare grid with 30 checkpoints shows the same 16 the server made', async
   const names = B.ctx.loraFlowLogic.sampleCheckpoints(arts(30)).map(a => a.name);
   answer(samples(B)[0], state('succeeded', names.flatMap(n => [0, 1, 2].map(i => img(n, i))), {request: {prompts: ['a', 'b', 'c']}}));
   await settle();
-  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'col');
+  const heads = B.root.findAll(n => n.tagName === 'TH' && n.getAttribute('scope') === 'row');
   assert.equal(heads.length, 16);
   assert.match(heads[0].textContent, /Epoch 16/);
   assert.match(heads[15].textContent, /Final/);
