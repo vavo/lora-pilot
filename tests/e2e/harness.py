@@ -111,7 +111,8 @@ class Server:
             if self.proc.poll() is not None:
                 break
             try:
-                with urllib.request.urlopen(self.url + '/healthz', timeout=2):
+                # No proxy: a HTTP_PROXY in the shell must not stand between the harness and 127.0.0.1.
+                with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.url + '/healthz', timeout=2):
                     return self
             except OSError:
                 time.sleep(0.2)

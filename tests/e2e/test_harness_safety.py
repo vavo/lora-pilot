@@ -63,7 +63,7 @@ class ServerEnvironment(unittest.TestCase):
         self.addCleanup(server.stop)
         before = self.sentinel.read_bytes(), self.manifest.read_text()
         request = urllib.request.Request(server.url + '/api/models/realvisxl-v5/pull/start', method='POST')
-        with urllib.request.urlopen(request, timeout=10) as answer:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as answer:
             self.assertLess(answer.status, 300)
         target = server.workspace / 'models/checkpoints/RealVisXL_V5.0_fp16.safetensors'
         deadline = time.monotonic() + 30
