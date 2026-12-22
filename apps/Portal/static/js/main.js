@@ -26,7 +26,7 @@ const viewMap = {
   trainpilot: { view: "/views/trainpilot.html", init: screen => window.initTrainpilot && window.initTrainpilot(screen), stop: () => window.stopTpLogPoll?.() },
   dpipe: { view: "/views/dpipe.html?v=20261208x", init: screen => window.initDpipe && window.initDpipe(screen), stop: () => window.stopDpipeLog?.() },
   docs: { view: "/views/docs.html", init: screen => window.initDocs && window.initDocs(screen) },
-  settings: { view: "/views/settings.html?v=20261221a", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
+  settings: { view: "/views/settings.html?v=20261222p", init: screen => window.initSettings && window.initSettings(screen), stop: () => window.storagePage?.stop() },
   support: { view: "/views/support.html", init: screen => window.initSupport && window.initSupport(screen) },
 };
 
