@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- LoRA samples: a click on a checkpoint sample now opens it in the Gallery image viewer, with Previous and Next through the samples of the run. Before, it opened a new browser window. The Compare checkpoints grid now shows one checkpoint per row and one prompt per column, with large images and a fixed checkpoint column when it scrolls sideways. Delete is not in this viewer: the samples are ComfyUI output, not Gallery files, and no delete endpoint exists for them.
+
 - Dashboard: the sidebar item and page "LoRAs" are now "Training". The route `#loras` and the name "LoRA" for one item stay. Hardware details is open by default. The intro line and some filler text are gone. In the jobs tray, "Diagnostics" is now a button with an icon.
 
 - Generate: the default sampler is now euler_ancestral, the scheduler karras and CFG 4.5 for SDXL and SD 1.5. FLUX.1 keeps its own values. Custom shape now has width and height boxes (256 to 2048, steps of 64). The Style row, the SD 1.5 suggestion and the "Describe what you want to see to start." note are gone. A wrong value in a Generate request now answers 400.
