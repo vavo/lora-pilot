@@ -5,6 +5,7 @@ These tests click through ControlPilot in a real Chromium, as a user does. Each 
 | Test | Path |
 |---|---|
 | `test_fresh_box_generate.py` | A fresh box → get a base model → generate an image → find it in the Gallery |
+| `test_harness_safety.py` | The harness itself: no path outside the temp folder, no endless image wait |
 | `test_dataset_train_generate.py` | Get SD 1.5 → new LoRA → upload photos → type captions → train → choose the checkpoint → generate with the LoRA |
 
 ## Run them
@@ -27,6 +28,8 @@ The tests start the real ControlPilot app from this checkout, with an empty work
 - **`supervisorctl` and `nvidia-smi`:** small shell stubs. All services report RUNNING.
 
 AI captioning is not covered: it needs the Qwen3-VL captioner or an API key. The test types each caption.
+
+The server gets a clean environment: every path (`MODELS_DIR`, `MODELS_MANIFEST`, `HOME` and the rest) points into the temp folder, and no token from your shell reaches it. A fake download refuses any target outside the run's models folder. `test_harness_safety.py` checks both, and checks that a broken or stuck image fails the wait at once or within its limit.
 
 The local run blocks every request that leaves `127.0.0.1`, such as TagPilot's JSZip and Cropper from a CDN. The tested paths do not use them.
 

@@ -17,6 +17,7 @@ from apps.Portal import app as portal
 from apps.Portal.services import model_downloads, model_install, models as models_service
 
 import fake_comfy
+from fakes_target import safe_target
 
 app = portal.app
 PULL_SECONDS = float(os.environ.get('E2E_PULL_SECONDS', '1'))
@@ -35,7 +36,9 @@ def fake_pull(self, job, cmd):
         for pct in range(0, 101, 25):
             model_downloads.update_job(job, f'{pct}% {name}')
             time.sleep(PULL_SECONDS / 5)
-        target = Path(target_entry.target_path) / Path(target_entry.source.split(':', 1)[1]).name
+        # Check the target before anything is created: it must be inside this run's models folder.
+        name_on_disk = Path(target_entry.source.split(':', 1)[1]).name
+        target = safe_target(portal.MODELS_DIR, target_entry.target_path, name_on_disk)
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open('wb') as handle:
             handle.truncate(target_entry.expected_size_bytes or 1)  # Sparse: the exact size, no disk use.

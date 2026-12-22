@@ -59,6 +59,10 @@ exit 0
 }
 
 
+# Variables that the server may take from the parent: the interpreter and locale, nothing that names a path or a secret.
+INHERITED = ('LANG', 'LC_ALL', 'TZ', 'TMPDIR', 'CI', 'E2E_PULL_SECONDS')
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -83,11 +87,16 @@ class Server:
         kohya = self.dir / 'kohya'
         (kohya / 'sd-scripts').mkdir(parents=True)
         shutil.copy(FAKES / 'fake_trainer.py', kohya / 'sd-scripts/train_network.py')  # The SD 1.5 script.
-        self.env = {**os.environ, 'KOHYA_ROOT': str(kohya), 'TRAINPILOT_PYTHON_BIN': sys.executable, 'PATH': f'{self.dir / "bin"}:{os.environ["PATH"]}', 'WORKSPACE_ROOT': str(self.workspace),
-                    'COMFY_PORT': str(comfy_port), 'DEFAULT_MODELS_MANIFEST': str(REPO / 'config/models.manifest.default'),
-                    'CP_PREVIEW_STEP_SECONDS': '0.05', 'PYTHONUNBUFFERED': '1', **(env or {})}
-        for key in ('RUNPOD_POD_ID', 'RUNPOD_API_KEY', 'HF_TOKEN', 'MEDIAPILOT_ACCESS_PASSWORD', 'LP_E2E_BASE_URL'):
-            self.env.pop(key, None)
+        # The server gets only these variables. Nothing from the parent environment, so a path such as MODELS_DIR
+        # or HF_TOKEN set on this machine can never point the run at real files or a real account.
+        inherited = {key: os.environ[key] for key in INHERITED if key in os.environ}
+        ws = self.workspace
+        self.env = {**inherited, 'PATH': f'{self.dir / "bin"}:{os.environ["PATH"]}',
+                    'WORKSPACE_ROOT': str(ws), 'MODELS_DIR': str(ws / 'models'),
+                    'MODELS_MANIFEST': str(ws / 'config/models.manifest'),
+                    'DEFAULT_MODELS_MANIFEST': str(REPO / 'config/models.manifest.default'),
+                    'KOHYA_ROOT': str(kohya), 'TRAINPILOT_PYTHON_BIN': sys.executable, 'HOME': str(self.dir / 'home'), 'HF_HOME': str(self.dir / 'home/hf'),
+                    'COMFY_PORT': str(comfy_port), 'CP_PREVIEW_STEP_SECONDS': '0.05', 'PYTHONUNBUFFERED': '1', **(env or {})}
         self.proc = None
 
     def start(self):
@@ -216,12 +225,18 @@ class BrowserTest(unittest.TestCase):
         return job, image
 
     def wait_loaded(self, image, timeout=None):
-        """The image is decoded, not only in the DOM: a broken URL leaves naturalWidth at 0."""
+        """The image is decoded, not only in the DOM. A broken image fails at once; a pending one within timeout.
+
+        complete with naturalWidth 0 means the browser gave up on it (an error, or not an image). Playwright's
+        wait_for_function polls with a timeout, so a load that never ends cannot hang the run.
+        """
         image.wait_for(timeout=timeout)
-        image.evaluate(
-            'img => img.complete && img.naturalWidth > 0 ? true : new Promise((ok, fail) => {'
-            ' img.addEventListener("load", () => img.naturalWidth > 0 ? ok(true) : fail(new Error("empty image")), {once: true});'
-            ' img.addEventListener("error", () => fail(new Error("image failed to load: " + img.src)), {once: true}); })')
+        handle = image.element_handle(timeout=timeout)
+        state = self.page.wait_for_function(
+            'img => img.complete ? (img.naturalWidth > 0 ? "loaded" : "broken") : false', arg=handle,
+            timeout=timeout if timeout is not None else 15_000).json_value()
+        if state != 'loaded':
+            raise AssertionError(f'The image failed to load: {handle.get_attribute("src")}')
 
     def get_model(self, name, label, timeout):
         """Install a catalog model through the Models page, unless it is installed already.
