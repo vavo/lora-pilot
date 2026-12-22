@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 import re
 import subprocess
 import sys
@@ -93,13 +94,16 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
-def _unreleased(text: str) -> list[str]:
-    """Non-blank lines above the first released section, without the Unreleased header."""
+def _unreleased(text: str, released: set[str]) -> list[str]:
+    """Non-blank lines above the first released section, without the Unreleased header.
+
+    A header that is not in `released` (a new one inside Unreleased) counts as a line.
+    """
     lines = []
     for line in text.splitlines():
-        if is_header(line):
-            if line.startswith(UNRELEASED):
-                continue
+        if line.startswith(UNRELEASED) and is_header(line):
+            continue
+        if line.rstrip() in released:
             break
         if line.strip():
             lines.append(line.rstrip())
@@ -107,13 +111,17 @@ def _unreleased(text: str) -> list[str]:
 
 
 def _new_unreleased(base_text: str, head_text: str) -> list[str]:
-    """Unreleased lines in head that are not in base and are not a small edit of a removed line."""
-    base = _unreleased(base_text)
-    removed = [line for line in base if line not in set(_unreleased(head_text))]
+    """Unreleased lines in head that base has fewer times, other than a small edit of a removed line."""
+    released = {line.rstrip() for line in base_text.splitlines() if is_header(line) and not line.startswith(UNRELEASED)}
+    head_lines = head_text.splitlines()
+    first = next((line for line in head_lines if is_header(line)), "")
+    if base_text.lstrip().startswith(UNRELEASED) and not first.startswith(UNRELEASED):
+        released.add(first.rstrip())  # the release step renamed Unreleased to a version
+    base = Counter(_unreleased(base_text, released))
+    head = Counter(_unreleased(head_text, released))
+    removed = list((base - head).elements())
     new = []
-    for line in _unreleased(head_text):
-        if line in base:
-            continue
+    for line in (head - base).elements():
         match = next((old for old in removed if difflib.SequenceMatcher(None, old, line).ratio() >= 0.6), None)
         if match is None:
             new.append(line)
