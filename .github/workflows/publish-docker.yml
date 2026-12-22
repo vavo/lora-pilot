@@ -54,6 +54,8 @@ jobs:
           cmp config/models.manifest config/models.manifest.default
           git ls-files -z 'scripts/*.sh' scripts/pilot | xargs -0 -n1 bash -n
           make build-check
+      - name: Check source file sizes
+        run: python3 .github/scripts/file-size-check.py
       - name: Python tests
         run: |
           python3 -m pip install fastapi==0.139.2 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
