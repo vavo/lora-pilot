@@ -2,6 +2,8 @@
 import asyncio
 from contextlib import contextmanager
 import json
+import os
+import subprocess
 import threading
 import unittest
 import uuid
@@ -93,6 +95,71 @@ class LedgerCapacityTests(Workspace):
             with self.store.transaction() as data:
                 data['plans'].clear()
             self.assertEqual(len(self.store.read()['operations']), 1)
+
+
+class LockForkTests(Workspace):
+    def test_store_locks_survive_concurrent_subprocess_forks(self):
+        # A forked child shares the lock's open file until it execs; close alone leaves it locked.
+        stop = threading.Event()
+
+        def spawn():
+            while not stop.is_set():
+                subprocess.run(['true'], check=False)
+
+        thread = threading.Thread(target=spawn, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(stop.set)
+        for _ in range(1500):
+            with self.store.transaction():
+                pass
+            self.store.close()
+            self.store.claim()
+        # A real second owner is still refused at once.
+        with self.assertRaises(BlockingIOError):
+            Store(self.root).claim()
+
+    def test_forked_child_close_keeps_parent_owner_lock(self):
+        self.store.claim()
+        pid = os.fork()
+        if pid == 0:
+            try:
+                self.store.close()
+            finally:
+                os._exit(0)
+        os.waitpid(pid, 0)
+        with self.assertRaises(BlockingIOError):
+            Store(self.root).claim()
+
+    def test_failed_unlock_on_close_clears_owner(self):
+        import errno
+        import fcntl
+        self.store.claim()
+        fd = self.store.owner
+        flock = fcntl.flock
+
+        def failing_unlock(target, operation):
+            if operation == fcntl.LOCK_UN:
+                raise OSError(errno.EIO, 'unlock failed')
+            return flock(target, operation)
+
+        with patch('fcntl.flock', side_effect=failing_unlock), self.assertRaises(OSError):
+            self.store.close()
+        with self.assertRaises(OSError) as closed:
+            os.fstat(fd)
+        self.assertEqual(closed.exception.errno, errno.EBADF)
+        # A repeated close must not close a descriptor that reused the number.
+        spare = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(spare, fd)
+        os.close(spare)
+        self.addCleanup(os.close, fd)
+        self.store.close()
+        os.fstat(fd)
+        second = Store(self.root)
+        self.addCleanup(second.close)
+        second.claim()
+        with self.assertRaises(BlockingIOError):
+            self.store.claim()
 
 
 class ResourceSchedulingTests(Workspace):
