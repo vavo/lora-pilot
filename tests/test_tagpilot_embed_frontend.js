@@ -196,6 +196,8 @@ function autosave({fetchImpl, trigger = ''} = {}) {
     parseResponseError: async () => 'bad', fetch: (url, options) => sent.push({url, options}),
     isBlankOrTriggerOnly: (text, word) => !text.trim() || (Boolean(word) && text.trim() === word),
     document: {getElementById: el},
+    // The browser draft lives outside hostAdapter: no draft is open here, and a draft write does nothing.
+    savedDraft: null, draftUnsaved: () => [], saveBrowserDraft: async () => true, isValidDatasetName: name => typeof name === 'string' && name.length > 0,
   });
   const adapter = vm.runInContext(`({embed: true, datasetName() { return 'ds'; }, send(m) { this.messages.push(m); }, messages: [], ${body}})`, context);
   const fire = () => { timers.filter(t => !t.cleared).forEach(t => { t.cleared = true; t.fn(); }); };
