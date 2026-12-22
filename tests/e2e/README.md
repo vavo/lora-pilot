@@ -28,6 +28,8 @@ The tests start the real ControlPilot app from this checkout, with an empty work
 
 AI captioning is not covered: it needs the Qwen3-VL captioner or an API key. The test types each caption.
 
+The local run blocks every request that leaves `127.0.0.1`, such as TagPilot's JSZip and Cropper from a CDN. The tested paths do not use them.
+
 The fakes do not prove image quality, real downloads, real training or GPU memory use.
 
 ## Run them against a real box

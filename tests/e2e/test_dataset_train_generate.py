@@ -36,7 +36,10 @@ class DatasetTrainGenerate(BrowserTest):
         # New LoRA: SD 1.5 sits in the Advanced fold. "My photos" adds the photos on the next screen.
         page.goto('/#loras/new')
         page.locator('#lw-name').fill(NAME)
+        # The page draws the fold again when the base models load. Open it after that, or the click is lost.
+        page.get_by_text('Loading base models…').wait_for(state='hidden')
         page.locator('.lw-fold summary').click()
+        page.locator('#lw-family').wait_for()
         page.locator('#lw-family').select_option('sd15')
         page.locator('#lw-model').select_option('sd15-base')
         page.locator('#lw-trigger').fill(TRIGGER)

@@ -23,9 +23,8 @@ class FreshBoxGenerate(BrowserTest):
             page.locator('#gen-empty-go').click()
             page.wait_for_url(re.compile('#models'))
             page.get_by_role('button', name=re.compile(r'^Get RealVisXL v5')).click()
-            page.locator('#models-panel').get_by_text('RealVisXL v5', exact=True).wait_for(timeout=SLOW)
-        else:
-            self.get_model('realvisxl-v5', 'RealVisXL v5', SLOW)
+        # The download must finish: the Add new models tab then shows the model as installed.
+        self.get_model('realvisxl-v5', 'RealVisXL v5', SLOW)
 
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Generate').click()
         page.locator('#gen-form:not([hidden])').wait_for()
@@ -34,7 +33,9 @@ class FreshBoxGenerate(BrowserTest):
         page.locator('#gen-stage').get_by_role('button', name='Saved to Gallery').wait_for()
 
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Gallery').click()
-        page.locator('#gal-search').fill(prompt)
+        # The page sends the search 250 ms after typing. Count the cards only after the search answer.
+        with page.expect_response(lambda r: '/api/gallery?' in r.url and 'q=' in r.url and r.ok):
+            page.locator('#gal-search').fill(prompt)
         cards = page.locator('#gal-grid .gal-card:not(.gal-skel)')
         cards.first.wait_for(timeout=SLOW)  # Under load the index can still be opening; the page retries by itself.
         self.assertEqual(cards.count(), 1, 'Exactly the saved image must match its prompt')

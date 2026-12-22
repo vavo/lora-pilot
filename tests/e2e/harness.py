@@ -14,6 +14,7 @@ Other switches:
 - On a failure, a screenshot and the server log go to $LP_E2E_ARTIFACTS (default /tmp/lp-e2e-artifacts).
 """
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -167,6 +168,10 @@ class BrowserTest(unittest.TestCase):
             answer = self.context.request.post('/api/settings/auth/login', data={'password': password})
             self.assertTrue(answer.ok, f'Login to {self.base_url} failed: {answer.status}')
         self.addCleanup(self.context.close)
+        if self.local:
+            # No network in the local run. TagPilot loads JSZip and Cropper from a CDN with blocking script tags;
+            # a slow CDN would leave its frame empty. These paths use neither, so the requests fail at once.
+            self.context.route(re.compile(r'^https?://(?!127\.0\.0\.1[:/])'), lambda route: route.abort())
         self.page = self.context.new_page()
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
@@ -230,7 +235,8 @@ class BrowserTest(unittest.TestCase):
         row = page.locator('#models-panel .models-row').filter(
             has=page.locator(f'button[data-model-action="select"][data-model-value="{name}"]'))
         row.wait_for()
-        get = row.locator('button[data-model-action="download"]')
+        # Get, or Retry after a failed download. A download that already runs shows a disabled button: wait for it.
+        get = row.locator('button[data-model-action="download"]:not([disabled])')
         if get.count():
             get.click()
         row.get_by_text('Installed', exact=True).wait_for(timeout=timeout)
