@@ -481,3 +481,30 @@ test('the lightbox preloads 4 images before and after the open one, and stops th
   t.page.handleKey(key('Escape'));
   assert.deepEqual(live(), []);
 });
+
+test('the bulk bar has one Like toggle and icon buttons for ZIP and Delete (review pins zKZKxvXO, XZ7kXqMG, lumaXqCJ)', async () => {
+  const t = await mount({'/api/gallery/like:POST': () => ({ok: true})});
+  const bar = t.doc.getElementById('gal-bar');
+  assert.equal(byKey(bar, 'bar:unlike'), null, 'no separate Unlike button');
+  const like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  assert.equal(like.attrs['aria-pressed'], 'false');
+  await t.page.bulkLike(true);
+  assert.equal(like.textContent, 'Unlike', 'all selected files are liked now');
+  assert.equal(like.attrs['aria-pressed'], 'true');
+  like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(t.calls.filter(c => c.url === '/api/gallery/like').at(-1).body, {ids: [1, 2], liked: false}, 'the toggle unlikes');
+  // A mixed selection offers Like.
+  await t.page.bulkLike(true);
+  t.page.select(3, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  for (const [key, label] of [['bar:zip', 'Download ZIP'], ['bar:del', 'Delete']]) {
+    const b = byKey(bar, key);
+    assert.equal(b.textContent, '', `${label} shows only an icon`);
+    assert.equal(b.attrs['aria-label'], label);
+    assert.equal(b.title, label);
+  }
+  assert.ok(!/Favourite/.test(textOf(t.doc.body)), 'no Favourite text left');
+});
