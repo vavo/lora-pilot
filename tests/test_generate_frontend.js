@@ -342,3 +342,11 @@ test('after the first LoRA, a visible control adds a second and the count shows'
   assert.equal(s.form.chain.map(c => c.name).join(), 'a-sdxl.safetensors,c-unknown.safetensors');
   assert.match(textOf(t.doc.getElementById('gen-form')), /2 of 4 LoRAs used/);
 });
+
+test('the form says "Prompt", and has no "What is sent to ComfyUI" preview and no Open in ComfyUI button (review pins SyEca4wY, tpI5pz_J, 59whDqcA)', () => {
+  const src = fs.readFileSync('apps/Portal/static/js/generate.js', 'utf8');
+  assert.match(src, /htmlFor: "gen-prompt"\}, "Prompt", tip\(/);
+  assert.doesNotMatch(src, /What do you want to see\?|What is sent to ComfyUI|trigger words added|openFormInComfy|\/api\/generate\/workflow/);
+  // The history card keeps its own Open in ComfyUI for a finished job.
+  assert.match(src, /btn\("Open in ComfyUI", \(\) => openJobInComfy\(job\)\)/);
+});

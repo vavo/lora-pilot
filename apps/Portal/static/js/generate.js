@@ -87,23 +87,11 @@
     return box;
   }
 
-  // Mirrors Generator.with_triggers in the API: add each trigger word the prompt does not have as a whole word.
-  function finalPrompt(prompt, words) {
-    const added = [];
-    for (let word of words) {
-      word = word.trim();
-      const text = `${prompt} ${added.join(" ")}`;
-      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (word && !new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(text)) added.push(word);
-    }
-    return [prompt, ...added].join(", ");
-  }
   // Style is hidden for now: nothing is added, and a reused prompt keeps its words in the box.
   const sentPrompt = form => form.prompt.trim();
   function chainWords(state) {
     return state.form.chain.flatMap(c => state.loras.find(l => l.name === c.name)?.trigger_words || []);
   }
-  const previewPrompt = state => finalPrompt(sentPrompt(state.form), chainWords(state));
   // A request prompt ends with its style text: split it so "Reuse settings" restores the style chip.
   function splitStyle(prompt) {
     for (const style of STYLES.filter(s => s.text)) {
@@ -310,7 +298,6 @@
     ref.sampler = h("select", {id: "gen-sampler", class: "select", on: {change: () => { f.sampler = ref.sampler.value; syncForm(); }}});
     ref.scheduler = h("select", {id: "gen-scheduler", class: "select", on: {change: () => { f.scheduler = ref.scheduler.value; syncForm(); }}});
     ref.seed = h("input", {id: "gen-seed", type: "number", class: "input", min: 0, max: MAX_SEED, placeholder: "Random", on: {input: () => { f.seed = ref.seed.value; syncForm(); }}});
-    ref.final = h("div", {class: "gen-final mono"});
     ref.adv = h("details", {class: "gen-fold"},
       h("summary", {}, "Advanced", ref.summary = h("span", {class: "gen-sumline"})),
       h("div", {class: "gen-in"},
@@ -322,18 +309,14 @@
           field("gen-seed", "Seed", ref.seed, "A number that fixes the random start. The same seed and settings give the same picture. Leave it empty for a new one each time.", "seedF"),
           field("gen-sampler", "Sampler", ref.sampler, "The method that draws the picture. Change it only to compare looks.", "samplerF"),
           field("gen-scheduler", "Scheduler", ref.scheduler, "How the passes are spread over the steps. The default is a safe pick.", "schedulerF")),
-        field("gen-negative", "Negative prompt", ref.negative, "Words for what you do not want to see. FLUX.1 does not use it.", "negativeF"),
-        h("div", {}, h("div", {class: "gen-small", text: "What is sent to ComfyUI"}), ref.final)));
-    ref.comfyBtn = btn("Open in ComfyUI", () => openFormInComfy(), {class: "btn gen-comfy"});
-    ref.comfyNote = h("span", {class: "gen-small", role: "status"});
+        field("gen-negative", "Negative prompt", ref.negative, "Words for what you do not want to see. FLUX.1 does not use it.", "negativeF")));
     const group = (title, text, body, extra) => h("div", {class: "gen-sec"}, h("div", {class: "gen-label"}, title, text ? tip(title, text) : null, extra || null), body);
     R.form.replaceChildren(
-      h("div", {class: "gen-sec"}, h("label", {class: "gen-label", htmlFor: "gen-prompt"}, "What do you want to see?", tip("the prompt", "Describe the picture in plain words: who or what, where, and the light. Short is fine.")), textarea, ref.ideas),
+      h("div", {class: "gen-sec"}, h("label", {class: "gen-label", htmlFor: "gen-prompt"}, "Prompt", tip("the prompt", "Describe the picture in plain words: who or what, where, and the light. Short is fine.")), textarea, ref.ideas),
       h("div", {class: "gen-sec gen-act"}, ref.go, ref.goNote, R.trainNote),
       group("LoRA", "A LoRA is a small add-on that gives the image one look or subject, like your trained character. Trigger words are added to your prompt for you.", h("div", {}, ref.dropped, ref.chain, ref.picker, ref.trigger), h("span", {class: "gen-opt-label", text: " · optional"})),
       group("Shape", "The width and height of the picture. Portrait suits people, landscape suits scenes. Custom lets you pick exact sizes in steps of 64.", h("div", {}, h("div", {class: "gen-opts", role: "group", "aria-label": "Shape"}, ref.shapes), ref.custom, ref.size)),
-      h("div", {class: "gen-sec"}, ref.adv),
-      h("div", {class: "gen-sec gen-cf"}, ref.comfyBtn, ref.comfyNote));
+      h("div", {class: "gen-sec"}, ref.adv));
   }
 
   // Patch every form node from state. Containers rebuild only when their signature changes.
@@ -367,7 +350,6 @@
     }
     const model = family?.base_models.find(m => m.id === f.model);
     setText(ref.summary, `${model?.label || f.model} · ${f.steps} steps`);
-    setText(ref.final, previewPrompt(G) || "Your prompt, with the trigger words added");
     const modelSig = JSON.stringify([G.options.families.map(x => [x.id, x.missing, x.base_models]), f.model]);
     if (ref.models.dataset.sig !== modelSig) { ref.models.dataset.sig = modelSig; place(ref.models, modelGroups()); }
     syncLoras();
@@ -673,12 +655,6 @@
     } catch (error) { if (G?.screen.active) { G.error = errorText(error).text; renderJobs(); syncStatus(); } }
   }
   const openJobInComfy = job => openInComfy(() => G.screen.json(`/api/generate/jobs/${job.id}/workflow`), `/api/generate/jobs/${job.id}/workflow`);
-  async function openFormInComfy() {
-    if (!G.form.prompt.trim()) { G.error = "Describe what you want to see first."; syncStatus(); return; }
-    G.error = ""; setText(R.f.comfyNote, "Preparing the workflow…");
-    await openInComfy(async () => (await post("/api/generate/workflow", requestBody(G, newJobId()))).workflow);
-    if (G?.screen.active) setText(R.f.comfyNote, "");
-  }
   async function startComfy() {
     if (G.starting) return;
     const screen = G.screen;
@@ -810,7 +786,7 @@
     el("gen-retry").addEventListener("click", () => loadAll(screen));
     buildForm();
     // An old error must not hide the current reason: any edit of the form clears it.
-    const edited = event => { if (G?.error && event.target !== R.f.go && event.target !== R.f.comfyBtn) { G.error = ""; syncStatus(); } };
+    const edited = event => { if (G?.error && event.target !== R.f.go) { G.error = ""; syncStatus(); } };
     for (const name of ["input", "change", "click"]) R.form.addEventListener(name, edited);
     // One tick every 1.5 s. A task runs when its own interval is due: jobs 1.5 s while one is active, else 10 s.
     screen.poll(async () => {
@@ -824,6 +800,6 @@
     await loadAll(screen);
   };
   window.stopGenerate = () => { G = null; R = null; };
-  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
+  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, formProblem, blocker, splitStyle, errorText,
     refreshJobs: () => refreshJobs(G.screen), refreshContext: () => refreshContext(G.screen), submit, state: () => G, refs: () => R, syncForm, renderPage};
 })();
