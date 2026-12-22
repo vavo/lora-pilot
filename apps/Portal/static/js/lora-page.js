@@ -853,7 +853,7 @@
         // The Gallery viewer opens over the test images. Without it (the Gallery page is open), the link opens the file.
         const view = n => event => {
           const link = event.currentTarget;
-          const ok = window.galleryPage?.openViewer?.(items, {screen: P.screen, index: n, back: () => link.isConnected ? link : document.querySelector(".lw-fig a")});
+          const ok = window.galleryPage?.openViewer?.(items, {screen: P.screen, index: n, back: () => link.isConnected ? link : document.querySelectorAll(".lw-fig a")[n] || document.querySelector(".lw-fig a")});
           if (ok) event.preventDefault();
         };
         main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, shown.map((img, n) => h("figure", {class: "lw-fig"}, h("a", {href: img.url, on: {click: view(n)}}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),

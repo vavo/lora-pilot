@@ -243,7 +243,7 @@ window.loraBuildStage = function (core) {
     // Open the Gallery viewer over the made images. Without it (the Gallery page is open), the link opens the file.
     const viewer = (job, i) => event => {
       const items = [];
-      job.items.forEach((x, n) => { if (x?.file) items.push({id: `slot${n}`, name: x.file, file_url: jobImage(job.id, x.file), label: `Image ${n + 1}${x.shot ? ` · ${F().shotLabel(x.shot)}` : ""}`}); });
+      job.items.forEach((x, n) => { if (x?.file && job.busy_slot !== n && !job.regenerate_slots?.includes(n)) items.push({id: `slot${n}`, name: x.file, file_url: jobImage(job.id, x.file), label: `Image ${n + 1}${x.shot ? ` · ${F().shotLabel(x.shot)}` : ""}`}); });
       const link = event.currentTarget;
       const ok = window.galleryPage?.openViewer?.(items, {screen: page.screen, index: items.findIndex(x => x.id === `slot${i}`), back: () => link.isConnected ? link : document.querySelector(`[data-focus="open:${i}"]`)});
       if (ok) event.preventDefault();
