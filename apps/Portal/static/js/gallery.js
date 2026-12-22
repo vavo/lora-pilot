@@ -780,7 +780,7 @@
     document.body.classList.add?.("gal-lb-open");
     renderLightbox(true);
     lb.close.focus?.();
-    loadDetail(id);
+    if (!G.viewer) loadDetail(id);
   }
   function panZoom(x, y) {
     const lb = G.lb, img = lb?.media;
@@ -802,11 +802,29 @@
     if (!lb) return;
     lb.root.remove?.();
     document.body.classList.remove?.("gal-lb-open");
+    stopLightboxMedia(lb);
     G.lb = null;
+    if (G.viewer) { const back = G.viewer.back, off = G.viewer.off; off(); G = null; R = null; (back?.() || lb.before)?.focus?.({preventScroll: true}); return; }
     const key = `open:${lb.id}`;
     const target = findKey(R.grid, key);
     (target || lb.before)?.focus?.({preventScroll: true});
     target?.scrollIntoView?.({block: "nearest"});
+  }
+  /* A viewer over files that are not in the Gallery (the LoRA checkpoint samples). The same lightbox, with its own list.
+     items: [{id, name, file_url, label}]. opts: {screen, index, back(): the element to focus on close}. No details, no delete. */
+  function openViewer(items, opts = {}) {
+    if (G || !items?.length || (opts.screen && !opts.screen.active)) return false;
+    const screen = opts.screen, index = Math.min(Math.max(0, opts.index | 0), items.length - 1);
+    const keys = event => handleKey(event);
+    let unlink = null;
+    const off = () => { document.removeEventListener("keydown", keys); unlink?.(); };
+    G = {screen, items: items.map(i => ({kind: "image", readable: true, ...i})), next: null, total: items.length, counts: null, lb: null, dialog: null, sel: new Set(), cards: new Map(), gone: new Set(),
+      viewer: {back: opts.back, off}};
+    R = {page: document.body, grid: null};
+    document.addEventListener("keydown", keys);
+    unlink = screen?.onCleanup?.(() => { if (G?.viewer?.off === off) { stopLightboxMedia(G.lb); G.lb?.root.remove?.(); document.body.classList.remove?.("gal-lb-open"); G = null; R = null; } off(); }) || null;
+    openLightbox(G.items[index].id);
+    return true;
   }
   async function step(delta, refocus) {
     const lb = G.lb;
@@ -818,7 +836,7 @@
     lb.zoomBtn.setAttribute("aria-pressed", "false");
     renderLightbox(true);
     if (refocus) lb.stage.focus?.();
-    loadDetail(lb.id);
+    if (!G.viewer) loadDetail(lb.id);
     G.cards.get(lb.id)?.el.scrollIntoView?.({block: "nearest"});
   }
   async function loadDetail(id) {
@@ -847,17 +865,56 @@
       if (item.readable === false) node = h("div", {class: "gal-lb-missing"}, icon("image"), h("p", {text: "This file cannot be read."}));
       else if (item.kind === "video") node = h("video", {src: item.file_url, controls: true, autoplay: true, playsInline: true, class: "gal-media", "aria-label": item.name});
       else node = h("img", {src: item.file_url, alt: item.prompt ? item.prompt.slice(0, 140) : item.name, class: "gal-media", draggable: false});
-      if (item.kind === "image") node.addEventListener("error", () => lb.stage.replaceChildren(h("div", {class: "gal-lb-missing"}, icon("image"), h("p", {text: "This file is not on disk any more."}))));
+      if (item.kind === "image") node.addEventListener("error", () => { if (G?.lb === lb && lb.media === node) lb.stage.replaceChildren(h("div", {class: "gal-lb-missing"}, icon("image"), h("p", {text: "This file is not on disk any more."}))); });
+      stopMedia(lb.media);
       lb.media = node;
       lb.stage.replaceChildren(node);
+      preload(i);
     }
     renderPanel();
   }
 
+  // Keep the images around the open one in the browser cache, so Next and Previous show at once.
+  // Images that move out of range stop loading, so fast clicking never queues stale downloads.
+  const PRELOAD = 4;
+  function preload(i) {
+    const lb = G.lb, keep = new Map();
+    if (!lb || typeof Image !== "function") return;
+    const old = lb.pre || new Map();
+    for (let d = 1; d <= PRELOAD; d++) for (const j of [i + d, i - d]) {
+      const item = G.items[j];
+      if (!item || item.kind !== "image" || item.readable === false || !item.file_url) continue;
+      let img = old.get(item.id);
+      if (!img) { img = new Image(); img.decoding = "async"; img.src = item.file_url; }
+      keep.set(item.id, img);
+    }
+    // The image now on screen loads from the same URL: keep its preload until it leaves the range.
+    const open = G.items[i]?.id;
+    if (old.has(open)) keep.set(open, old.get(open));
+    old.forEach((img, id) => { if (!keep.has(id)) stopMedia(img); });
+    lb.pre = keep;
+  }
+  // Stop a download or a video that is no longer shown. A detached element keeps loading otherwise.
+  function stopMedia(node) {
+    if (!node) return;
+    if (node.tagName === "VIDEO") { node.pause?.(); node.removeAttribute?.("src"); node.load?.(); }
+    else if (node.complete === false) node.src = "";
+  }
+  function stopLightboxMedia(lb) {
+    if (!lb) return;
+    stopMedia(lb.media);
+    lb.pre?.forEach(stopMedia);
+  }
   const row = (label, value) => value == null || value === "" ? null : h("div", {class: "gal-kv"}, h("dt", {text: label}), h("dd", {text: String(value)}));
   function renderPanel() {
     const lb = G.lb, item = currentItem();
     if (!lb || !item) return;
+    if (G.viewer) {
+      place(lb.panel, [h("div", {class: "gal-panel-head"}, h("h2", {text: item.label || item.name, title: item.name}), item.sub ? h("p", {class: "gal-small", text: item.sub}) : null),
+        h("div", {class: "gal-actions gal-actions-2"}, h("a", {class: "btn gal-act", href: item.file_url, download: item.name, key: "act:dl", text: "Download"})),
+        item.prompt ? h("section", {class: "gal-sec"}, h("h3", {text: "Prompt"}), h("p", {class: "gal-prompt", text: item.prompt})) : null]);
+      return;
+    }
     const d = lb.detail.get(item.id) || {}, full = {...item, ...(d.loading || d.failed ? {} : d)};
     const typed = findKey(lb.panel, "tag-input")?.value || "";
     const wf = lb.wf.get(item.id), req = lb.req.get(item.id);
@@ -1043,6 +1100,7 @@
       case "ArrowLeft": step(-1, false); return done();
       case "ArrowRight": step(1, false); return done();
       case "ArrowUp": case "ArrowDown": {
+        if (G.viewer) return done();
         const cols = columns(), at = indexOfId(G.lb.id), to = at + (key === "ArrowUp" ? -cols : cols);
         if (to >= 0 && (to < G.items.length || G.next)) {
           const lb = G.lb;
@@ -1053,8 +1111,8 @@
         }
         return done();
       }
-      case " ": if (item) likeOne(item); return done();
-      case "Delete": if (item) deleteFiles([item.id]); return done();
+      case " ": if (item && !G.viewer) likeOne(item); return done();
+      case "Delete": if (item && !G.viewer) deleteFiles([item.id]); return done();
       case "m": case "M": toggleZoom(); return done();
       default: return false;
     }
@@ -1105,7 +1163,7 @@
     const f = /^#gallery\?/.test(hash) ? parseHash(hash) : {...DEFAULTS, ...(window.galleryFilters || {})};
     G = {screen, f, items: [], next: null, total: 0, counts: null, phase: "loading", stale: false, errorMsg: "", loadingMore: false, token: 0, gone: new Set(), cards: new Map(), sel: new Set(), anchor: null,
       lb: null, dialog: null, msg: null, busy: "", newFiles: false, importDismissed: dismissed, allTags: false, renaming: null, newName: "", colError: "", railOpen: false, railDirty: false, retryTimer: null, bar: null};
-    screen.onCleanup(() => { if (G?.screen === screen) { document.body.classList.remove?.("gal-lb-open"); G = null; R = null; } });
+    screen.onCleanup(() => { if (G?.screen === screen) { stopLightboxMedia(G.lb); document.body.classList.remove?.("gal-lb-open"); G = null; R = null; } });
     window.galleryFilters = {...f};
     window.history?.replaceState(null, "", buildHash(f));
     R.search.value = f.q; R.sort.value = f.sort;
@@ -1137,6 +1195,6 @@
     await load(true);
   };
   window.stopGallery = () => { G = null; R = null; };
-  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, renameCollection, load, loadMore, refreshCounts,
+  window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openViewer, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, renameCollection, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};
 })();

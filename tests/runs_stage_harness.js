@@ -72,4 +72,14 @@ async function openRuns(B, id, extra = {}) {
 const startButton = B => B.root.find(n => n.id === 'lw-start');
 const presetText = (B, profile) => { const p = B.root.find(n => n.getAttribute('data-profile') === profile); return p ? p.textContent : null; };
 const field = (B, key) => B.root.find(n => n.id === `lw-hw-${key}`);
-module.exports = {boot, settle, pending, answer, item, est, GIB, openRuns, startButton, presetText, field, bases, document};
+// Install before boot: the VM captures the timer functions when it starts.
+function useTestClock(test) {
+  let clock;
+  test.beforeEach(t => {
+    clock = t.mock.timers;
+    clock.enable({apis: ['setTimeout', 'Date'], now: Date.now()});
+  });
+  return {tick: ms => clock.tick(ms)};
+}
+
+module.exports = {boot, settle, pending, answer, item, est, GIB, openRuns, startButton, presetText, field, bases, document, useTestClock};

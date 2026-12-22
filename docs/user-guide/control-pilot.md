@@ -8,13 +8,13 @@ ControlPilot brings the path from a folder of images to a usable LoRA into one w
 
 Open ControlPilot through your pod's exposed port `7878`, or visit `http://localhost:7878` when running locally. In a RunPod terminal, `supervisorctl status controlpilot` reports the service state. A Docker Compose host can run the equivalent command inside its container. RunPod terminals already run inside the pod, so they do not need a nested Docker command.
 
-The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. Expand **Hardware details** for more readings or **Scheduled shutdown** to set a timer.
+The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. **Hardware details** shows more readings below. Expand **Scheduled shutdown** to set a timer.
 
 To make an image, open **Generate**, choose an installed SDXL, SD 1.5 or FLUX.1 base model, enter a prompt and optionally add LoRAs. If ComfyUI is stopped, choose **Start ComfyUI**. Results stay in Generate history until you choose **Save to Gallery**. For other model families or a custom workflow, choose **Open ComfyUI**.
 
-If a downloaded LoRA appears in **LoRAs** but not in **Generate**, check its model family. Generate filters out incompatible LoRAs. It recognizes FLUX.2 when the file metadata identifies it, but cannot run it. Use a matching FLUX.2 base model and workflow in ComfyUI.
+If a downloaded LoRA appears in **Training** but not in **Generate**, check its model family. Generate filters out incompatible LoRAs. It recognizes FLUX.2 when the file metadata identifies it, but cannot run it. Use a matching FLUX.2 base model and workflow in ComfyUI.
 
-Open **Datasets** to prepare training images, **LoRAs** to manage training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
+Open **Datasets** to prepare training images, **Training** to manage LoRAs and training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
 
 A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
 

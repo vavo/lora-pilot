@@ -901,10 +901,22 @@ app.include_router(create_comfy_router(WORKSPACE_ROOT, auth_checker=_controlpilo
 COPILOT_SIDECAR_URL = os.environ.get("COPILOT_SIDECAR_URL", "")
 
 # No-cache headers for API responses (helps avoid stale data)
+_CACHED_GALLERY_MEDIA = re.compile(r"/api/gallery/files/\d+/(thumb|file)")
+
+
+def _keeps_cache_header(request, response):
+    """A versioned Gallery image may stay in the browser cache, but only when no password guards it.
+    With a password, a cached copy would still show after a logout or a password change."""
+    return (bool(_CACHED_GALLERY_MEDIA.fullmatch(request.url.path)) and bool(request.query_params.get("v"))
+            and response.status_code in (200, 206) and "max-age" in response.headers.get("Cache-Control", "")
+            and not _controlpilot_auth_enabled() and gallery_access.read_password(WORKSPACE_ROOT) == "")
+
+
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    # A Gallery thumbnail or file URL carries ?v=<mtime>-<size>, so its route may set a long cache. Keep that header.
+    if request.url.path.startswith("/api/") and not _keeps_cache_header(request, response):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"

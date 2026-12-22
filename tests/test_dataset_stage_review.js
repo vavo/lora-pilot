@@ -4,6 +4,7 @@ const path = require('node:path');
 const W = process.env.REPO || process.cwd();
 
 const H = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = H.useTestClock(test);
 const {settle, pending, answer, item} = H;
 const A = 'a'.repeat(32), JOB = 'c'.repeat(32), JOB2 = 'd'.repeat(32);
 const booted = [];
@@ -29,7 +30,6 @@ async function open(B, j, builder = summary(j), extra = {}) {
 }
 const text = B => B.root.textContent;
 const byFocus = (B, n) => B.root.find(x => x.getAttribute && x.getAttribute('data-focus') === n);
-const wait = ms => new Promise(r => setTimeout(r, ms));
 
 test('summary builder with missing fields shows no "0 of 0"/NaN/undefined', () => {
   const B = boot(), F = B.ctx.loraFlowLogic;
@@ -51,7 +51,7 @@ test('job without items in trial_review/review renders and polling survives', as
     const B = boot(); const j = job(st, {made: 3, approved: false}); delete j.items;
     await open(B, j, {id: JOB, status: st, phase: 'variations', made: 3, total: 6});
     assert.ok(text(B).length > 30, st + ' rendered: ' + text(B).slice(0, 100));
-    await wait(3100); await settle();
+    clock.tick(3100); await settle();
     assert.ok(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`).length, st + ': a next poll was scheduled');
   }
 });
@@ -59,20 +59,20 @@ test('job without items in trial_review/review renders and polling survives', as
 test('transient builder {id,error} from the LoRA poll heals itself while the build runs', async () => {
   const B = boot(); const j = job('generating', {made: 2, approved: true, busy: 2});
   await open(B, j);
-  await wait(3100); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: {id: JOB, error: 'The dataset builder job did not load.'}}));
   await settle();
   for (const c of pending(B.calls, '/api/dataset-builder/jobs/')) answer(c, j);
-  await wait(7000); await settle();
+  clock.tick(7000); await settle();
   const reads = pending(B.calls, `/api/lora-library/${A}`).length + pending(B.calls, `/api/dataset-builder/jobs/${JOB}`).length;
   assert.ok(reads > 0, 'after the error the page polls again (shows: ' + text(B).slice(0, 160) + ')');
 });
 
 test('hung poll never marks progress stale', async () => {
   const B = boot(); await open(B, job('generating', {made: 2, approved: true, busy: 2}));
-  await wait(3100); await settle();
+  clock.tick(3100); await settle();
   const was = Date.now; Date.now = () => was() + 60000;
-  try { await wait(3500); await settle(); } finally { Date.now = was; }
+  try { clock.tick(3500); await settle(); } finally { Date.now = was; }
   assert.doesNotMatch(text(B), /Safe to leave/, 'still claims "Safe to leave" after a 60 s silent poll');
 });
 
@@ -114,9 +114,9 @@ test('failed poll then good poll clears error and stale notice', async () => {
   const B = boot(); await open(B, job('generating', {made: 2, approved: true, busy: 2}));
   const was = Date.now; let skew = 0; Date.now = () => was() + skew;
   try {
-    for (let i = 0; i < 2; i++) { await wait(3100); await settle(); const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0]; skew += 5000; c.done = true; c.reject(new Error('offline')); await settle(); }
+    for (let i = 0; i < 2; i++) { clock.tick(3100); await settle(); const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0]; skew += 5000; c.done = true; c.reject(new Error('offline')); await settle(); }
     assert.match(text(B), /may be old/);
-    await wait(3100); await settle(); answer(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0], job('generating', {made: 3, approved: true, busy: 3})); await settle();
+    clock.tick(3100); await settle(); answer(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0], job('generating', {made: 3, approved: true, busy: 3})); await settle();
   } finally { Date.now = was; }
   assert.doesNotMatch(text(B), /may be old|offline|did not answer/);
 });
@@ -177,7 +177,7 @@ test('New LoRA generate: double click on create makes one LoRA and one job; 409 
 // ---- Review round: fixes 1-13 ----
 const fs = require('node:fs');
 const jobsUrl = `/api/dataset-builder/jobs/${JOB}`;
-const nextPoll = async B => { await wait(3100); await settle(); return pending(B.calls, jobsUrl)[0]; };
+const nextPoll = async B => { clock.tick(3100); await settle(); return pending(B.calls, jobsUrl)[0]; };
 
 test('1: the New LoRA link in the Advanced fold has no data-open-section, so it opens #loras/new', () => {
   const html = fs.readFileSync('apps/Portal/static/views/datasets.html', 'utf8');
@@ -268,7 +268,7 @@ test('4: Redo uses only trial images with a try left, fits its label, and is dis
 test('5: a transient builder error keeps the build view and polling', async () => {
   const B = boot(); const j = job('generating', {made: 2, approved: true, busy: 2});
   await open(B, j);
-  await wait(3100); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: {id: JOB, error: 'The dataset builder job did not load.'}}));
   await settle();
   assert.match(text(B), /2 made/, 'the build view stays');
@@ -307,7 +307,7 @@ test('7: queued tiles take focus, the image link keeps it, and Looks right moves
   assert.ok(byFocus(B, 'open:0'));
   assert.equal(B.root.find(n => n.getAttribute && n.getAttribute('data-slot') === '5').getAttribute('tabindex'), '-1');
   const link = byFocus(B, 'open:1'); link.focus();
-  await wait(3100); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, jobsUrl)[0], job('trial_review', {made: 3, approved: false})); await settle();
   assert.equal(B.ctx.document.activeElement, byFocus(B, 'open:1'));
   const go = byFocus(B, 'make-rest'); go.focus(); go.click(); await settle();
@@ -319,11 +319,11 @@ test('8: "Last update N s ago" keeps counting, a hung poll turns stale, and a go
   const B = boot(); await open(B, job('generating', {made: 2, approved: true, busy: 2}));
   const was = Date.now; let skew = 0; Date.now = () => was() + skew;
   try {
-    await wait(3100); await settle();   // a poll starts and never answers
-    skew = 8000; await wait(1100); await settle();
+    clock.tick(3100); await settle();   // a poll starts and never answers
+    skew = 8000; clock.tick(1100); await settle();
     assert.match(text(B), /may be old/); assert.doesNotMatch(text(B), /Safe to leave/);
     const first = text(B).match(/Last update (\d+)/)?.[1];
-    skew = 20000; await wait(1100); await settle();
+    skew = 20000; clock.tick(1100); await settle();
     const later = text(B).match(/Last update (\d+)/)?.[1];
     assert.notEqual(first, later, 'the number grows');
     const c = pending(B.calls, jobsUrl)[0]; if (c) answer(c, job('generating', {made: 3, approved: true, busy: 3}));
@@ -414,7 +414,7 @@ test('R1: a mounted build view gets builder null (plain, no throw) or another jo
   for (const next of [null, {id: JOB2, status: 'generating', phase: 'variations', made: 1, total: 6, trial_approved: true}]) {
     const B = boot(); await open(B, job('generating', {made: 2, approved: true, busy: 2}));
     assert.match(text(B), /2 made/);
-    await wait(3100); await settle();
+    clock.tick(3100); await settle();
     answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: next}));
     await settle();
     if (!next) assert.doesNotMatch(text(B), /2 made/, 'plain view');
@@ -451,7 +451,7 @@ test('R4: the first read starts at once and nothing waits 3 s; a slow read is no
   answer(pending(B.calls, `/api/lora-library/${A}`)[0], item(A, {dataset: null, dataset_info: null, builder: summary(job('generating', {made: 2, approved: true, busy: 2}))}));
   await settle(); answer(pending(B.calls, '/api/training/base-models')[0], {models: H.bases}); await shown; await settle();
   assert.equal(pending(B.calls, jobsUrl).length, 1, 'one read at the start');
-  await wait(3300); await settle();
+  clock.tick(3300); await settle();
   assert.equal(pending(B.calls, jobsUrl).length, 1, 'no second read while the first is slow');
   assert.doesNotMatch(fs.readFileSync('apps/Portal/static/js/lora-build-stage.js', 'utf8'), /screen\.timeout\(\(\) => read\.dispose/);
 });
@@ -538,7 +538,7 @@ test('Illustration: a pull answer with state error, a strange 200 or a hang sets
     const B = boot();
     await createIllustration(B);
     const pull = pending(B.calls, '/api/models/sdxl-base/pull/start', 'POST')[0];
-    if (answerWith === 'hang') { await new Promise(r => setTimeout(r, 15100)); }
+    if (answerWith === 'hang') { clock.tick(15100); }
     else answer(pull, answerWith);
     await settle();
     assert.ok(B.went && B.went.startsWith(`#loras/${A}`), `${JSON.stringify(answerWith)}: ${B.went}`);
