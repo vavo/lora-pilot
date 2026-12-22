@@ -6,7 +6,7 @@ These tests click through ControlPilot in a real Chromium, as a user does. Each 
 |---|---|
 | `test_fresh_box_generate.py` | A fresh box → get a base model → generate an image → find it in the Gallery |
 | `test_harness_safety.py` | The harness itself: no path outside the temp folder, no endless image wait |
-| `test_dataset_train_generate.py` | Get SD 1.5 → new LoRA → upload photos → type captions → train → choose the checkpoint → generate with the LoRA |
+| `test_dataset_train_generate.py` | Get SD 1.5 → new LoRA → upload photos → type captions → train → choose the checkpoint → the Training list → generate with the LoRA |
 
 ## Run them
 

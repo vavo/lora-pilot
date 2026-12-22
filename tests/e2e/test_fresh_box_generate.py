@@ -26,13 +26,13 @@ class FreshBoxGenerate(BrowserTest):
         # The download must finish: the Add new models tab then shows the model as installed.
         self.get_model('realvisxl-v5', 'RealVisXL v5', SLOW)
 
-        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Generate').click()
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Generate', exact=True).click()
         page.locator('#gen-form:not([hidden])').wait_for()
         self.generate(prompt, SLOW)
         page.locator('#gen-stage').get_by_role('button', name='Save to Gallery').click()
         page.locator('#gen-stage').get_by_role('button', name='Saved to Gallery').wait_for()
 
-        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Gallery').click()
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Gallery', exact=True).click()
         # The page sends the search 250 ms after typing. Count the cards only after the search answer.
         with page.expect_response(lambda r: '/api/gallery?' in r.url and 'q=' in r.url and r.ok):
             page.locator('#gal-search').fill(prompt)

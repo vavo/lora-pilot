@@ -86,8 +86,8 @@ class DatasetTrainGenerate(BrowserTest):
         final.get_by_role('button', name=re.compile('^Use Final')).click()
         final.locator('.lp-status', has_text='Chosen').wait_for()
 
-        # The LoRA list shows the new LoRA with its Generate button.
-        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='LoRAs').click()
+        # The Training list (the LoRA list, #loras) shows the new LoRA with its Generate button.
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Training', exact=True).click()
         page.locator('#lp-groups').get_by_role('button', name=f'Generate with {NAME}', exact=True).click()
 
         # Generate opens with the LoRA in the chain. The job must use it.
