@@ -166,3 +166,25 @@ test('Open in ComfyUI button is not stuck after a success', async () => {
   assert.equal(B.opened, 'comfyui');
   assert.equal(button(B, 'lw-open-comfy').disabled, false);
 });
+
+test('a test image opens the Gallery viewer over both test images, not a new window (review pin 42)', async () => {
+  const B = boot();
+  const opened = [];
+  B.ctx.galleryPage = {openViewer: (items, o) => { opened.push({items, o}); return true; }};
+  await openTest(B, A);
+  const links = B.root.findAll(n => n.className === 'lw-fig').map(f => f.find(n => n.tagName === 'A'));
+  assert.equal(links.length, 2);
+  assert.equal(links.some(n => n.getAttribute('target')), false, 'no target=_blank');
+  let prevented = false;
+  links[1].dispatch('click', {preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].items.length, 2);
+  assert.equal(opened[0].o.index, 1);
+  assert.equal(opened[0].items[1].file_url, links[1].href);
+  // Without the Gallery viewer, the link still opens the file.
+  B.ctx.galleryPage = {openViewer: () => false};
+  prevented = false;
+  links[0].dispatch('click', {preventDefault() { prevented = true; }});
+  assert.equal(prevented, false);
+});

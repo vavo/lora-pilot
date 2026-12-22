@@ -240,6 +240,14 @@ window.loraBuildStage = function (core) {
       return btn("pause-resume", "", job.phase === "setup" ? "Pause setup" : "Pause", pause, {icon: "pause"});
     }
 
+    // Open the Gallery viewer over the made images. Without it (the Gallery page is open), the link opens the file.
+    const viewer = (job, i) => event => {
+      const items = [];
+      job.items.forEach((x, n) => { if (x?.file) items.push({id: `slot${n}`, name: x.file, file_url: jobImage(job.id, x.file), label: `Image ${n + 1}${x.shot ? ` · ${F().shotLabel(x.shot)}` : ""}`}); });
+      const link = event.currentTarget;
+      const ok = window.galleryPage?.openViewer?.(items, {screen: page.screen, index: items.findIndex(x => x.id === `slot${i}`), back: () => link.isConnected ? link : document.querySelector(`[data-focus="open:${i}"]`)});
+      if (ok) event.preventDefault();
+    };
     function tile(job, i, view, nextIdx) {
       const x = job.items[i], busySlot = job.busy_slot;
       const trialLock = job.trial_approved === false && i >= 3;
@@ -251,7 +259,7 @@ window.loraBuildStage = function (core) {
         const mark = x.accepted && !different ? h("span", {class: "tk", "aria-hidden": "true"}, icon("check")) : flagged || different ? h("span", {class: "tk warn", title: x.warnings.map(F().friendlyWarning).join(" "), "aria-hidden": "true"}, icon("alert")) : x.user_reviewed ? h("span", {class: "tk out", "aria-hidden": "true"}, icon("x")) : null;
         // Grey means you left it out. A flagged image keeps its colour until you decide.
         return h("div", {class: `lw-tile${x.user_reviewed && !x.accepted ? " is-out" : ""}`, "data-slot": String(i), tabindex: "-1"},
-          track(`open:${i}`, h("a", {class: "lw-im", href: url, target: "_blank", rel: "noopener", "aria-label": `Open image ${i + 1} full size`}, h("img", {src: url, alt: `Image ${i + 1}${x.shot ? `, ${x.shot}` : ""}${flagged || different ? `. ${x.warnings.map(F().friendlyWarning).join(" ")}` : ""}`, loading: "lazy"}), mark)),
+          track(`open:${i}`, h("a", {class: "lw-im", href: url, on: {click: viewer(job, i)}, "aria-label": `Open image ${i + 1} full size`}, h("img", {src: url, alt: `Image ${i + 1}${x.shot ? `, ${x.shot}` : ""}${flagged || different ? `. ${x.warnings.map(F().friendlyWarning).join(" ")}` : ""}`, loading: "lazy"}), mark)),
           h("div", {class: "lw-cap"}, h("span", {class: "lw-cap-n", text: i < 3 ? `${i + 1} · ${F().shotLabel(x.shot)}` : String(i + 1)})),
           h("div", {class: "lw-hov"},
             btn(`keep:${i}`, "lw-ib", "", () => choose(x, !x.accepted), {icon: x.accepted ? "x" : "check", aria: x.accepted ? `Exclude image ${i + 1}` : `Keep image ${i + 1}`, title: x.accepted ? "Exclude this image" : "Keep this image", off: !!job.finish_requested}),

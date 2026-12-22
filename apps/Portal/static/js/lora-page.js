@@ -847,8 +847,18 @@
       let main;
       if (S.stateError) main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test result is not known."}), h("p", {text: S.stateError}),
         h("button", {type: "button", class: "btn", text: "Retry", on: {click: async () => { S.stateError = ""; drawOut(); await loadState(); drawAll(); }}}));
-      else if (st.status === "succeeded" && st.images?.length) main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, st.images.filter(img => img && typeof img.url === "string").map(img => h("figure", {class: "lw-fig"}, h("a", {href: img.url, target: "_blank", rel: "noopener"}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
-        h("p", {class: "lw-faint", text: "Same seed and prompt. Only the LoRA differs."}));
+      else if (st.status === "succeeded" && st.images?.length) {
+        const shown = st.images.filter(img => img && typeof img.url === "string");
+        const items = shown.map((img, n) => ({id: `test#${n}`, name: `${(img.label || "Test image").replace(/\s+/g, "-")}.png`, file_url: img.url, label: img.label || "Test image"}));
+        // The Gallery viewer opens over the test images. Without it (the Gallery page is open), the link opens the file.
+        const view = n => event => {
+          const link = event.currentTarget;
+          const ok = window.galleryPage?.openViewer?.(items, {screen: P.screen, index: n, back: () => link.isConnected ? link : document.querySelector(".lw-fig a")});
+          if (ok) event.preventDefault();
+        };
+        main = h("div", {class: "lw-result"}, h("div", {class: "lw-pair"}, shown.map((img, n) => h("figure", {class: "lw-fig"}, h("a", {href: img.url, on: {click: view(n)}}, h("img", {src: img.url, alt: img.label || "Test image"})), h("figcaption", {text: img.label || ""})))),
+          h("p", {class: "lw-faint", text: "Same seed and prompt. Only the LoRA differs."}));
+      }
       else if (active()) main = h("div", {class: "lw-wait", role: "status"}, h("div", {class: "lw-pair"}, [0, 1].map(() => h("div", {class: "lw-skel"}))), h("p", {text: st.status === "queued" ? "Waiting in the ComfyUI queue…" : st.status === "running" ? "Generating both images…" : "Sending to ComfyUI…"}));
       else if (st.status === "failed" || st.status === "unavailable" || st.status === "unknown") main = h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "The test did not finish."}), h("p", {text: st.error || "ComfyUI did not return the images."}),
         h("button", {type: "button", class: "btn", text: "Try again", on: {click: () => st.status === "failed" ? generate() : reset()}}));

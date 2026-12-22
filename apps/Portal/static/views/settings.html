@@ -162,13 +162,12 @@
     <section class="settings-card">
       <div class="settings-head"><h2>Shutdown defaults<span class="tipw"><button type="button" class="tip" aria-label="About shutdown defaults" aria-describedby="tip-shutdown-defaults"></button><span class="tipp" id="tip-shutdown-defaults" role="tooltip">These values prefill the Dashboard shutdown scheduler. Saving them does not start a shutdown.</span></span></h2></div>
       <div class="field">
-        <label for="settings-shutdown-mode">RunPod shutdown mode</label><span class="tipw"><button type="button" class="tip" aria-label="About the shutdown mode" aria-describedby="tip-shutdown-mode"></button><span class="tipp" id="tip-shutdown-mode" role="tooltip">Stop keeps the pod so you can start it again. Remove deletes the pod and its local storage for good. Auto picks one from your storage type.</span></span>
+        <label for="settings-shutdown-mode">RunPod shutdown mode</label><span class="tipw"><button type="button" class="tip" aria-label="About the shutdown mode" aria-describedby="tip-shutdown-mode"></button><span class="tipp" id="tip-shutdown-mode" role="tooltip">Stop keeps the pod so you can start it again. Remove deletes the pod and its local storage for good. Auto uses the deployment override when set. Otherwise it removes the pod when a RunPod network volume backs the workspace, and stops it for other storage. Shutdown needs RUNPOD_API_KEY on the backend or the injected RunPod CLI credential.</span></span>
         <select id="settings-shutdown-mode" class="select">
           <option value="">Auto</option>
           <option value="stop">Stop pod</option>
           <option value="remove">Remove pod</option>
         </select>
-        <div class="settings-note">Auto uses the deployment override when set. Otherwise, a RunPod network volume backing the workspace selects termination; other storage selects stop. Removing a pod permanently deletes its container and local storage. Shutdown needs RUNPOD_API_KEY on the backend or the injected RunPod CLI credential.</div>
       </div>
       <div class="field">
         <span class="settings-label">Default countdown</span>
@@ -201,12 +200,11 @@
       </div>
     </section>
     <section class="settings-card">
-      <div class="settings-head"><h2>ComfyUI access<span class="tipw"><button type="button" class="tip" aria-label="About ComfyUI protection" aria-describedby="tip-comfy"></button><span class="tipp" id="tip-comfy" role="tooltip">Off by default: existing ComfyUI URLs and API clients work without credentials. When on, browsers use your ControlPilot login and API clients need a token. Changing it restarts ComfyUI and stops running generations, so apply it when your queue is empty.</span></span></h2></div>
+      <div class="settings-head"><h2>ComfyUI access<span class="tipw"><button type="button" class="tip" aria-label="About ComfyUI protection" aria-describedby="tip-comfy"></button><span class="tipp" id="tip-comfy" role="tooltip">Off by default: existing ComfyUI URLs and API clients work without credentials. When on, browsers use your ControlPilot login and API clients need a token. Changing it restarts ComfyUI and stops running generations, so apply it when your queue is empty. Set a ControlPilot password first. Protected access uses the Gateway URL below. Requests to the direct ComfyUI port without credentials are blocked, also through a provider proxy.</span></span></h2></div>
       <label class="svc-autostart">
         <input id="settings-comfy-enabled" class="svc-switch" type="checkbox" />
         <span>Protect ComfyUI and its API</span>
       </label>
-      <p class="settings-note">Set a ControlPilot password first. Applying a change restarts ComfyUI and interrupts running generations. Protected access uses the URL below; unauthenticated requests to the direct ComfyUI port are blocked, including through a provider proxy.</p>
       <div class="settings-row">
         <button id="settings-comfy-save" class="btn primary" type="button">Apply protection</button>
         <span id="settings-comfy-status" class="status settings-status" role="status"></span>

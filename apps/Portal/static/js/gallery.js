@@ -918,13 +918,16 @@
     stopMedia(lb.media);
     lb.pre?.forEach(stopMedia);
   }
+  // Icon-only panel actions: the name goes to the aria-label and the tooltip.
+  const dlLink = item => h("a", {class: "btn icon gal-act", href: item.file_url, download: item.name, key: "act:dl", "aria-label": "Download", title: "Download"}, icon("download"));
+  const delBtn = item => h("button", {type: "button", class: "btn icon gal-act danger", key: "act:del", "aria-label": "Delete", title: "Delete", on: {click: () => deleteFiles([item.id])}}, icon("trash"));
   const row = (label, value) => value == null || value === "" ? null : h("div", {class: "gal-kv"}, h("dt", {text: label}), h("dd", {text: String(value)}));
   function renderPanel() {
     const lb = G.lb, item = currentItem();
     if (!lb || !item) return;
     if (G.viewer) {
       place(lb.panel, [h("div", {class: "gal-panel-head"}, h("h2", {text: item.label || item.name, title: item.name}), item.sub ? h("p", {class: "gal-small", text: item.sub}) : null),
-        h("div", {class: "gal-actions gal-actions-2"}, h("a", {class: "btn gal-act", href: item.file_url, download: item.name, key: "act:dl", text: "Download"})),
+        h("div", {class: "gal-actions gal-actions-2"}, dlLink(item)),
         item.prompt ? h("section", {class: "gal-sec"}, h("h3", {text: "Prompt"}), h("p", {class: "gal-prompt", text: item.prompt})) : null]);
       return;
     }
@@ -948,10 +951,10 @@
     }
     const secondary = [
       btn(item.liked ? "Unlike" : "Like", () => likeOne(item), {class: "btn gal-act", key: "act:like", "aria-pressed": String(!!item.liked)}),
-      h("a", {class: "btn gal-act", href: item.file_url, download: item.name, key: "act:dl", text: "Download"}),
+      dlLink(item),
     ];
     if (item.kind === "image") secondary.push(btn("Upscale", () => upscaleFiles([item]), {class: "btn gal-act", key: "act:up"}));
-    secondary.push(btn("Delete", () => deleteFiles([item.id]), {class: "btn gal-act danger", key: "act:del"}));
+    secondary.push(delBtn(item));
 
     const notes = [];
     if (wf?.state === "download") {

@@ -546,3 +546,20 @@ test('Unlike keeps keyboard focus until it can move to the remaining card or Gal
   await new Promise(r => setTimeout(r, 0));
   assert.equal(t.doc.activeElement, t.doc.getElementById('gal-search'));
 });
+
+test('the viewer panel has icon buttons for Download and Delete, and Delete still deletes (review pins XZ7kXqMG, lumaXqCJ)', async () => {
+  const t = await mount({'/api/gallery/delete:POST': () => ({ok: true})});
+  t.page.openLightbox(1);
+  const panel = t.doc.body;
+  const dl = byKey(panel, 'act:dl'), del = byKey(panel, 'act:del');
+  for (const [b, label] of [[dl, 'Download'], [del, 'Delete']]) {
+    assert.ok(b, label);
+    assert.equal(b.textContent, '', `${label} shows only an icon`);
+    assert.equal(b.attrs['aria-label'], label);
+    assert.equal(b.title, label);
+  }
+  assert.match(del.className, /danger/);
+  del.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.confirms.length, 1, 'Delete asks first');
+});
