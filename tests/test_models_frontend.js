@@ -160,11 +160,11 @@ test('"Needed by" appears in the delete dialog and the Used by line', () => {
   assert.equal(logic.usedByLine({ users }), 'Needed by FLUX.1 dev and Lumina 2');
 });
 
-test('Add rows show names, say GB, and only the recommended model has a primary Get', () => {
+test('Add rows show names, say GB, and no model has a primary Get or a Recommended mark (review pin 4raq5BRM)', () => {
   assert.equal(logic.shown({ name: 'realvisxl-v5', label: 'RealVisXL v5' }), 'RealVisXL v5');
   assert.equal(logic.shown({ name: 'my-own' }), 'my-own');
-  assert.equal(logic.addGetClass({ name: 'realvisxl-v5' }), 'btn primary');
-  assert.equal(logic.addGetClass({ name: 'sdxl-base' }), 'btn');
+  assert.equal(logic.addGetClass, undefined);
+  assert.doesNotMatch(read('js/models.js'), /pill\("Recommended"|text: "Recommended"/);
   assert.equal(logic.modelBytes(6.9 * 1024 ** 3), '6.9 GB');
   assert.equal(logic.modelBytes(3 * 1024 ** 2), '3.0 MB');
   assert.doesNotMatch(read('js/models.js'), /GiB|MiB|KiB/);
@@ -217,9 +217,9 @@ test('malformed answers do not crash grouping, chips or lines', () => {
   assert.equal(logic.chipOf({ model: bad }).text, 'Base model');
   assert.ok(logic.describe(bad));
 });
-test('base rows show Recommended or their style, other rows keep their type', () => {
+test('base rows show their style, also RealVisXL v5; other rows keep their type', () => {
   const chip = x => js(logic.chipOf({ model: x }));
-  assert.deepEqual(chip(m('realvisxl-v5', 'checkpoint', { style: 'Photo' })), { text: 'Recommended', accent: true });
+  assert.deepEqual(chip(m('realvisxl-v5', 'checkpoint', { style: 'Photo' })), { text: 'Photo' });
   assert.equal(chip(m('pony-xl', 'checkpoint', { style: 'Characters' })).text, 'Characters');
   assert.equal(chip(m('flux1-dev', 'checkpoint', { style: null })).text, 'Base model');
   assert.equal(chip(m('sdxl-vae', 'vae')).text, 'VAE');
@@ -243,15 +243,15 @@ test('review: a LoRA an active run is making is Trained here, and a root with a 
   assert.equal(js(logic.groupInstalled([lora], [], `${ROOT}/`)).lora[0].generate, 'Flux2Turbo.safetensors');
 });
 
-test('Recommended sort starts with RealVisXL, then SDXL, FLUX and Qwen; video comes last', () => {
+test('Recommended sort starts with SDXL in manifest order (RealVisXL v5 is not pinned first), then FLUX and Qwen; video comes last', () => {
   const list = [m('ltx-2.5-dev', 'checkpoint', { expected_size_bytes: 39e9 }), m('minimax-h3-video', 'checkpoint'), m('qwen-image-vae', 'vae'), m('qwen-image-2', 'checkpoint'),
     m('flux1-ae', 'vae'), m('flux1-dev', 'checkpoint'), m('sdxl-vae', 'vae', { category: 'SDXL' }), m('sdxl-base', 'checkpoint', { category: 'SDXL' }), m('realvisxl-v5', 'checkpoint', { category: 'SDXL' })];
   const names = js(logic.filterModels(list, all).map(x => x.name));
-  assert.deepEqual(names.slice(0, 7), ['realvisxl-v5', 'sdxl-base', 'sdxl-vae', 'flux1-dev', 'flux1-ae', 'qwen-image-2', 'qwen-image-vae']);
+  assert.deepEqual(names.slice(0, 7), ['sdxl-base', 'realvisxl-v5', 'sdxl-vae', 'flux1-dev', 'flux1-ae', 'qwen-image-2', 'qwen-image-vae']);
   assert.deepEqual(names.slice(7).sort(), ['ltx-2.5-dev', 'minimax-h3-video']);
   const many = [...Array(40)].map((_, i) => m(`sdxl-x${i}`, 'checkpoint', { category: 'SDXL' }));
   const page = js(logic.filterModels([m('ltx-2.5-dev', 'checkpoint'), ...many, m('realvisxl-v5', 'checkpoint', { category: 'SDXL' })], all).slice(0, logic.PAGE).map(x => x.name));
-  assert.equal(page[0], 'realvisxl-v5');
+  assert.equal(page[0], 'sdxl-x0', 'RealVisXL v5 keeps its manifest place');
   assert.ok(!page.includes('ltx-2.5-dev'));
 });
 test('the Installed lede counts models, LoRAs and other files, and gives no number when usage is unknown', () => {
@@ -309,4 +309,13 @@ test('the Installed badge shows the model number, and one shared rule counts mod
   assert.match(src, /installedSummary\(models, usageFiles\(\), modelsRoot\(\)\)\.models/);
   assert.equal(logic.installedSummary(catalog, []).models, js(context.modelCount(catalog)).length);
   assert.doesNotMatch(read('js/dashboard.js'), /type !== "lora"/);
+});
+
+test('the Disk card shows only with a reading, and Base models has no hint line (review pins 0jOeCY9h, JxC8P6DB)', () => {
+  const src = read('js/models.js');
+  assert.doesNotMatch(src, /Disk not checked"/);
+  assert.match(src, /const view = storage \? diskView\(storage\) : null;\s*if \(!view\) return;/);
+  assert.doesNotMatch(src, /What draws the picture"/);
+  assert.match(src, /group\("Base models", "", /);
+  assert.match(src, /if \(hint\) \{/);
 });
