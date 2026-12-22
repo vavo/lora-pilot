@@ -46,8 +46,8 @@ const textOf = node => [node.textContent || '', ...node.children.map(textOf)].jo
 
 const family = (id, label, defaults, models, missing = []) => ({id, label, defaults, missing, base_models: models});
 const OPTIONS = {comfy: true, samplers: ['euler', 'dpmpp_2m'], schedulers: ['normal', 'karras'], families: [
-  family('sdxl', 'SDXL', {width: 1024, height: 1024, steps: 30, cfg: 7, sampler: 'dpmpp_2m', scheduler: 'karras', guidance: null, negative: true}, [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]),
-  family('sd15', 'SD 1.5', {width: 512, height: 512, steps: 25, cfg: 7, sampler: 'euler', scheduler: 'normal', guidance: null, negative: true}, [{id: 'v1-5', label: 'SD 1.5', installed: true}]),
+  family('sdxl', 'SDXL', {width: 1024, height: 1024, steps: 30, cfg: 4.5, sampler: 'euler_ancestral', scheduler: 'karras', guidance: null, negative: true}, [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]),
+  family('sd15', 'SD 1.5', {width: 512, height: 512, steps: 25, cfg: 4.5, sampler: 'euler_ancestral', scheduler: 'karras', guidance: null, negative: true}, [{id: 'v1-5', label: 'SD 1.5', installed: true}]),
   family('flux1', 'FLUX.1', {width: 1024, height: 1024, steps: 20, cfg: 1, sampler: 'euler', scheduler: 'simple', guidance: 3.5, negative: false}, [{id: 'flux1-dev', label: 'FLUX.1 dev', installed: true}]),
 ]};
 const LORAS = [
