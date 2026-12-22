@@ -76,6 +76,24 @@ class ComfyAccessTests(unittest.TestCase):
     def policy(self, enabled=True, token='test-token'):
         portal._save_comfy_policy({'enabled': enabled, 'token_hash': hashlib.sha256(token.encode()).hexdigest() if token else ''})
 
+    def test_empty_or_masked_password_cannot_enable_protection(self):
+        for password in ('', '**********', '  **********  '):
+            with self.subTest(password=password):
+                response = self.client.post('/api/settings/password', json={'enabled': True, 'password': password})
+                self.assertEqual(response.status_code, 422)
+                self.assertFalse(portal._controlpilot_auth_enabled())
+
+    def test_empty_or_masked_password_preserves_saved_password_and_session(self):
+        self.login()
+        before = portal._read_controlpilot_settings()
+        for password in ('**********', '  **********  ', ''):
+            with self.subTest(password=password):
+                response = self.client.post('/api/settings/password', json={'enabled': True, 'password': password})
+                self.assertEqual(response.json(), {'status': 'ok', 'password_enabled': True})
+                self.assertNotIn('set-cookie', response.headers)
+                self.assertEqual(portal._read_controlpilot_settings(), before)
+        self.assertEqual(self.client.get('/api/settings').status_code, 200)
+
     def test_toggle_requires_password_and_authenticated_same_origin(self):
         response = self.client.post('/api/settings/comfy/protection', json={'enabled': True}, headers=self.origin)
         self.assertEqual(response.status_code, 422)

@@ -526,16 +526,23 @@ test('the Download ZIP icon says why it is off past the limit and marks the prep
   assert.match(zip.title, /A ZIP takes at most \d+ files\./);
 });
 
-test('Unlike on the Liked filter hides the bar and moves focus off it (breaking review)', async () => {
+test('Unlike keeps keyboard focus until it can move to the remaining card or Gallery search', async () => {
   const liked = [1, 2, 3].map(i => item(i, {liked: true}));
   const t = await mount({list: () => ({items: liked, next_cursor: null, total: 3}), '/api/gallery/like:POST': () => ({ok: true})}, {hash: '#gallery?source=favourites'});
   const bar = t.doc.getElementById('gal-bar'), like = byKey(bar, 'bar:like');
   t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
   assert.equal(like.textContent, 'Unlike');
-  like.focus(); like.click();
-  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  like.focus(); like.click(); like.click();
+  assert.ok(!like.disabled, 'native disabling drops focus before the response arrives');
+  assert.equal(like.attrs['aria-disabled'], 'true');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.calls.filter(c => c.url === '/api/gallery/like').length, 1);
   assert.deepEqual(t.page.state().items.map(i => i.id), [3]);
   assert.equal(bar.hidden, true);
-  assert.notEqual(t.doc.activeElement, like, 'focus must not stay on a hidden button');
-  assert.ok(!bar.contains(t.doc.activeElement));
+  assert.equal(t.doc.activeElement, byKey(t.doc.body, 'open:3'));
+  t.page.select(3, 'toggle');
+  assert.equal(like.attrs['aria-disabled'], 'false');
+  like.focus(); like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.doc.activeElement, t.doc.getElementById('gal-search'));
 });

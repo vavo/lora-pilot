@@ -690,12 +690,13 @@
     const ref = G.bar;
     if (!ref) return;
     const n = G.sel.size, files = selectedFiles();
+    if (!n && R.bar.contains?.(document.activeElement)) (G.cards.get(G.items[0]?.id)?.open || R.search).focus();
     R.bar.hidden = n === 0;
-    // A hidden bar must not keep focus (Unlike on the Liked filter removes the files): move it to the grid.
-    if (n === 0 && R.bar.contains?.(document.activeElement)) (R.grid.querySelector?.("[data-key^='open:']") || R.search).focus?.({preventScroll: true});
     setText(ref.count, `${n} selected`);
     const busy = !!G.busy;
-    for (const key of ["like", "tag", "collect", "del"]) ref[key].disabled = busy;
+    // Keep focus on Like while the request is pending. guarded() blocks repeat clicks.
+    ref.like.setAttribute("aria-disabled", String(busy));
+    for (const key of ["tag", "collect", "del"]) ref[key].disabled = busy;
     // One toggle: Unlike when every selected file is liked, else Like.
     const unlike = allLiked(files);
     setText(ref.like, unlike ? "Unlike" : "Like");

@@ -231,14 +231,19 @@ async function loadSection(section, {checked = false} = {}) {
   return screen.active;
 }
 
-function setCopilotSectionVisibility(section) {
+// The Copilot button needs the setting on and the Copilot service running (copilot-global.js sets copilotRunning).
+function setCopilotSectionVisibility() {
   const hidden = window.controlPilotSettings?.copilot_bubble === false;
   const fab = document.getElementById("copilot-fab");
   const drawer = document.getElementById("copilot-drawer");
 
   if (fab) {
-    fab.hidden = hidden;
-    fab.classList.toggle("is-hidden", hidden);
+    // Hidden until both the settings and the status are read, so it never flashes when the setting is off.
+    const off = hidden || !window.controlPilotSettings || window.copilotRunning !== true;
+    // The drawer stays open when Copilot stops (it has Start), so focus on the hidden button moves to Start, or else to the theme buttons beside it.
+    if (off && document.activeElement === fab) (drawer?.classList.contains("open") ? document.getElementById("copilot-drawer-start") : document.querySelector("#theme-toggle button"))?.focus?.();
+    fab.hidden = off;
+    fab.classList.toggle("is-hidden", off);
   }
   if (drawer) {
     if (hidden) drawer.classList.remove("open");
