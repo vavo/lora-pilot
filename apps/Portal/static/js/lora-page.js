@@ -862,7 +862,7 @@
       const use = h("section", {class: "lw-card lw-use", "aria-label": "Use it"}, h("h2", {text: "Use it"}),
         h("div", {class: "lw-actions"}, save, P.sh.canGenerate(it) ? h("button", {type: "button", class: "btn primary", on: {click: () => P.sh.generateWith(it)}}, P.sh.svg(P.sh.ICON.spark), h("span", {text: "Generate with this LoRA"})) : null,
           comfy, P.sh.hasFile(it) ? h("button", {type: "button", class: "btn", on: {click: () => P.sh.download(it)}}, P.sh.svg(P.sh.ICON.down), h("span", {text: "Download LoRA file"})) : null),
-        S.useMsg ? h("p", {class: "lp-err", role: "alert", text: S.useMsg}) : saved ? h("p", {class: "lw-faint", role: "status"}, "The image is in your Gallery, under Favourites. ", h("a", {href: "#gallery", "data-open-section": "gallery", text: "Open Gallery"})) : null,
+        S.useMsg ? h("p", {class: "lp-err", role: "alert", text: S.useMsg}) : saved ? h("p", {class: "lw-faint", role: "status"}, "The image is in your Gallery, under Liked. ", h("a", {href: "#gallery", "data-open-section": "gallery", text: "Open Gallery"})) : null,
         !P.sh.canGenerate(it) ? h("p", {class: "lp-note", text: "This checkpoint is not in your LoRA library yet. Use it in Runs first."}) : it.checkpoint?.file ? h("p", {class: "lw-faint mono", text: it.checkpoint.file.split("/").pop()}) : null);
       const focused = outEl.contains(document.activeElement) ? document.activeElement.id : "";
       fill(outEl, main, use);

@@ -481,3 +481,68 @@ test('the lightbox preloads 4 images before and after the open one, and stops th
   t.page.handleKey(key('Escape'));
   assert.deepEqual(live(), []);
 });
+
+test('the bulk bar has one Like toggle and icon buttons for ZIP and Delete (review pins zKZKxvXO, XZ7kXqMG, lumaXqCJ)', async () => {
+  const t = await mount({'/api/gallery/like:POST': () => ({ok: true})});
+  const bar = t.doc.getElementById('gal-bar');
+  assert.equal(byKey(bar, 'bar:unlike'), null, 'no separate Unlike button');
+  const like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  assert.equal(like.attrs['aria-pressed'], 'false');
+  await t.page.bulkLike(true);
+  assert.equal(like.textContent, 'Unlike', 'all selected files are liked now');
+  assert.equal(like.attrs['aria-pressed'], 'true');
+  like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(t.calls.filter(c => c.url === '/api/gallery/like').at(-1).body, {ids: [1, 2], liked: false}, 'the toggle unlikes');
+  // A mixed selection offers Like.
+  await t.page.bulkLike(true);
+  t.page.select(3, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  for (const [key, label] of [['bar:zip', 'Download ZIP'], ['bar:del', 'Delete']]) {
+    const b = byKey(bar, key);
+    assert.equal(b.textContent, '', `${label} shows only an icon`);
+    assert.equal(b.attrs['aria-label'], label);
+    assert.equal(b.title, label);
+  }
+  assert.ok(!/Favourite/.test(textOf(t.doc.body)), 'no Favourite text left');
+});
+
+test('the Download ZIP icon says why it is off past the limit and marks the preparing state', async () => {
+  const t = await mount();
+  const bar = t.doc.getElementById('gal-bar');
+  const zip = byKey(bar, 'bar:zip');
+  t.page.select(1, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'false');
+  const state = t.page.state();
+  state.busy = 'zip'; t.page.select(2, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'true');
+  assert.equal(zip.attrs['aria-label'], 'Preparing ZIP…');
+  state.busy = null;
+  for (let i = 100; i < 600; i++) state.sel.add(i);
+  t.page.select(3, 'toggle');
+  assert.equal(zip.attrs['aria-disabled'], 'true');
+  assert.match(zip.title, /A ZIP takes at most \d+ files\./);
+});
+
+test('Unlike keeps keyboard focus until it can move to the remaining card or Gallery search', async () => {
+  const liked = [1, 2, 3].map(i => item(i, {liked: true}));
+  const t = await mount({list: () => ({items: liked, next_cursor: null, total: 3}), '/api/gallery/like:POST': () => ({ok: true})}, {hash: '#gallery?source=favourites'});
+  const bar = t.doc.getElementById('gal-bar'), like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Unlike');
+  like.focus(); like.click(); like.click();
+  assert.ok(!like.disabled, 'native disabling drops focus before the response arrives');
+  assert.equal(like.attrs['aria-disabled'], 'true');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.calls.filter(c => c.url === '/api/gallery/like').length, 1);
+  assert.deepEqual(t.page.state().items.map(i => i.id), [3]);
+  assert.equal(bar.hidden, true);
+  assert.equal(t.doc.activeElement, byKey(t.doc.body, 'open:3'));
+  t.page.select(3, 'toggle');
+  assert.equal(like.attrs['aria-disabled'], 'false');
+  like.focus(); like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.doc.activeElement, t.doc.getElementById('gal-search'));
+});
