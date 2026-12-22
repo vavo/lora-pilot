@@ -113,7 +113,11 @@
 .gal-page .btn.gal-bar-btn.danger { color:#ff9b8a; border-color:#ff9b8a66; }
 :root[data-theme="dark"] .gal-page .btn.gal-bar-btn.danger { color:#c62828; border-color:#c6282866; }
 .gal-page .btn.gal-bar-btn[aria-disabled="true"] { opacity:.45; }
-.gal-page .btn.gal-bar-btn.icon { width:36px; height:36px; display:inline-grid; place-items:center; border-radius:8px; }
+.gal-page .btn.gal-bar-btn.icon { width:36px; height:36px; padding:0; display:inline-grid; place-items:center; border-radius:8px; }
+.gal-page .btn.gal-bar-btn.icon svg { width:100%; height:100%; }
+.gal-page .btn.gal-bar-btn.icon[aria-busy="true"] .gal-ico { animation:gal-pulse 1s ease-in-out infinite alternate; }
+@keyframes gal-pulse { from { opacity:1; } to { opacity:.3; } }
+@media (prefers-reduced-motion: reduce) { .gal-page .btn.gal-bar-btn.icon[aria-busy="true"] .gal-ico { animation:none; opacity:.5; } }
 
 /* Small dialog */
 .gal-dialog-wrap { position:fixed; inset:0; z-index:90; display:grid; place-items:center; background:var(--scrim); padding:16px; }

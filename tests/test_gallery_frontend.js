@@ -508,3 +508,20 @@ test('the bulk bar has one Like toggle and icon buttons for ZIP and Delete (revi
   }
   assert.ok(!/Favourite/.test(textOf(t.doc.body)), 'no Favourite text left');
 });
+
+test('the Download ZIP icon says why it is off past the limit and marks the preparing state', async () => {
+  const t = await mount();
+  const bar = t.doc.getElementById('gal-bar');
+  const zip = byKey(bar, 'bar:zip');
+  t.page.select(1, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'false');
+  const state = t.page.state();
+  state.busy = 'zip'; t.page.select(2, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'true');
+  assert.equal(zip.attrs['aria-label'], 'Preparing ZIP…');
+  state.busy = null;
+  for (let i = 100; i < 600; i++) state.sel.add(i);
+  t.page.select(3, 'toggle');
+  assert.equal(zip.attrs['aria-disabled'], 'true');
+  assert.match(zip.title, /A ZIP takes at most \d+ files\./);
+});
