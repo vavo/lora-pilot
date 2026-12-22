@@ -414,9 +414,10 @@ async def get_history_one(prompt_id: str):
 
 @app.get('/view')
 async def view(filename: str, subfolder: str = '', type: str = 'output'):
-    root = out_root().resolve()
-    path = (root / subfolder / filename).resolve()
-    if type != 'output' or root not in path.parents or not path.is_file():
+    # Like the real /view: only files inside the output folder, after links are resolved.
+    root = os.path.realpath(out_root())
+    path = os.path.realpath(os.path.join(root, subfolder, filename))
+    if type != 'output' or not path.startswith(root + os.sep) or not os.path.isfile(path):
         return JSONResponse({'error': 'not found'}, status_code=404)
     return FileResponse(path, media_type='image/png')
 
