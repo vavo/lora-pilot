@@ -67,9 +67,9 @@ async function mount(B, rowData, jobs = [], step = 'images') {
   await shown; await settle();
 }
 const images = (n, captioned) => ({images: Array.from({length: n}, (_, i) => ({file: `p${i}.jpg`, captioned}))});
-async function answerGrid(B, n, cap) {
+async function answerGrid(B, n, cap, extra = {}) {
   for (const c of pending(B.calls, '/api/datasets/1_ds/images', 'GET')) answer(c, images(n, cap === n));
-  for (const c of list(B)) answer(c, [row(n, cap)]);
+  for (const c of list(B)) answer(c, [row(n, cap, extra)]);
   await settle();
 }
 
@@ -309,4 +309,23 @@ test('review: Esc during an in-flight rename keeps the input', async () => {
   assert.ok(find(B, n => n.tagName === 'INPUT'));
   answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/1_new'}); await settle();
   assert.deepEqual(B.went.at(-1), ['#datasets/1_new', true]);
+});
+
+test('pin 19, dataset page: the x removes a photo at once on every dataset, shared or not, with no dialog', async () => {
+  // Two datasets with different data (the folder is always 1_ds in this harness).
+  for (const [n, cap, used_by] of [[19, 19, []], [36, 0, [{id: 'f'.repeat(32), name: 'Fox'}]]]) {
+    const B = boot(); await mount(B, row(n, cap, {used_by}));
+    await answerGrid(B, n, cap, {used_by});
+    byId(B, 'lw-rm-1').click(); await settle();
+    assert.equal(B.ctx.document.body.find(x => x.tagName === 'DIALOG'), null, `no dialog (n=${n})`);
+    assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p1.jpg', 'DELETE').length, 1, `n=${n}`);
+  }
+});
+
+test('pin 19, dataset page: when the used-by list is not an array, the x still asks first', async () => {
+  const B = boot(); await mount(B, row(19, 19, {used_by: null}));
+  await answerGrid(B, 19, 19, {used_by: null});
+  byId(B, 'lw-rm-1').click(); await settle();
+  assert.ok(B.ctx.document.body.find(x => x.tagName === 'DIALOG'), 'asks when sharing is unknown');
+  assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p1.jpg', 'DELETE').length, 0);
 });

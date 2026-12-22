@@ -58,7 +58,7 @@ window.loraPhotosStage = function (core) {
     const nextLink = (step, text, cls = "btn primary") => h("a", {class: cls, href: nextHref(step), text, on: o.open ? {click: event => { if (o.open(step)) event.preventDefault(); }} : {}});
     const changed = () => (o.changed ? o.changed() : core.refresh()).catch(() => {});
     const keyOf = () => o.key ? o.key() : `${F().captionsDone(page.item)}:${F().uncaptioned(page.item)}`;
-    const S = {images: null, used: null, usedError: "", mode: "", error: "", seq: 0, adding: false, removing: new Set(), asking: new Set(), editing: null, busy: "", actionError: "", waitNote: "", rejected: [], showAll: false, key: "", drag: false};
+    const S = {images: null, used: null, usedError: "", mode: "", error: "", seq: 0, adding: false, removing: new Set(), editing: null, busy: "", actionError: "", waitNote: "", rejected: [], showAll: false, key: "", drag: false};
     let dead = false;
     const live = () => !dead && cur() === page && page.screen.active && page.item.id === loraId;
     const base = `/api/datasets/${enc(name)}/images`;
@@ -111,13 +111,12 @@ window.loraPhotosStage = function (core) {
       if (added) changed();
     }
     async function remove(file) {
-      if (S.removing.has(file) || S.asking.has(file)) return;
+      if (S.removing.has(file)) return;
       if (S.adding) { waitNote(); return; }
-      // Outside edit mode a photo leaves at once. A dataset that other LoRAs use (or that is not known yet) asks first, as Edit dataset does.
-      if (S.mode !== "photos" && (others().length || !S.used)) {
-        S.asking.add(file);
-        try { await edit(); } finally { S.asking.delete(file); }
-        if (!live() || S.mode !== "photos") return;
+      // Outside edit mode a photo leaves at once, shared or not. Only an unknown use (S.used null) asks first, as Edit dataset does.
+      if (S.mode !== "photos" && !S.used) {
+        await edit();
+        if (!live() || S.mode !== "photos" || S.removing.has(file)) return;
       }
       S.removing.add(file); S.actionError = ""; draw();
       try {

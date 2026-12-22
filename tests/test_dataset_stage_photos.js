@@ -362,8 +362,8 @@ test('pin 19: in the done grid of a dataset no other LoRA uses, the leave-out bu
   assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p001.jpg', 'DELETE').length, 1);
 });
 
-test('review: a double click on × in a shared dataset opens one dialog, and a second tile is not removed twice', async () => {
-  const B = boot(); await open(B, {n: 30, used: [{id: 'x', name: 'Other'}]});
+test('review: a double click on × when the use is unknown opens one dialog', async () => {
+  const B = boot(); await open(B, {n: 30, all: []});
   byId(B, 'lw-rm-1').click(); byId(B, 'lw-rm-1').click(); await settle();
   assert.equal(B.ctx.document.body.findAll(n => n.tagName === 'DIALOG').length, 1);
 });
