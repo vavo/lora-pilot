@@ -54,7 +54,7 @@ try:
     from .services.comfy import create_router as create_comfy_router  # type: ignore
     from .services.comfy_access import read_policy, token_matches  # type: ignore
     from .services.training_api import create_router as create_training_router
-    from .services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
+    from .services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity, git_release as _git_release
     from .services.activity import create_router as create_activity_router, progress as activity_progress
     from .services.model_downloads import ModelPullQueue
     from .services.storage import create_router as create_storage_router
@@ -77,7 +77,7 @@ except (ImportError, ValueError):
         from services.comfy import create_router as create_comfy_router  # type: ignore
         from services.comfy_access import read_policy, token_matches  # type: ignore
         from services.training_api import create_router as create_training_router
-        from services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
+        from services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity, git_release as _git_release
         from services.activity import create_router as create_activity_router, progress as activity_progress
         from services.model_downloads import ModelPullQueue
         from services.storage import create_router as create_storage_router
@@ -99,7 +99,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.comfy import create_router as create_comfy_router  # type: ignore
         from apps.Portal.services.comfy_access import read_policy, token_matches  # type: ignore
         from apps.Portal.services.training_api import create_router as create_training_router
-        from apps.Portal.services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity
+        from apps.Portal.services.diagnostics import create_router as create_diagnostics_router, installed_version as _installed_service_version, build_identity as _build_identity, git_release as _git_release
         from apps.Portal.services.activity import create_router as create_activity_router, progress as activity_progress
         from apps.Portal.services.model_downloads import ModelPullQueue
         from apps.Portal.services.storage import create_router as create_storage_router
@@ -306,6 +306,7 @@ class ServiceVersionEntry(BaseModel):
     latest: Optional[str] = None
     update_available: bool = False
     detail: Optional[str] = None
+    commit: Optional[str] = None
 
 
 class ServiceUpdateStartRequest(BaseModel):
@@ -900,10 +901,22 @@ app.include_router(create_comfy_router(WORKSPACE_ROOT, auth_checker=_controlpilo
 COPILOT_SIDECAR_URL = os.environ.get("COPILOT_SIDECAR_URL", "")
 
 # No-cache headers for API responses (helps avoid stale data)
+_CACHED_GALLERY_MEDIA = re.compile(r"/api/gallery/files/\d+/(thumb|file)")
+
+
+def _keeps_cache_header(request, response):
+    """A versioned Gallery image may stay in the browser cache, but only when no password guards it.
+    With a password, a cached copy would still show after a logout or a password change."""
+    return (bool(_CACHED_GALLERY_MEDIA.fullmatch(request.url.path)) and bool(request.query_params.get("v"))
+            and response.status_code in (200, 206) and "max-age" in response.headers.get("Cache-Control", "")
+            and not _controlpilot_auth_enabled() and gallery_access.read_password(WORKSPACE_ROOT) == "")
+
+
 @app.middleware("http")
 async def add_no_cache_headers(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    # A Gallery thumbnail or file URL carries ?v=<mtime>-<size>, so its route may set a long cache. Keep that header.
+    if request.url.path.startswith("/api/") and not _keeps_cache_header(request, response):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
@@ -1382,7 +1395,7 @@ def _tensorboard_source_status(source: str, paths: list[Path], *, max_depth: int
     return {"source": source, "ready": bool(ordered), "runs": ordered[:50],
             "path": str(paths[0]) if paths else "",
             "event_path": latest.get("event_path"), "latest_mtime": latest.get("latest_mtime"),
-            "reason": "Logs detected" if ordered else "No runs found. Enable TensorBoard logging in this trainer."}
+            "reason": "Logs detected" if ordered else "No runs yet"}
 
 
 def _iter_dataset_files(root: Path):
@@ -2634,25 +2647,6 @@ def _pip_latest_version(python_bin: str, package: str) -> Optional[str]:
     return versions[0] if versions else None
 
 
-def _git_current_branch(repo: Path) -> Optional[str]:
-    try:
-        branch = _run_cmd_capture(["git", "-C", str(repo), "rev-parse", "--abbrev-ref", "HEAD"], timeout=10)
-    except Exception:
-        return None
-    if branch and branch != "HEAD":
-        return branch
-    try:
-        remote_head = _run_cmd_capture(
-            ["git", "-C", str(repo), "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-            timeout=10,
-        )
-        if remote_head.startswith("origin/"):
-            return remote_head.split("/", 1)[1]
-    except Exception:
-        pass
-    return None
-
-
 def _git_local_sha(repo: Path) -> Optional[str]:
     try:
         return _run_cmd_capture(["git", "-C", str(repo), "rev-parse", "HEAD"], timeout=10)
@@ -2687,7 +2681,6 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
             source="image",
             update_supported=False,
             installed=installed,
-            detail="Comes with the image",
         )
 
     kind = spec.get("kind", "unknown")
@@ -2730,11 +2723,8 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
                 display=display,
                 source="git",
                 update_supported=False,
-                detail="Comes with the image",
             )
-        branch = _git_current_branch(repo_dir) or "main"
-        local_sha = _git_local_sha(repo_dir)
-        installed = f"{branch}@{local_sha[:7]}" if local_sha else None
+        installed, commit = _git_release(repo_dir)
         return ServiceVersionEntry(
             name=name,
             display=display,
@@ -2743,7 +2733,7 @@ def _service_version_entry(name: str) -> ServiceVersionEntry:
             installed=installed,
             latest=None,
             update_available=False,
-            detail="Comes with the image",
+            commit=commit,
         )
 
     return ServiceVersionEntry(
@@ -3210,7 +3200,7 @@ def tensorboard_status():
     return {"port": TENSORBOARD_PORT, "sources": sources,
             "server": {"reachable": reachable, "service_state": state, "can_start": can_start,
                        "reason": "Server reachable" if reachable else
-                       ("Server stopped" if can_start else "Server unreachable; check DiffPipe service and logs.")}}
+                       ("Server stopped" if can_start else "TensorBoard is not reachable.")}}
 
 
 @app.post("/api/tensorboard/start")

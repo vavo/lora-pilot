@@ -19,7 +19,7 @@ def png_bytes(color=(200, 10, 10)):
     return buf.getvalue()
 
 
-class DatasetImagesApiTests(unittest.TestCase):
+class DatasetImagesFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -51,6 +51,14 @@ class DatasetImagesApiTests(unittest.TestCase):
     def busy(self):
         return patch.object(portal_app._lora_records, 'active_run_uses', return_value=True)
 
+    def post(self, files):
+        return self.client.post(self.url, files=files)
+
+    def remove(self, file=None):
+        return self.client.delete(self.url, params=None if file is None else {'file': file})
+
+
+class DatasetImagesApiTests(DatasetImagesFixture):
     def test_list_nested_caption_per_folder_and_symlinks(self):
         (self.ds / 'link.png').symlink_to(self.outside / 'o.png')
         (self.ds / 'linkdir').symlink_to(self.outside, target_is_directory=True)
@@ -65,9 +73,6 @@ class DatasetImagesApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/api/datasets/1_nope/images').status_code, 404)
         self.assertIn(self.client.get('/api/datasets/..%2F..%2Fx/images').status_code, (400, 404))
         self.assertIn(self.client.get('/api/datasets/../images').status_code, (400, 404))
-
-    def post(self, files):
-        return self.client.post(self.url, files=files)
 
     def test_add_accepts_images_and_rejects_the_rest(self):
         files = [('files', ('one.png', png_bytes(), 'image/png')),
@@ -107,9 +112,6 @@ class DatasetImagesApiTests(unittest.TestCase):
         self.assertEqual((body['added'], len(body['rejected'])), ([], 1))
         self.assertFalse((self.ds / 'big.png').exists())
         self.assertEqual([p.name for p in self.ds.iterdir() if p.is_file()], [])
-
-    def remove(self, file=None):
-        return self.client.delete(self.url, params=None if file is None else {'file': file})
 
     def test_delete_removes_image_and_caption(self):
         res = self.remove('x/a.png')
