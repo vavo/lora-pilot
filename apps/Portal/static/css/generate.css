@@ -58,11 +58,7 @@ label.gen-label { display:flex; }
 .gen-opt span { font-size:12px; color:var(--muted); }
 .gen-custom { display:flex; align-items:flex-end; gap:10px; margin-top:10px; flex-wrap:wrap; }
 .gen-dim { display:flex; flex-direction:column; gap:3px; }
-.gen-step { display:inline-flex; align-items:center; border:1px solid var(--line2); border-radius:var(--r); overflow:hidden; background:var(--card); }
-.gen-step button { width:44px; height:40px; border:0; background:none; font-size:18px; font-weight:600; color:var(--muted); border-radius:0; padding:0; }
-.gen-step button:hover:not(:disabled) { background:var(--hover); color:var(--text); }
-.gen-step button:disabled { opacity:.35; cursor:default; }
-.gen-step output { min-width:56px; text-align:center; font-weight:650; font-variant-numeric:tabular-nums; font-size:14px; }
+.gen-dim .input { width:120px; }
 .gen-swap { width:44px; padding:0 !important; font-size:16px !important; }
 
 .gen-chain { display:flex; flex-direction:column; gap:6px; }

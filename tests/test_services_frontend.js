@@ -119,23 +119,25 @@ test('rows show a version line; Update only for supported and available', () => 
     nodes.set(`svc-available-${name}`, element()); nodes.set(`svc-detail-${name}`, element());
   }
   context.renderServiceVersion('invoke', { installed: '6.1', latest: '6.2', update_supported: true, update_available: true, source: 'pip' });
-  context.renderServiceVersion('kohya', { installed: 'commit abc', latest: 'commit def', update_supported: false, update_available: true, source: 'git', detail: 'Comes with the image' });
-  context.renderServiceVersion('jupyter', { installed: null, latest: null, update_supported: false, update_available: false, detail: 'Comes with the image' });
+  context.renderServiceVersion('kohya', { installed: 'v0.26.1', latest: 'commit def', update_supported: false, update_available: true, source: 'git', commit: 'a'.repeat(40) });
+  context.renderServiceVersion('jupyter', { installed: null, latest: null, update_supported: false, update_available: false });
   assert.equal(nodes.get('svc-update-invoke').classList.contains('is-hidden'), false);
   assert.equal(nodes.get('svc-update-invoke').textContent, 'Update to 6.2');
   assert.equal(nodes.get('svc-available-invoke').textContent, 'Update available: 6.2');
   assert.equal(nodes.get('svc-update-kohya').classList.contains('is-hidden'), true);
   assert.equal(nodes.get('svc-available-kohya').classList.contains('is-hidden'), true);
-  assert.match(nodes.get('svc-detail-kohya').textContent, /Comes with the image/);
+  assert.equal(nodes.get('svc-detail-kohya').textContent, '');
+  assert.equal(nodes.get('svc-version-kohya').textContent, 'v0.26.1');
+  assert.equal(nodes.get('svc-version-kohya').title, 'Commit ' + 'a'.repeat(40));
   assert.equal(nodes.get('svc-version-jupyter').textContent, 'Version unknown');
-  assert.match(nodes.get('svc-detail-jupyter').textContent, /Comes with the image/);
+  assert.equal(nodes.get('svc-detail-jupyter').textContent, '');
 });
 
 test('groups render with category colours, a tip and an autostart switch per row', () => {
   const { context, root } = rendered();
   context.renderServices();
   const html = root.innerHTML;
-  for (const cls of ['cat-train', 'cat-infer', 'cat-tool']) assert.match(html, new RegExp(cls));
+  for (const cls of ['cat-train', 'cat-tool']) assert.match(html, new RegExp(cls));
   assert.match(html, /id="svc-autostart-invoke"[^>]*checked/);
   assert.doesNotMatch(html, /id="svc-autostart-kohya"[^>]*checked/);
   assert.match(html, /class="tip" aria-label="About Kohya" aria-describedby="tip-kohya"/);
@@ -143,7 +145,7 @@ test('groups render with category colours, a tip and an autostart switch per row
   assert.match(html, /Stopped with an error/);
 });
 
-test('a running ComfyUI is a GPU-sharing note, never a block on training', () => {
+test('a running ComfyUI shows no GPU note and never blocks training', () => {
   const { context, root, run } = rendered();
   context.renderServices();
   assert.doesNotMatch(root.innerHTML, /svc-note/, 'no note while ComfyUI is stopped');
@@ -151,7 +153,8 @@ test('a running ComfyUI is a GPU-sharing note, never a block on training', () =>
   run('servicesData = ' + JSON.stringify([...sample, { name: 'comfy', state_raw: 'RUNNING', autostart: true,
     definition: { label: 'ComfyUI', category: 'inference', description: 'Graphs', capabilities: { open: true } } }]));
   context.renderServices();
-  assert.match(root.innerHTML, /<b>ComfyUI is running and holds part of the GPU\.<\/b> Training still starts and shares the GPU/);
+  assert.doesNotMatch(root.innerHTML, /svc-note|holds part of the GPU/i);
+  assert.match(root.innerHTML, /cat-infer/);
   assert.doesNotMatch(root.innerHTML, /can\\?'t start|until it\\?'s stopped/);
 });
 
@@ -185,4 +188,49 @@ test('duplicate install clicks dispatch once and a lost response allows an idemp
   assert.match(nodes.get('svc-update-status-code-server').textContent, /Could not confirm/);
   await context.startServiceInstall('code-server');
   assert.equal(calls, 2);
+});
+
+test('page drops the removed notes and lead text', () => {
+  const html = fs.readFileSync('apps/Portal/static/views/services.html', 'utf8');
+  assert.doesNotMatch(html, /open question for vavo|Most people never need this page/);
+  assert.doesNotMatch(read('services'), /holds part of the GPU|Holds part of the GPU/);
+});
+
+test('VS Code, Copilot and InvokeAI sit under Optional; section text is an info tip', () => {
+  const t = rendered();
+  t.run('servicesData = ' + JSON.stringify([...sample, { name: 'copilot', state_raw: 'RUNNING', definition: { label: 'Copilot', category: 'tools', capabilities: {} } }]));
+  t.context.renderServices();
+  const html = t.root.innerHTML;
+  const optional = html.slice(html.indexOf('Optional'));
+  assert.match(optional, /data-service="invoke"/);
+  assert.match(optional, /data-service="copilot"/);
+  assert.doesNotMatch(html.slice(0, html.indexOf('Optional')), /data-service="invoke"|data-service="copilot"/);
+  assert.match(html, /id="tip-group-training" role="tooltip">Tools that teach a model/);
+  assert.doesNotMatch(html, /<p>Tools that/);
+});
+
+test('row actions are icon buttons with a label and title; the name opens the tool only when running', () => {
+  const { context, root } = rendered();
+  context.renderServices();
+  const html = root.innerHTML;
+  for (const label of ['Restart', 'Stop', 'Open full tool']) assert.match(html, new RegExp(`aria-label="${label}" title="${label}"`));
+  assert.doesNotMatch(html, />(Restart|Stop|Open full tool)</);
+  assert.match(html, /<a class="svc-open" href="http:\/\/x" target="_blank" rel="noopener"><strong>InvokeAI/);
+  assert.doesNotMatch(html, /svc-open[^>]*><strong>JupyterLab/);
+  assert.match(html, /<strong>JupyterLab<\/strong>/);
+});
+
+test('rows show no TensorBoard status sentence until the button is used', () => {
+  assert.doesNotMatch(read('services'), /refreshServiceTensorBoardStatus/);
+});
+
+test('focus returns to the same icon button after a re-render', () => {
+  const { context, root, run } = rendered();
+  const focused = [];
+  const button = { dataset: { action: 'stop' }, closest: sel => sel === '[data-service]' ? { dataset: { service: 'invoke' } } : button };
+  context.document.activeElement = { closest: sel => sel === '[data-service]' ? { dataset: { service: 'invoke' } } : button };
+  root.querySelector = sel => sel.includes('"invoke"') && sel.includes('[data-action="stop"]') ? { focus: () => focused.push(sel) } : null;
+  run('CSS = { escape: s => s }');
+  context.renderServices();
+  assert.equal(focused.length, 1);
 });
