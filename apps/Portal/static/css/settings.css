@@ -16,7 +16,6 @@
 @media (max-width:640px) { .settings-tabs { flex-wrap:wrap; overflow-x:visible; } .settings-tabs button { padding:9px 11px; } }
 .settings-panel[hidden], .set-page [hidden] { display:none; }
 .settings-load-error { color:var(--bad); margin:0 0 14px; font-size:14px; }
-.settings-intro { margin:0 0 14px; color:var(--muted); font-size:13px; }
 
 .settings-card { display:flex; flex-direction:column; gap:14px; padding:18px 20px; margin-bottom:14px; background:var(--card); border:1px solid var(--line); border-radius:var(--rc); }
 .settings-head h2 { margin:0 0 2px; font-size:15px; font-weight:650; letter-spacing:-.1px; }
@@ -61,6 +60,7 @@
 .settings-toggle-row:first-child { border-top:0; }
 .settings-toggle-copy label { font-size:14px; font-weight:600; cursor:pointer; }
 .settings-toggle-copy p { margin:2px 0 0; color:var(--muted); font-size:12.5px; }
+.settings-toggle-copy p:empty { display:none; }
 .set-page .svc-switch { flex-shrink:0; appearance:none; width:40px; height:22px; background:var(--line2); border:0; border-radius:20px; cursor:pointer; position:relative; margin:0; }
 .set-page .svc-switch::before { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0003; transition:transform .15s; }
 .set-page .svc-switch:checked { background:var(--primary); }

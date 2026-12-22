@@ -47,10 +47,12 @@ async function open({screen, settings, answer, options = {families: [{base_model
 const echo = (url, body) => body;
 const base = {theme: 'light', sidebar_compact: false, notifications_bubble: true, copilot_bubble: true, copilot_allow_all_urls: false, comfy_access: {}, starting_base_model: null, spending_reminder_usd: null};
 
-test('there is no Save button and the page says changes save as you make them', () => {
+test('there is no Save button and no filler text on the page', () => {
   const html = fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8');
   assert.doesNotMatch(html, /Save preferences|settings-ui-save|Changes apply when you save/);
-  assert.match(html, /Changes save as you make them/);
+  for (const gone of [/Only what you might need/, /Help icons/, /Changes save as you make them/, /Pick what suits the room/, /Leave blank to keep/, /Saved token is hidden/, /settings-hf-reveal/])
+    assert.doesNotMatch(html, gone);
+  assert.match(html, /Create Hugging Face API token/);
 });
 
 test('each general toggle saves by itself on its default and its other value', async () => {
