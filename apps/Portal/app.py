@@ -66,7 +66,7 @@ try:
     from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
     from .services import gallery_access, review
-    from .services import service_registry, code_server
+    from .services import service_registry, code_server, changelog
 except (ImportError, ValueError):
     try:
         from services import models as models_service  # type: ignore
@@ -89,7 +89,7 @@ except (ImportError, ValueError):
         from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
         from services import gallery_access, review
-        from services import service_registry, code_server
+        from services import service_registry, code_server, changelog
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
         from apps.Portal.services.models_api import create_router as create_models_router  # type: ignore
@@ -111,7 +111,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
         from apps.Portal.services import gallery_access, review
-        from apps.Portal.services import service_registry, code_server
+        from apps.Portal.services import service_registry, code_server, changelog
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
 MODELS_DIR = Path(os.environ.get("MODELS_DIR", WORKSPACE_ROOT / "models"))
@@ -975,6 +975,7 @@ README_PRIMARY = Path("/opt/pilot/README.md")
 README_FALLBACK = Path("/workspace/README.md")
 CHANGELOG_PRIMARY = Path("/opt/pilot/CHANGELOG")
 CHANGELOG_FALLBACK = Path("/workspace/CHANGELOG")
+CHANGELOG_FRAGMENTS_PRIMARY = Path("/opt/pilot/changelog.d")
 DOCS_ROOT_PRIMARY = Path("/opt/pilot/docs")
 DOCS_ROOT_FALLBACK = Path("/workspace/docs")
 DOCS_ROOT_DEV = Path(__file__).resolve().parents[2] / "docs"
@@ -4157,10 +4158,16 @@ def get_docs():
 
 @app.get("/api/changelog")
 def get_changelog():
-    if CHANGELOG_PRIMARY.exists():
-        return {"content": CHANGELOG_PRIMARY.read_text(encoding="utf-8"), "source": "CHANGELOG"}
-    if CHANGELOG_FALLBACK.exists():
-        return {"content": CHANGELOG_FALLBACK.read_text(encoding="utf-8"), "source": "CHANGELOG"}
+    for path in (CHANGELOG_PRIMARY, CHANGELOG_FALLBACK):
+        if not path.exists():
+            continue
+        content = path.read_text(encoding="utf-8")
+        fragment_dir = CHANGELOG_FRAGMENTS_PRIMARY if CHANGELOG_FRAGMENTS_PRIMARY.is_dir() else path.parent / "changelog.d"
+        try:
+            content = changelog.render(content, changelog.fragments(fragment_dir))
+        except ValueError:
+            pass
+        return {"content": content, "source": "CHANGELOG"}
     raise HTTPException(status_code=404, detail="CHANGELOG not found")
 
 
