@@ -231,14 +231,16 @@ async function loadSection(section, {checked = false} = {}) {
   return screen.active;
 }
 
-function setCopilotSectionVisibility(section) {
+// The Copilot button needs the setting on and the Copilot service running (copilot-global.js sets copilotRunning).
+function setCopilotSectionVisibility() {
   const hidden = window.controlPilotSettings?.copilot_bubble === false;
   const fab = document.getElementById("copilot-fab");
   const drawer = document.getElementById("copilot-drawer");
 
   if (fab) {
-    fab.hidden = hidden;
-    fab.classList.toggle("is-hidden", hidden);
+    const off = hidden || window.copilotRunning !== true;
+    fab.hidden = off;
+    fab.classList.toggle("is-hidden", off);
   }
   if (drawer) {
     if (hidden) drawer.classList.remove("open");

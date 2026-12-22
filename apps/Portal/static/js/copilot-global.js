@@ -19,6 +19,14 @@
 
   let lastStatusAt = 0;
   let available = false;
+  // The Copilot button shows only while the sidecar runs (review pin sa9dQ2XD). null: not read yet.
+  // A failed status read keeps the last known state, so one lost poll does not hide or show the button.
+  window.copilotRunning = null;
+  function setRunning(running) {
+    if (window.copilotRunning === running) return;
+    window.copilotRunning = running;
+    window.setCopilotSectionVisibility?.();
+  }
   let busy = false;
   let statusRequest = 0;
 
@@ -71,6 +79,7 @@
       const st = await fetchJson("/api/copilot/status");
       if (request !== statusRequest) return;
       available = st.sidecar_reachable !== false && st.copilot_in_path === true;
+      setRunning(st.sidecar_reachable !== false);
       const version = st.copilot_version ? ` (${st.copilot_version})` : "";
       statusEl.textContent = st.sidecar_reachable === false
         ? "Copilot is stopped or unreachable. Start it to use chat."
@@ -158,7 +167,7 @@
     available = false;
     updateChatControls();
     statusEl.textContent = "Copilot is stopped or restarting.";
-    if (event.detail !== "stop") refreshStatus(true);
+    if (event.detail === "stop") setRunning(false); else refreshStatus(true);
   });
   window.addEventListener("focus", () => refreshStatus(true));
   updateChatControls();
