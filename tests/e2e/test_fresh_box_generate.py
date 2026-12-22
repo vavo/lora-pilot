@@ -37,7 +37,7 @@ class FreshBoxGenerate(BrowserTest):
         with page.expect_response(lambda r: '/api/gallery?' in r.url and 'q=' in r.url and r.ok):
             page.locator('#gal-search').fill(prompt)
         cards = page.locator('#gal-grid .gal-card:not(.gal-skel)')
-        cards.first.wait_for(timeout=SLOW)  # Under load the index can still be opening; the page retries by itself.
+        cards.first.wait_for(timeout=120_000)  # Under load the index can still be opening; the page retries by itself.
         self.assertEqual(cards.count(), 1, 'Exactly the saved image must match its prompt')
         self.wait_loaded(cards.first.locator('img'))
         cards.first.locator('.gal-open').click()
