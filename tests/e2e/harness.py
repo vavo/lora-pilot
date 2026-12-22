@@ -78,7 +78,11 @@ class Server:
         # Two free ports next to each other are not guaranteed; pick each one on its own.
         self.port, comfy_port = free_port(), free_port()
         self.url = f'http://127.0.0.1:{self.port}'
-        self.env = {**os.environ, 'PATH': f'{self.dir / "bin"}:{os.environ["PATH"]}', 'WORKSPACE_ROOT': str(self.workspace),
+        # Training: the Portal starts this fake script, with this Python, like it starts Kohya.
+        kohya = self.dir / 'kohya'
+        (kohya / 'sd-scripts').mkdir(parents=True)
+        shutil.copy(FAKES / 'fake_trainer.py', kohya / 'sd-scripts/train_network.py')  # The SD 1.5 script.
+        self.env = {**os.environ, 'KOHYA_ROOT': str(kohya), 'TRAINPILOT_PYTHON_BIN': sys.executable, 'PATH': f'{self.dir / "bin"}:{os.environ["PATH"]}', 'WORKSPACE_ROOT': str(self.workspace),
                     'COMFY_PORT': str(comfy_port), 'DEFAULT_MODELS_MANIFEST': str(REPO / 'config/models.manifest.default'),
                     'CP_PREVIEW_STEP_SECONDS': '0.05', 'PYTHONUNBUFFERED': '1', **(env or {})}
         for key in ('RUNPOD_POD_ID', 'RUNPOD_API_KEY', 'HF_TOKEN', 'MEDIAPILOT_ACCESS_PASSWORD', 'LP_E2E_BASE_URL'):
