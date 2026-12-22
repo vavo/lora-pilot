@@ -1,6 +1,7 @@
 """Changelog fragments: one file per PR in changelog.d/, folded into CHANGELOG at release."""
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -8,10 +9,11 @@ from pathlib import Path
 FRAGMENT_DIR = "changelog.d"
 README = "README.md"
 UNRELEASED = "Unreleased"
+HEADER = re.compile(r"(Unreleased\b|v\d|Version \d)")
 
 
 def _parse_fragment(name: str, text: str) -> str:
-    block = text.strip()
+    block = text.lstrip("\ufeff").strip()
     for line in block.splitlines():
         if line.strip() and not (line.startswith("- ") or line[0] in " \t"):
             raise ValueError(f"{name}: every line must start with '- ' or be indented: {line[:60]!r}")
@@ -21,13 +23,20 @@ def _parse_fragment(name: str, text: str) -> str:
 def fragment_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
-    return sorted(p for p in directory.glob("*.md") if p.is_file() and p.name != README)
+    # A symlink could read a file outside the folder, so only plain files count.
+    return sorted(p for p in directory.glob("*.md") if p.is_file() and not p.is_symlink() and p.name != README)
 
 
-def fragments(directory: Path) -> list[str]:
+def fragments(directory: Path, strict: bool = True) -> list[str]:
+    """Entry blocks in name order. With strict=False, skip a file that can't be read or parsed."""
     entries = []
     for path in fragment_files(Path(directory)):
-        block = _parse_fragment(path.name, path.read_text(encoding="utf-8"))
+        try:
+            block = _parse_fragment(path.name, path.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            if strict:
+                raise
+            continue
         if block:
             entries.append(block)
     return entries
@@ -55,7 +64,10 @@ def release(header: str, changelog_path: Path, directory: Path) -> None:
     changelog_path = Path(changelog_path)
     files = fragment_files(Path(directory))
     entries = fragments(directory)
-    text = render(changelog_path.read_text(encoding="utf-8"), entries)
+    old = changelog_path.read_text(encoding="utf-8")
+    if any(line.strip() == header.strip() for line in old.splitlines()):
+        raise ValueError(f"CHANGELOG already has {header!r}. Delete the files left in {directory} by hand.")
+    text = render(old, entries)
     lines = text.splitlines(keepends=True)
     for i, line in enumerate(lines):
         if line.startswith(UNRELEASED):
@@ -65,12 +77,12 @@ def release(header: str, changelog_path: Path, directory: Path) -> None:
         raise ValueError("CHANGELOG has no Unreleased header")
     changelog_path.write_text("".join(lines), encoding="utf-8")
     for path in files:
-        path.unlink()
+        path.unlink(missing_ok=True)
     print(f"Wrote {len(entries)} fragment(s) under {header!r} in {changelog_path}; deleted {len(files)} file(s).")
 
 
 def is_header(line: str) -> bool:
-    return bool(line.strip()) and line[0] not in "-! \t\r\n"
+    return bool(HEADER.match(line))
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -81,15 +93,16 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _added_line_numbers(diff: str) -> list[int]:
+    """New-file line numbers of added lines, in hunks that add more lines than they remove.
+
+    A hunk that only rewrites lines (a typo fix in an old entry) adds no entry.
+    """
     numbers: list[int] = []
-    new = 0
-    for line in diff.splitlines():
-        if line.startswith("@@"):
-            plus = line.split("+", 1)[1].split(" ", 1)[0]
-            new = int(plus.split(",")[0])
-        elif line.startswith("+") and not line.startswith("+++"):
-            numbers.append(new)
-            new += 1
+    for hunk in re.finditer(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        removed = int(hunk.group(1) or 1)
+        start, added = int(hunk.group(2)), int(hunk.group(3) or 1)
+        if added > removed:
+            numbers.extend(range(start, start + added))
     return numbers
 
 
@@ -97,16 +110,21 @@ def check(base: str, head: str = "HEAD", repo: Path | None = None) -> list[str]:
     """Return a list of problems; empty means the PR is fine."""
     repo = Path(repo or Path.cwd())
     problems: list[str] = []
-    names = _git(repo, "ls-tree", "-r", "--name-only", head, "--", FRAGMENT_DIR + "/").splitlines()
-    for name in names:
-        if name.endswith(".md") and Path(name).name != README:
-            try:
-                _parse_fragment(name, _git(repo, "show", f"{head}:{name}"))
-            except ValueError as exc:
-                problems.append(f"{exc}. Write the entry as '- ' lines.")
-    deleted = _git(repo, "diff", "--name-only", "--diff-filter=D", f"{base}...{head}", "--", FRAGMENT_DIR + "/").splitlines()
-    if any(n.endswith(".md") and Path(n).name != README for n in deleted):
-        return problems
+    for entry in _git(repo, "ls-tree", "-r", head, "--", FRAGMENT_DIR + "/").splitlines():
+        mode, name = entry.split(" ", 1)[0], entry.split("\t", 1)[1]
+        path = Path(name)
+        if path.name == README and path.parent == Path(FRAGMENT_DIR):
+            continue
+        if mode != "100644" or path.parent != Path(FRAGMENT_DIR) or path.suffix != ".md":
+            problems.append(
+                f"{name}: a changelog entry must be a plain file changelog.d/<name>.md, "
+                "with no sub-folder or symlink. Use '-' for '/' in a branch name."
+            )
+            continue
+        try:
+            _parse_fragment(name, _git(repo, "show", f"{head}:{name}"))
+        except ValueError as exc:
+            problems.append(f"{exc}. Write the entry as '- ' lines.")
     diff = _git(repo, "diff", "--unified=0", f"{base}...{head}", "--", "CHANGELOG")
     added = _added_line_numbers(diff)
     if added:

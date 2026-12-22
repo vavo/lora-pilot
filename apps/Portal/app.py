@@ -975,7 +975,6 @@ README_PRIMARY = Path("/opt/pilot/README.md")
 README_FALLBACK = Path("/workspace/README.md")
 CHANGELOG_PRIMARY = Path("/opt/pilot/CHANGELOG")
 CHANGELOG_FALLBACK = Path("/workspace/CHANGELOG")
-CHANGELOG_FRAGMENTS_PRIMARY = Path("/opt/pilot/changelog.d")
 DOCS_ROOT_PRIMARY = Path("/opt/pilot/docs")
 DOCS_ROOT_FALLBACK = Path("/workspace/docs")
 DOCS_ROOT_DEV = Path(__file__).resolve().parents[2] / "docs"
@@ -4162,11 +4161,7 @@ def get_changelog():
         if not path.exists():
             continue
         content = path.read_text(encoding="utf-8")
-        fragment_dir = CHANGELOG_FRAGMENTS_PRIMARY if CHANGELOG_FRAGMENTS_PRIMARY.is_dir() else path.parent / "changelog.d"
-        try:
-            content = changelog.render(content, changelog.fragments(fragment_dir))
-        except ValueError:
-            pass
+        content = changelog.render(content, changelog.fragments(path.parent / "changelog.d", strict=False))
         return {"content": content, "source": "CHANGELOG"}
     raise HTTPException(status_code=404, detail="CHANGELOG not found")
 

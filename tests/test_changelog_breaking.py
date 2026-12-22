@@ -1,10 +1,4 @@
-"""Breaking tests for changelog.d/ (review of b279c51..6c08f03).
-
-Each test asserts the behaviour the feature should have. Tests marked
-@finding fail on 6c08f03 and are expected failures; set
-CHANGELOG_BREAKING_STRICT=1 to see them fail.
-"""
-import os
+"""Attacks on changelog.d/: ways to dodge the check, lose an entry or read outside the folder."""
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +8,6 @@ from unittest.mock import patch
 
 from apps.Portal.services import changelog
 
-finding = (lambda f: f) if os.environ.get("CHANGELOG_BREAKING_STRICT") else unittest.expectedFailure
 OLD = "Unreleased (Nov 1st 2026)\n\n- Old unreleased.\n\nv2.6 (October 9th 2026)\n\n- Release note.\n"
 
 
@@ -50,32 +43,27 @@ class GitCase(unittest.TestCase):
 
 
 class CheckDodges(GitCase):
-    @finding
     def test_plain_text_line_under_unreleased_fails(self):
         self.add_under_unreleased("Datasets: a new entry without a dash.")
         self.commit("x")
         self.assertTrue(changelog.check("main", "HEAD", self.repo))
 
-    @finding
     def test_star_bullet_under_unreleased_fails(self):
         self.add_under_unreleased("* Datasets: a star bullet.")
         self.commit("x")
         self.assertTrue(changelog.check("main", "HEAD", self.repo))
 
-    @finding
     def test_new_header_above_entry_fails(self):
         self.add_under_unreleased("Fixes", "", "- Mine.")
         self.commit("x")
         self.assertTrue(changelog.check("main", "HEAD", self.repo))
 
-    @finding
     def test_deleting_any_fragment_does_not_skip_check(self):
         self.add_under_unreleased("- Mine.")
         (self.repo / "changelog.d" / "other-pr.md").unlink()
         self.commit("x")
         self.assertTrue(changelog.check("main", "HEAD", self.repo))
 
-    @finding
     def test_fragment_in_subfolder_is_rendered_or_refused(self):
         sub = self.repo / "changelog.d" / "team"
         sub.mkdir()
@@ -85,21 +73,18 @@ class CheckDodges(GitCase):
         shown = any("sub-folder" in e for e in changelog.fragments(self.repo / "changelog.d"))
         self.assertEqual(passed, shown, "check passes but render/release ignore the file")
 
-    @finding
     def test_fragment_with_wrong_extension_is_refused(self):
         for name in ("mine.MD", "mine.txt", "mine.markdown"):
             (self.repo / "changelog.d" / name).write_text("- Mine.\n")
         self.commit("x")
         self.assertTrue(changelog.check("main", "HEAD", self.repo), "entries are silently lost at release")
 
-    @finding
     def test_typo_fix_in_existing_unreleased_entry_passes(self):
         (self.repo / "CHANGELOG").write_text(OLD.replace("- Old unreleased.", "- Old unreleased, fixed typo."))
         self.commit("typo")
         self.assertEqual(changelog.check("main", "HEAD", self.repo), [])
 
 
-    @finding
     def test_symlink_fragment_that_escapes_is_refused_by_check(self):
         # A target that starts with "- " passes _parse_fragment, because check reads the link text.
         d = self.repo / "changelog.d" / "- x"
@@ -141,7 +126,6 @@ class FragmentFiles(unittest.TestCase):
         self.dir = tmpdir(self) / "changelog.d"
         self.dir.mkdir()
 
-    @finding
     def test_utf8_bom_fragment_is_accepted(self):
         (self.dir / "win.md").write_bytes("\ufeff- Saved by a Windows editor\n".encode())
         self.assertEqual(changelog.fragments(self.dir), ["- Saved by a Windows editor"])
@@ -157,7 +141,6 @@ class FragmentFiles(unittest.TestCase):
         self.assertEqual(changelog.fragments(self.dir), [])
         self.assertEqual(changelog.render(OLD, []), OLD)
 
-    @finding
     def test_symlink_out_of_folder_is_refused(self):
         outside = tmpdir(self) / "secret.txt"
         outside.write_text("- secret token abc\n")
@@ -175,7 +158,6 @@ class ReleaseSteps(unittest.TestCase):
         for n in ("a", "b", "c"):
             (self.dir / f"{n}.md").write_text(f"- Entry {n}\n")
 
-    @finding
     def test_unlink_fails_mid_way_then_retry_equals_clean_run(self):
         real = Path.unlink
         calls = {"n": 0}
@@ -231,12 +213,10 @@ class ApiReads(unittest.TestCase):
         for p in (
             patch.object(portal, "_controlpilot_request_authenticated", return_value=True),
             patch.object(portal, "CHANGELOG_PRIMARY", root / "CHANGELOG"),
-            patch.object(portal, "CHANGELOG_FRAGMENTS_PRIMARY", self.dir),
         ):
             p.start()
             self.addCleanup(p.stop)
 
-    @finding
     def test_unreadable_fragment_is_not_a_500(self):
         (self.dir / "a.md").write_text("- A\n")
         real = Path.read_text
@@ -250,7 +230,6 @@ class ApiReads(unittest.TestCase):
             r = self.client.get("/api/changelog")
         self.assertNotEqual(r.status_code, 500)
 
-    @finding
     def test_one_bad_fragment_does_not_hide_the_others(self):
         (self.dir / "a.md").write_text("- Good entry\n")
         (self.dir / "b.md").write_bytes(b"\xff\xfe- bad bytes\n")

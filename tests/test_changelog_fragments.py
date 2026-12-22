@@ -132,7 +132,6 @@ class ApiTests(unittest.TestCase):
         patches = [
             patch.object(portal, "_controlpilot_request_authenticated", return_value=True),
             patch.object(portal, "CHANGELOG_PRIMARY", tmp / "CHANGELOG"),
-            patch.object(portal, "CHANGELOG_FRAGMENTS_PRIMARY", tmp / "none"),
         ]
         for p in patches:
             p.start()
@@ -140,7 +139,8 @@ class ApiTests(unittest.TestCase):
         content = client.get("/api/changelog").json()["content"]
         self.assertIn("Unreleased (Nov 1st 2026)\n\n- Fragment entry\n\n- Old unreleased.", content)
         (frag / "bad.md").write_text("junk\n")
-        self.assertEqual(client.get("/api/changelog").json()["content"], OLD)
+        # A bad file is skipped by itself; the good entries still show.
+        self.assertEqual(client.get("/api/changelog").json()["content"], content)
 
 
 if __name__ == "__main__":

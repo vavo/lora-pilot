@@ -34,7 +34,7 @@ Read the [v2.5.8 release notes](../releases/v2.5.8.md) for the Models catalog, w
 
 ## Maintain the history
 
-Each pull request adds its entry as a new file in [`changelog.d/`](../../changelog.d/README.md), not as a line in the root CHANGELOG. Name the file after your branch, for example `changelog.d/gallery-like-button.md`, and write the entry as `- ` lines. Describe what a user can do or what changed in an existing flow. Mention API additions when they affect integrations. Detailed implementation history belongs in Git.
+Each pull request adds its entry as a new file in [`changelog.d/`](../../changelog.d/README.md), not as a line in the root CHANGELOG. Name the file after your branch, with `-` for `/`, for example `changelog.d/fix-gallery-like.md`, and write the entry as `- ` lines. Describe what a user can do or what changed in an existing flow. Mention API additions when they affect integrations. Detailed implementation history belongs in Git.
 
 Two pull requests never edit the same file, so an entry no longer conflicts with other open pull requests. CI fails a pull request that adds a line under Unreleased in CHANGELOG. ControlPilot Docs and `GET /api/changelog` show the files in `changelog.d/` under Unreleased.
 
