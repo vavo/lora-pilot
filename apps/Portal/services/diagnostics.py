@@ -34,6 +34,17 @@ def command(args, status=False):
         return ''
 
 
+def git_release(repo_dir):
+    """Return (label, commit) for a git checkout: the nearest tag, else the short commit.
+
+    The label is None when git fails; the commit is None then too."""
+    commit = command(['git', '-C', str(repo_dir), 'rev-parse', 'HEAD'])
+    if not re.fullmatch(r'[a-f0-9]{40}', commit):
+        return None, None
+    tag = command(['git', '-C', str(repo_dir), 'describe', '--tags', '--abbrev=0'])
+    return (tag if re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+/-]{0,79}', tag) else commit[:7]), commit
+
+
 def installed_version(spec):
     if spec.get('kind') == 'code-server':
         from . import code_server

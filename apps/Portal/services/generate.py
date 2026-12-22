@@ -19,6 +19,8 @@ from typing import Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -57,8 +59,8 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     negative: str = Field(default='', max_length=2000)
     loras: list[LoraChoice] = Field(default=[], max_length=4)
-    width: int | None = Field(default=None, ge=512, le=2048, multiple_of=64)
-    height: int | None = Field(default=None, ge=512, le=2048, multiple_of=64)
+    width: int | None = Field(default=None, ge=256, le=2048, multiple_of=64)
+    height: int | None = Field(default=None, ge=256, le=2048, multiple_of=64)
     steps: int | None = Field(default=None, ge=4, le=60)
     cfg: float | None = Field(default=None, ge=1, le=15)
     guidance: float | None = Field(default=None, ge=1, le=10)
@@ -67,8 +69,26 @@ class GenerateRequest(BaseModel):
     seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
 
 
+class BadRequestRoute(APIRoute):
+    """Every request that fails validation (wrong type or range, bad or empty JSON) answers 400 with the first reason."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def checked(request):
+            try:
+                return await handler(request)
+            except RequestValidationError as error:
+                first = error.errors()[0]
+                field = '.'.join(str(part) for part in first['loc'] if part != 'body')
+                raise HTTPException(400, f'Invalid {field or "request"}: {first["msg"]}') from None
+        return checked
+
+
 def defaults(family):
     size, _, steps, cfg, sampler, scheduler = sampling(family)
+    if family in ('sdxl', 'sd15'):  # FLUX.1 keeps its own: CFG 1, euler, simple.
+        cfg, sampler, scheduler = 4.5, 'euler_ancestral', 'karras'
     return dict(width=size, height=size, steps=steps, cfg=cfg, sampler=sampler, scheduler=scheduler,
                 guidance=3.5 if family == 'flux1' else None, negative=family != 'flux1')
 
@@ -613,7 +633,7 @@ class Generator:
 
 
 def create_router(generator, gallery=None):
-    router = APIRouter(prefix='/api')
+    router = APIRouter(prefix='/api', route_class=BadRequestRoute)
 
     @router.get('/generate/options')
     def options():

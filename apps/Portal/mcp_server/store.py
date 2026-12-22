@@ -23,6 +23,16 @@ CONTROL_RESERVE_BYTES = 64 * 1024
 MAX_OPERATIONS = 2048
 
 
+def release(fd, pid):
+    # A child forked by another thread shares the lock until it execs; only an unlock frees it.
+    # Only the opening process unlocks, so a forked child's close never frees its parent's lock.
+    try:
+        if pid == os.getpid():
+            fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
 class Store:
     def __init__(self, workspace, clock=time.time):
         self.files = Files(workspace)
@@ -30,6 +40,7 @@ class Store:
         self.clock = clock
         self.lock = threading.RLock()
         self.owner = None
+        self.owner_pid = None
         self.high_clock = 0
         self.deadlines = {}
 
@@ -105,7 +116,8 @@ class Store:
     @contextmanager
     def transaction(self, create=False, control=False):
         with self.lock, self.ledger.directory(ROOT, private=True) as directory:
-            fd = os.open('state.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+            fd = os.open('state.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
+            pid = os.getpid()
             try:
                 info = os.fstat(fd)
                 import stat
@@ -138,21 +150,22 @@ class Store:
                 if encoded != original:
                     self.ledger.write(ROOT + '/state.json', encoded, replace=bool(original != b'{}'))
             finally:
-                os.close(fd)
+                release(fd, pid)
 
     def claim(self):
         with self.lock:
             if self.owner is not None:
                 return
             with self.ledger.directory(ROOT, private=True) as directory:
-                fd = os.open('owner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=directory)
+                fd = os.open('owner.lock', os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
+            pid = os.getpid()
             try:
                 import stat
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
                     raise Rejected('STORAGE_UNAVAILABLE')
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                self.owner = fd
+                self.owner, self.owner_pid = fd, pid
                 with self.transaction(control=True) as data:
                     for plan in data['plans'].values():
                         if plan['state'] in {'pending', 'approved'}:
@@ -161,15 +174,17 @@ class Store:
                         if op['state'] in {'accepted', 'dispatching'}:
                             op['state'] = 'unknown'
             except Exception:
-                self.owner = None
-                os.close(fd)
+                self.owner = self.owner_pid = None
+                release(fd, pid)
                 raise
 
     def close(self):
         with self.lock:
             if self.owner is not None:
-                os.close(self.owner)
-                self.owner = None
+                # Clear first: release closes the descriptor even when the unlock fails.
+                fd, pid = self.owner, self.owner_pid
+                self.owner = self.owner_pid = None
+                release(fd, pid)
 
     def audit(self, data, action, principal='owner', object_id=None):
         data['audit'].append(dict(at=self.clock(), action=action, principal=principal, object_id=object_id))

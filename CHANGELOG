@@ -1,5 +1,9 @@
 Unreleased (November 23rd 2026)
 
+- Generate: the default sampler is now euler_ancestral, the scheduler karras and CFG 4.5 for SDXL and SD 1.5. FLUX.1 keeps its own values. Custom shape now has width and height boxes (256 to 2048, steps of 64). The Style row, the SD 1.5 suggestion and the "Describe what you want to see to start." note are gone. A wrong value in a Generate request now answers 400.
+
+- Services: row actions are icon buttons, and a running tool opens when you click its name. VS Code, Copilot and InvokeAI sit under Optional. Git tools show a release tag such as v0.26.1 instead of a branch and commit. Several filler notes are gone.
+
 - Gallery: thumbnails and full images stay in the browser cache, so a second visit does not download them again. Their URLs carry the file time and size (`?v=`), so a changed file gets a new URL. With a ControlPilot or Gallery password, nothing stays in the cache, so a logout hides the images. The image viewer loads the 4 images before and after the open one. It stops the downloads that leave that range, and the image you leave, so fast clicking does not queue old downloads.
 
 - Generate now recognizes FLUX.2 LoRAs from their metadata and no longer offers them for FLUX.1. Use a matching FLUX.2 workflow in ComfyUI.

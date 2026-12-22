@@ -65,7 +65,7 @@ class ServiceRegistryTests(unittest.TestCase):
             copilot = portal._service_version_entry('copilot')
         self.assertEqual(installed.call_args.args[0]['package'], 'jupyterlab')
         self.assertEqual((jupyter.installed, jupyter.source, jupyter.update_supported), ('4.6.5', 'image', False))
-        self.assertEqual(jupyter.detail, 'Comes with the image')
+        self.assertIsNone(jupyter.detail)
         self.assertEqual(copilot.installed, 'build aaaaaaa')
         with patch.object(portal, '_build_identity', return_value={'revision': None, 'built_at': None}):
             self.assertIsNone(portal._service_version_entry('copilot').installed)
