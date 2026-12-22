@@ -1,5 +1,7 @@
 Unreleased (November 23rd 2026)
 
+- Dashboard: the sidebar item and page "LoRAs" are now "Training". The route `#loras` and the name "LoRA" for one item stay. Hardware details is open by default. The intro line and some filler text are gone. In the jobs tray, "Diagnostics" is now a button with an icon.
+
 - Generate: the default sampler is now euler_ancestral, the scheduler karras and CFG 4.5 for SDXL and SD 1.5. FLUX.1 keeps its own values. Custom shape now has width and height boxes (256 to 2048, steps of 64). The Style row, the SD 1.5 suggestion and the "Describe what you want to see to start." note are gone. A wrong value in a Generate request now answers 400.
 
 - Services: row actions are icon buttons, and a running tool opens when you click its name. VS Code, Copilot and InvokeAI sit under Optional. Git tools show a release tag such as v0.26.1 instead of a branch and commit. Several filler notes are gone.
