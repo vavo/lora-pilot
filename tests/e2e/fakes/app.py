@@ -54,3 +54,5 @@ def fake_source(source, token):
 model_downloads.ModelPullQueue.run_job = fake_pull
 model_install.check_source = fake_source
 fake_comfy.serve(int(os.environ['COMFY_PORT']))
+if not fake_comfy.state.listener.server.started:  # Port taken: fail at start, not later in Generate.
+    raise RuntimeError(f"The fake ComfyUI could not listen on port {os.environ['COMFY_PORT']}")

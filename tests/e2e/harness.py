@@ -105,7 +105,9 @@ class Server:
             except OSError:
                 time.sleep(0.2)
         self.stop()
-        raise RuntimeError('ControlPilot did not start:\n' + (self.dir / 'server.log').read_text()[-4000:])
+        log = (self.dir / 'server.log').read_text()[-4000:]
+        self.cleanup()
+        raise RuntimeError('ControlPilot did not start:\n' + log)
 
     def stop(self):
         if self.proc and self.proc.poll() is None:
@@ -114,6 +116,7 @@ class Server:
                 self.proc.wait(10)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
+                self.proc.wait(10)
         if getattr(self, 'log', None):
             self.log.close()
 
@@ -133,25 +136,24 @@ class BrowserTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # Each resource registers its own cleanup at once: tearDownClass does not run when setUpClass fails,
+        # and a crashed browser must not keep the server alive.
         if cls.local:
-            cls.server = Server().start()
+            server = Server()
+            cls.addClassCleanup(server.cleanup)
+            cls.addClassCleanup(server.stop)
+            cls.server = server.start()
             cls.base_url = cls.server.url
         else:
             cls.base_url = BASE_URL
         cls.pw = sync_playwright().start()
+        cls.addClassCleanup(cls.pw.stop)
         # Keep the Chromium sandbox on. GitHub's Ubuntu runners block the user namespaces that it needs,
         # so CI (a throwaway VM that opens only this app) uses the headless shell without it.
         ci = os.environ.get('CI') == 'true'
         cls.browser = cls.pw.chromium.launch(headless=os.environ.get('LP_E2E_HEADED') != '1',
                                              channel=None if ci else 'chromium', chromium_sandbox=not ci)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.browser.close()
-        cls.pw.stop()
-        if cls.server:
-            cls.server.stop()
-            cls.server.cleanup()
+        cls.addClassCleanup(cls.browser.close)
 
     def setUp(self):
         self.context = self.browser.new_context(base_url=self.base_url, viewport={'width': 1440, 'height': 900})
@@ -161,6 +163,7 @@ class BrowserTest(unittest.TestCase):
             # A real box with a ControlPilot password: log in once; the session cookie stays in this context.
             answer = self.context.request.post('/api/settings/auth/login', data={'password': password})
             self.assertTrue(answer.ok, f'Login to {self.base_url} failed: {answer.status}')
+        self.addCleanup(self.context.close)
         self.page = self.context.new_page()
         self.errors = []
         self.page.on('pageerror', lambda error: self.errors.append(str(error)))
@@ -183,7 +186,6 @@ class BrowserTest(unittest.TestCase):
                 pass
             if self.server:
                 shutil.copy(self.server.dir / 'server.log', ARTIFACTS / f'{name}.server.log')
-        self.context.close()
 
     def assert_no_page_errors(self):
         self.assertEqual(self.errors, [], 'The page threw uncaught JavaScript errors')
@@ -191,3 +193,41 @@ class BrowserTest(unittest.TestCase):
     def require_local(self, why):
         if not self.local:
             self.skipTest(f'Needs the local fake services: {why}')
+
+    def generate(self, prompt, timeout):
+        """Press Generate and wait for the image of this job, not an older image that the stage still shows."""
+        page = self.page
+        page.locator('#gen-prompt').fill(prompt)
+        with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/api/generate/jobs')) as answer:
+            page.locator('#gen-go').click()
+        self.assertTrue(answer.value.ok, f'POST /api/generate/jobs answered {answer.value.status}')
+        job = answer.value.json()['id']
+        image = page.locator(f'#gen-stage .gen-frame img[src="/api/generate/jobs/{job}/image"]')
+        self.wait_loaded(image, timeout)
+        self.assertIn(prompt, page.locator('#gen-stage .gen-p').inner_text())
+        return job, image
+
+    def wait_loaded(self, image, timeout=None):
+        """The image is decoded, not only in the DOM: a broken URL leaves naturalWidth at 0."""
+        image.wait_for(timeout=timeout)
+        image.evaluate(
+            'img => img.complete && img.naturalWidth > 0 ? true : new Promise((ok, fail) => {'
+            ' img.addEventListener("load", () => img.naturalWidth > 0 ? ok(true) : fail(new Error("empty image")), {once: true});'
+            ' img.addEventListener("error", () => fail(new Error("image failed to load: " + img.src)), {once: true}); })')
+
+    def get_model(self, name, label, timeout):
+        """Install a catalog model through the Models page, unless it is installed already.
+
+        The Add new models tab lists every model, so this works on a fresh box and on a box with other models.
+        """
+        page = self.page
+        page.goto('/#models')
+        page.locator('#models-tab-add').click()
+        page.locator('#models-search').fill(label)
+        row = page.locator('#models-panel .models-row').filter(
+            has=page.locator(f'button[data-model-action="select"][data-model-value="{name}"]'))
+        row.wait_for()
+        get = row.locator('button[data-model-action="download"]')
+        if get.count():
+            get.click()
+        row.get_by_text('Installed', exact=True).wait_for(timeout=timeout)

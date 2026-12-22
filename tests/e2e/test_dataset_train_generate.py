@@ -8,13 +8,17 @@ Out of scope: AI captioning. It needs the Qwen3-VL captioner or an API key. The 
 import re
 import shutil
 import tempfile
+import uuid
 from pathlib import Path
 
 from PIL import Image
 
 from harness import BrowserTest
 
-NAME = 'Fox toy'
+# A new name each run: on a real box, a LoRA from an earlier run must not count.
+RUN = uuid.uuid4().hex[:6]
+NAME = f'Fox toy {RUN}'
+SLUG = f'fox_toy_{RUN}'
 TRIGGER = 'foxtoyxp'
 PROMPT = 'a toy fox on a wooden table'
 PHOTOS = 10  # The LoRA page asks for 10 photos before it opens Captions.
@@ -27,14 +31,7 @@ class DatasetTrainGenerate(BrowserTest):
         photos = self.make_photos()
 
         # A base model the trainer accepts: SD 1.5 Base, from the Models page.
-        page.goto('/#models')
-        hero = page.locator('.models-hero')
-        installed = page.get_by_role('button', name='Details')
-        page.locator('.models-hero, .models-group').first.wait_for()
-        if hero.count():
-            card = page.locator('.models-card').filter(has_text='SD 1.5 Base')
-            card.get_by_role('button', name='Get this model').click()
-            installed.first.wait_for(timeout=SLOW)
+        self.get_model('sd15-base', 'SD 1.5 Base', SLOW)
 
         # New LoRA: SD 1.5 sits in the Advanced fold. "My photos" adds the photos on the next screen.
         page.goto('/#loras/new')
@@ -63,7 +60,7 @@ class DatasetTrainGenerate(BrowserTest):
         for index in range(PHOTOS):
             box = boxes.nth(index)
             box.fill(f'{TRIGGER}, a toy fox, photo {index + 1}')
-        tagpilot.locator('#embed-save-text').filter(has_text=re.compile('saved', re.I)).wait_for()
+        tagpilot.locator('#embed-save-text').filter(has_text='All changes saved').wait_for()
         tagpilot.get_by_role('button', name='Continue to Runs').click()
         page.wait_for_url(re.compile(r'#loras/[^/]+/train'))
 
@@ -71,38 +68,32 @@ class DatasetTrainGenerate(BrowserTest):
         start = page.locator('#lw-start')
         start.wait_for()
         page.get_by_role('radio', name=re.compile('^Fast')).click()
-        self.wait_enabled(start)
-        start.click()
+        page.locator('#lw-start:not([disabled])').wait_for(timeout=SLOW)  # The page re-renders the button.
+        page.locator('#lw-start').click()
         page.get_by_role('heading', name='Training finished').wait_for(timeout=SLOW)
         # Open the run's checkpoints and keep the final one. This publishes it to the LoRA library.
         run = page.locator('.lw-run')
         run.get_by_role('button', name='Checkpoints').click()
         checkpoints = run.locator('.lw-cp')
         checkpoints.nth(2).wait_for()
-        self.assertEqual(checkpoints.count(), 3, 'The run must show two epoch checkpoints and the final file')
-        final = run.locator('.lw-cp[data-checkpoint="fox_toy.safetensors"]')
+        if self.local:  # The fake trainer saves at steps 200 and 400 of 600, then the final file.
+            self.assertEqual(checkpoints.count(), 3, 'The run must show two step checkpoints and the final file')
+        final = run.locator(f'.lw-cp[data-checkpoint="{SLUG}.safetensors"]')
         final.get_by_role('button', name=re.compile('^Use Final')).click()
         final.locator('.lp-status', has_text='Chosen').wait_for()
 
         # The LoRA list shows the new LoRA with its Generate button.
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='LoRAs').click()
-        row = page.locator('#lp-groups').get_by_text(NAME, exact=True).first
-        row.wait_for()
-        page.get_by_role('button', name=f'Generate with {NAME}').click()
+        page.locator('#lp-groups').get_by_role('button', name=f'Generate with {NAME}', exact=True).click()
 
         # Generate opens with the LoRA in the chain. The job must use it.
-        page.locator('#gen-form').wait_for()
-        page.locator('#gen-prompt').fill(PROMPT)
-        page.locator('#gen-go').click()
-        image = page.locator('#gen-stage .gen-frame img')
-        image.wait_for(timeout=SLOW)
-        page.wait_for_function('img => img.complete && img.naturalWidth > 0', arg=image.element_handle())
-        self.assertEqual(page.locator('#gen-live').inner_text(), 'Image ready.')
-        self.assertIn('fox_toy', page.locator('#gen-stage .gen-pills').inner_text())  # The LoRA pill.
+        page.locator('#gen-form:not([hidden])').wait_for()
+        _, image = self.generate(PROMPT, SLOW)
+        self.assertIn(SLUG, page.locator('#gen-stage .gen-pills').inner_text())  # The LoRA pill.
         # The fake ComfyUI writes the graph it ran into the PNG. It must hold a LoraLoader with our file.
         png = page.request.get(image.get_attribute('src')).body()
         self.assertIn(b'LoraLoader', png)
-        self.assertIn(b'fox_toy.safetensors', png)
+        self.assertIn(f'{SLUG}.safetensors'.encode(), png)
         self.assert_no_page_errors()
 
     def make_photos(self):
@@ -115,6 +106,3 @@ class DatasetTrainGenerate(BrowserTest):
             Image.new('RGB', (64, 64), (index * 25, 120, 255 - index * 25)).save(path)
             paths.append(path)
         return paths
-
-    def wait_enabled(self, button):
-        self.page.wait_for_function('el => !el.disabled', arg=button.element_handle())
