@@ -42,9 +42,9 @@ const byKey = (root, key) => find(root, n => n.dataset.key === key);
 const textOf = node => [node.textContent || '', ...node.children.map(textOf)].join(' ');
 
 const family = (id, label, defaults, models, missing = []) => ({id, label, defaults, missing, base_models: models});
-const OPTIONS = {comfy: true, samplers: ['euler', 'dpmpp_2m'], schedulers: ['normal', 'karras'], families: [
-  family('sdxl', 'SDXL', {width: 1024, height: 1024, steps: 30, cfg: 7, sampler: 'dpmpp_2m', scheduler: 'karras', guidance: null, negative: true}, [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]),
-  family('sd15', 'SD 1.5', {width: 512, height: 512, steps: 25, cfg: 7, sampler: 'euler', scheduler: 'normal', guidance: null, negative: true}, [{id: 'v1-5', label: 'SD 1.5', installed: true}]),
+const OPTIONS = {comfy: true, samplers: ['euler', 'euler_ancestral', 'dpmpp_2m'], schedulers: ['normal', 'karras'], families: [
+  family('sdxl', 'SDXL', {width: 1024, height: 1024, steps: 30, cfg: 4.5, sampler: 'euler_ancestral', scheduler: 'karras', guidance: null, negative: true}, [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]),
+  family('sd15', 'SD 1.5', {width: 512, height: 512, steps: 25, cfg: 4.5, sampler: 'euler_ancestral', scheduler: 'karras', guidance: null, negative: true}, [{id: 'v1-5', label: 'SD 1.5', installed: true}]),
   family('flux1', 'FLUX.1', {width: 1024, height: 1024, steps: 20, cfg: 1, sampler: 'euler', scheduler: 'simple', guidance: 3.5, negative: false}, [{id: 'flux1-dev', label: 'FLUX.1 dev', installed: true}]),
 ]};
 const LORAS = [
@@ -145,7 +145,7 @@ test('switching family drops incompatible LoRAs, says so, and resets the default
   assert.deepEqual(s.form.chain.map(c => c.name), ['c-unknown.safetensors']);
   assert.match(s.dropped, /Removed a-sdxl \(made for SDXL\)/);
   assert.equal(s.form.steps, 25);
-  assert.equal(s.form.cfg, 7);
+  assert.equal(s.form.cfg, 4.5);
   assert.deepEqual([s.form.w, s.form.h], [512, 512]);
   t.page.syncForm();
   assert.match(textOf(t.doc.getElementById('gen-form')), /Removed a-sdxl/);
@@ -167,7 +167,7 @@ test('submit sends one job_id per click, omits an empty seed, and FLUX has no cf
   const body = posted[0];
   assert.match(body.job_id, /^[a-f0-9]{32}$/);
   assert.equal('seed' in body, false);
-  assert.equal(body.cfg, 7); assert.equal(body.negative, 'blur'); assert.equal(body.prompt, 'a fox');
+  assert.equal(body.cfg, 4.5); assert.equal(body.negative, 'blur'); assert.equal(body.prompt, 'a fox');
   await t.page.submit();
   assert.notEqual(posted[1].job_id, body.job_id, 'a new click makes a new id');
   // A send without an answer keeps the id for the retry of the same click.
@@ -230,14 +230,25 @@ test('browsing history while a job runs shows the banner that returns to it', as
   assert.match(textOf(stage), /Stop/);
 });
 
-test('Reuse settings restores the style chip and the LoRA chain', async () => {
+test('Reuse settings keeps the full prompt in the box, with no hidden style, and restores the LoRA chain', async () => {
   const t = await mount();
   const s = t.page.state();
   assert.equal(t.page.applyRequest(s, job().request, true), true);
-  assert.equal(s.form.prompt, 'a fox');
-  assert.equal(s.form.style, 'photo');
+  assert.equal(s.form.prompt, 'a fox, photo, natural light, sharp focus');
+  assert.equal(s.form.style, 'none');
   assert.equal(JSON.stringify(s.form.chain), JSON.stringify([{name: 'a-sdxl.safetensors', strength: 0.8}]));
   assert.equal(s.form.seed, '5');
+  s.form.prompt += ' at dusk';
+  assert.equal(t.page.requestBody(s, 'x').prompt, 'a fox, photo, natural light, sharp focus at dusk');
+});
+
+test('Reuse with no width or height (Gallery drops odd sizes) keeps the current size', async () => {
+  const t = await mount();
+  const s = t.page.state();
+  const req = job().request;
+  assert.equal(t.page.applyRequest(s, {...req, width: null, height: null}, false), true);
+  assert.deepEqual([s.form.w, s.form.h, s.form.shape], [1024, 1024, 'square']);
+  assert.equal(t.page.formProblem(s), null);
 });
 
 test('the page has no Video control, links other families to ComfyUI, and the dashboard card is live', () => {
@@ -295,4 +306,39 @@ test('on plain HTTP without crypto.randomUUID, Generate still posts a 32-hex job
   t.context.loadSection = () => {};
   t.answers['/api/generate/jobs/' + A + '/workflow:GET'] = {nodes: []};
   assert.match(t.context.randomHexId(), /^[a-f0-9]{32}$/);
+});
+
+test('defaults come from the family, the Style row and the SD 1.5 suggestion are gone, and Custom takes typed sizes', async () => {
+  const t = await mount();
+  const s = t.page.state();
+  assert.deepEqual([s.form.sampler, s.form.scheduler, s.form.cfg], ['euler_ancestral', 'karras', 4.5]);
+  t.page.selectModel(s, 'flux1', 'flux1-dev');
+  assert.deepEqual([s.form.sampler, s.form.scheduler], ['euler', 'simple']);
+  t.page.selectModel(s, 'sdxl', 'realvisxl-v5');
+  t.page.syncForm();
+  assert.doesNotMatch(textOf(t.doc.getElementById('gen-form')), /No style|Cinematic|Describe what you want to see to start/);
+  assert.equal(t.page.blocker(s), true);
+  s.form.prompt = 'a fox';
+  s.form.shape = 'custom'; s.form.w = '1000'; s.form.h = '768';
+  assert.match(t.page.formProblem(s), /Width must be a multiple of 64, from 256 to 2048/);
+  s.form.w = '640';
+  assert.equal(t.page.formProblem(s), null);
+  assert.deepEqual([t.page.requestBody(s, 'x').width, t.page.requestBody(s, 'x').height], [640, 768]);
+  s.form.h = '4096';
+  assert.match(t.page.formProblem(s), /Height must be/);
+});
+
+test('after the first LoRA, a visible control adds a second and the count shows', async () => {
+  const t = await mount();
+  const s = t.page.state();
+  t.page.syncForm();
+  byKey(t.doc.getElementById('gen-form'), 'tile:a-sdxl.safetensors').click();
+  assert.equal(s.form.chain.length, 1);
+  let form = t.doc.getElementById('gen-form');
+  assert.match(textOf(form), /1 of 4 LoRAs used/);
+  const search = find(form, n => n.attrs?.['aria-label'] === 'Search to add another LoRA');
+  assert.ok(search, 'the search field says it adds another LoRA');
+  byKey(form, 'add:c-unknown.safetensors').click();
+  assert.equal(s.form.chain.map(c => c.name).join(), 'a-sdxl.safetensors,c-unknown.safetensors');
+  assert.match(textOf(t.doc.getElementById('gen-form')), /2 of 4 LoRAs used/);
 });
