@@ -60,3 +60,13 @@ test('pin 19: when who uses the dataset is unknown, the x still asks first', asy
     assert.equal(pending(B.calls, `/api/datasets/${SETS[1].name}/images`, 'DELETE').length, 0);
   }
 });
+
+test('review P1: x while "Duplicate it first" copies the shared dataset sends no DELETE to the original', async () => {
+  const S = SETS[1], B = await loraView(S);
+  B.root.find(n => n.id === 'lw-edit').click(); await settle();
+  dialog(B).find(n => n.tagName === 'BUTTON' && /Duplicate it first/.test(n.textContent)).click(); await settle();
+  assert.equal(pending(B.calls, `/api/datasets/${S.name}/duplicate`, 'POST').length, 1, 'the copy is in flight');
+  B.root.find(n => n.id === 'lw-rm-1').click(); await settle();
+  assert.equal(pending(B.calls, `/api/datasets/${S.name}/images`, 'DELETE').length, 0, 'no photo leaves the dataset being copied');
+  assert.match(B.root.textContent, /Wait for the copy to finish/);
+});

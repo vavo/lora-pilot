@@ -66,10 +66,10 @@ window.loraPhotosStage = function (core) {
     const input = h("input", {type: "file", accept: "image/*", multiple: "", hidden: true, class: "lw-file", id: "lw-photo-input", "aria-label": "Choose photos", on: {change: () => { const files = [...(input.files || [])]; input.value = ""; upload(files); }}});
     const others = () => (S.used || []).filter(u => u && u.id !== loraId);
     const count = () => (S.images || []).length;
-    const working = () => S.adding || S.removing.size > 0;
+    const working = () => S.adding || S.removing.size > 0 || !!S.busy;
     // A photo, upload or remove asked for while another one runs is not dropped without a word.
     // A note while work runs; draw() drops it once the work is over.
-    function waitNote() { S.waitNote = S.adding ? "Wait for the upload to finish." : "Wait for the removal to finish."; draw(); }
+    function waitNote() { S.waitNote = S.adding ? "Wait for the upload to finish." : S.busy ? "Wait for the copy to finish." : "Wait for the removal to finish."; draw(); }
 
     async function load() {
       const seq = ++S.seq;
@@ -112,7 +112,8 @@ window.loraPhotosStage = function (core) {
     }
     async function remove(file) {
       if (S.removing.has(file)) return;
-      if (S.adding) { waitNote(); return; }
+      // A photo never leaves a dataset while it is copied: "Duplicate it first" copies the dataset as it is.
+      if (S.adding || S.busy) { waitNote(); return; }
       // Outside edit mode a photo leaves at once, shared or not. Only an unknown use (S.used null) asks first, as Edit dataset does.
       if (S.mode !== "photos" && !S.used) {
         await edit();
