@@ -357,6 +357,9 @@ class TagPilotProviderKeyRequest(BaseModel):
     api_key: str = ""
 
 
+SECRET_MASK = "**********"  # the UI shows this for a saved secret; it is never a value to store
+
+
 class HfTokenRequest(BaseModel):
     token: Optional[str] = None
 
@@ -1902,6 +1905,8 @@ def tagpilot_provider_key(provider: str, payload: TagPilotProviderKeyRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
     api_key = (payload.api_key or "").strip()
+    if api_key == SECRET_MASK:
+        return {"status": "ok", "provider": provider_id, "configured": bool((os.environ.get(secret_name) or "").strip())}
     _write_secrets_env_vars({secret_name: api_key or None})
     if api_key:
         os.environ[secret_name] = api_key
@@ -2194,6 +2199,8 @@ async def set_hf_token(payload: Optional[HfTokenRequest] = None, token: Optional
     if value is None:
         value = ""
     token_value = str(value).strip()
+    if token_value == SECRET_MASK:
+        return {"status": "ok", "set": bool(_read_secret_env_var("HF_TOKEN"))}
     _write_secrets_env_vars({"HF_TOKEN": token_value or None})
     return {"status": "ok", "set": bool(token_value)}
 
@@ -2285,10 +2292,12 @@ def set_controlpilot_password(request: Request, payload: ControlPilotPasswordReq
         settings = _read_controlpilot_settings()
         enabled = bool(payload.enabled)
         raw_password = (payload.password or "").strip()
+        if enabled and raw_password in ("", SECRET_MASK):
+            if _controlpilot_auth_enabled(settings):
+                return JSONResponse({"status": "ok", "password_enabled": True})
+            raise HTTPException(status_code=422, detail="Password is required when protection is enabled")
         settings["password_enabled"] = enabled
         if enabled:
-            if not raw_password:
-                raise HTTPException(status_code=422, detail="Password is required when protection is enabled")
             settings["password_hash"] = _hash_controlpilot_password(raw_password)
         else:
             settings["password_hash"] = ""
@@ -2408,6 +2417,8 @@ def set_controlpilot_copilot_defaults(payload: ControlPilotCopilotDefaultsReques
 @app.post("/api/settings/jupyter")
 def set_controlpilot_jupyter_settings(payload: ControlPilotJupyterSettingsRequest):
     token = None if payload.token is None else str(payload.token).strip()
+    if token == SECRET_MASK:
+        token = None  # the mask is never a token: keep the saved one
     allow_origin_pat = str(payload.allow_origin_pat or "").strip()
     updates = {"JUPYTER_ALLOW_ORIGIN_PAT": allow_origin_pat or None}
     if token is not None:
@@ -2435,6 +2446,8 @@ def set_copilot_token(payload: dict):
     if token is None:
         raise HTTPException(status_code=422, detail="token is required")
     token = str(token).strip()
+    if token == SECRET_MASK:
+        return {"status": "ok", "set": bool(_read_secret_env_var("COPILOT_GITHUB_TOKEN"))}
     _write_secrets_env_vars({"COPILOT_GITHUB_TOKEN": token or None})
     return {"status": "ok", "set": bool(token)}
 
@@ -4332,7 +4345,7 @@ if review.enabled():
 
     def _review_page(index: Path, right: int = 12, hooks: str = ""):
         # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
-        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261209a" data-endpoint="/api/review" '
+        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261221a" data-endpoint="/api/review" '
                        f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
         html = index.read_text(encoding="utf-8")
         head, sep, tail = html.rpartition("</body>")

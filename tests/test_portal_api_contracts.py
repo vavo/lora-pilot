@@ -28,6 +28,34 @@ class PortalApiContractsTests(unittest.TestCase):
             self.assertEqual(result, {"status": "ok", "set": True})
             write_secrets.assert_called_once_with({"HF_TOKEN": "query-token"})
 
+    def test_masked_secret_never_replaces_a_saved_one(self):
+        with patch.object(portal_app, "_write_secrets_env_vars") as write_secrets, \
+                patch.object(portal_app, "_read_secret_env_var", return_value="real"):
+            result = asyncio.run(portal_app.set_hf_token(payload=portal_app.HfTokenRequest(token="**********")))
+            self.assertEqual(result, {"status": "ok", "set": True})
+            result = portal_app.set_copilot_token({"token": "**********"})
+            self.assertEqual(result, {"status": "ok", "set": True})
+            write_secrets.assert_not_called()
+
+    def test_masked_provider_key_and_jupyter_token_keep_the_saved_value(self):
+        with patch.object(portal_app, "_write_secrets_env_vars") as write_secrets, \
+                patch.dict(portal_app.os.environ, {"OPENAI_API_KEY": "real"}):
+            result = portal_app.tagpilot_provider_key("openai", portal_app.TagPilotProviderKeyRequest(api_key="**********"))
+            self.assertEqual(result["configured"], True)
+            self.assertEqual(portal_app.os.environ["OPENAI_API_KEY"], "real")
+            write_secrets.assert_not_called()
+        for token in ("**********", None):
+            with patch.object(portal_app, "_write_secrets_env_vars") as write_secrets, \
+                    patch.object(portal_app, "_run_supervisorctl"), \
+                    patch.object(portal_app, "_read_secret_env_var", return_value="real"):
+                portal_app.set_controlpilot_jupyter_settings(portal_app.ControlPilotJupyterSettingsRequest(token=token))
+                self.assertNotIn("JUPYTER_TOKEN", write_secrets.call_args[0][0])
+        with patch.object(portal_app, "_write_secrets_env_vars") as write_secrets, \
+                patch.object(portal_app, "_run_supervisorctl"), \
+                patch.object(portal_app, "_read_secret_env_var", return_value=""):
+            portal_app.set_controlpilot_jupyter_settings(portal_app.ControlPilotJupyterSettingsRequest(token=""))
+            self.assertIsNone(write_secrets.call_args[0][0]["JUPYTER_TOKEN"])
+
     def test_parse_bool_env_default_when_empty(self):
         key = "PORTAL_TEST_BOOL"
         old = portal_app.os.environ.get(key)
