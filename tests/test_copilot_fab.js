@@ -32,7 +32,8 @@ const tick = () => new Promise(r => setTimeout(r, 0));
 
 test('the Copilot button starts hidden and shows only when the sidecar answers', async () => {
   assert.match(read('index.html'), /<button id="copilot-fab"[^>]* hidden/);
-  const p = page({answers: [{sidecar_reachable: true, copilot_in_path: true}]});
+  // The sidecar's own /status has no sidecar_reachable field; only ControlPilot's 503 fallback sets it to false.
+  const p = page({answers: [{copilot_in_path: true, copilot_path: '/usr/bin/copilot'}]});
   await tick();
   assert.equal(p.fab.hidden, false);
   assert.equal(p.ctx.copilotRunning, true);
@@ -58,5 +59,14 @@ test('a failed status read keeps the last known state; Stop on Services hides th
   assert.equal(p.fab.hidden, true);
   p.ctx.dispatchEvent(new p.ctx.CustomEvent('copilot-service-action', {detail: 'start'}));
   await tick();
+  assert.equal(p.fab.hidden, false);
+});
+
+test('the button waits for the settings: no flash while they load, also with the setting off', async () => {
+  const p = page({settings: null, answers: [{copilot_in_path: true}]});
+  await tick();
+  assert.equal(p.fab.hidden, true, 'settings not read yet');
+  p.ctx.controlPilotSettings = {copilot_bubble: true};
+  p.ctx.setCopilotSectionVisibility();
   assert.equal(p.fab.hidden, false);
 });

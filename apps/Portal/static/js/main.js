@@ -238,7 +238,8 @@ function setCopilotSectionVisibility() {
   const drawer = document.getElementById("copilot-drawer");
 
   if (fab) {
-    const off = hidden || window.copilotRunning !== true;
+    // Hidden until both the settings and the status are read, so it never flashes when the setting is off.
+    const off = hidden || !window.controlPilotSettings || window.copilotRunning !== true;
     fab.hidden = off;
     fab.classList.toggle("is-hidden", off);
   }
