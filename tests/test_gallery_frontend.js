@@ -525,3 +525,17 @@ test('the Download ZIP icon says why it is off past the limit and marks the prep
   assert.equal(zip.attrs['aria-disabled'], 'true');
   assert.match(zip.title, /A ZIP takes at most \d+ files\./);
 });
+
+test('Unlike on the Liked filter hides the bar and moves focus off it (breaking review)', async () => {
+  const liked = [1, 2, 3].map(i => item(i, {liked: true}));
+  const t = await mount({list: () => ({items: liked, next_cursor: null, total: 3}), '/api/gallery/like:POST': () => ({ok: true})}, {hash: '#gallery?source=favourites'});
+  const bar = t.doc.getElementById('gal-bar'), like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Unlike');
+  like.focus(); like.click();
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(t.page.state().items.map(i => i.id), [3]);
+  assert.equal(bar.hidden, true);
+  assert.notEqual(t.doc.activeElement, like, 'focus must not stay on a hidden button');
+  assert.ok(!bar.contains(t.doc.activeElement));
+});

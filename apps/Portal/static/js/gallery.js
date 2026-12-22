@@ -691,6 +691,8 @@
     if (!ref) return;
     const n = G.sel.size, files = selectedFiles();
     R.bar.hidden = n === 0;
+    // A hidden bar must not keep focus (Unlike on the Liked filter removes the files): move it to the grid.
+    if (n === 0 && R.bar.contains?.(document.activeElement)) (R.grid.querySelector?.("[data-key^='open:']") || R.search).focus?.({preventScroll: true});
     setText(ref.count, `${n} selected`);
     const busy = !!G.busy;
     for (const key of ["like", "tag", "collect", "del"]) ref[key].disabled = busy;
