@@ -1178,3 +1178,69 @@ class ScaleTests(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class BrowserCacheTests(Base):
+    """A second visit to the Gallery must not download the thumbnails again (vavo, pin 32).
+
+    The /api middleware sets no-store on every answer. The thumb and file routes carry ?v=<mtime>, so they keep their own cache header.
+    """
+    def setUp(self):
+        super().setUp()
+        from apps.Portal import app as portal
+        self.portal = portal
+        for name, value in (('_controlpilot_auth_enabled', lambda *a: False), ('WORKSPACE_ROOT', self.root)):
+            patcher = patch.object(portal, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.environ['MEDIAPILOT_ACCESS_PASSWORD'] = ''
+        app = FastAPI()
+        app.middleware('http')(portal.add_no_cache_headers)
+        app.include_router(create_router(self.g))
+        self.client = TestClient(app)
+        self.png('a.png')
+        self.g.step()
+        self.item = self.client.get('/api/gallery').json()['items'][0]
+
+    def test_thumb_and_file_keep_a_browser_cache_behind_the_api_middleware(self):
+        for url in (self.item['thumb_url'], self.item['file_url']):
+            self.assertRegex(url, r'\?v=\d+-\d+$')  # mtime and size: a same-time replacement gets a new URL too.
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertEqual(response.headers['cache-control'], 'private, max-age=86400', url)
+            self.assertNotIn('pragma', response.headers)
+
+    def test_a_changed_file_gets_a_new_url(self):
+        path = self.comfy_dir / 'a.png'
+        self.png('a.png', color=3, age=5)
+        self.g.step()
+        item = self.client.get('/api/gallery').json()['items'][0]
+        self.assertNotEqual(item['thumb_url'], self.item['thumb_url'])
+        self.assertNotEqual(item['file_url'], self.item['file_url'])
+        self.assertTrue(path.is_file())
+
+    def test_other_api_answers_and_errors_stay_uncached(self):
+        self.assertIn('no-store', self.client.get('/api/gallery').headers['cache-control'])
+        self.assertIn('no-store', self.client.get('/api/gallery/files/999/thumb').headers['cache-control'])
+        self.assertIn('no-store', self.client.get('/api/gallery/files/999/file').headers['cache-control'])
+
+    def assert_uncached(self, url):
+        self.assertIn('no-store', self.client.get(url).headers['cache-control'], url)
+
+    def test_with_a_password_nothing_stays_in_the_browser_cache(self):
+        # A cached copy would still show after a logout or a password change.
+        with patch.object(self.portal, '_controlpilot_auth_enabled', lambda *a: True):
+            self.assert_uncached(self.item['thumb_url'])
+            self.assert_uncached(self.item['file_url'])
+        os.environ['MEDIAPILOT_ACCESS_PASSWORD'] = 'gallery-secret'
+        self.assert_uncached(self.item['thumb_url'])
+        self.assert_uncached(self.item['file_url'])
+
+    def test_an_unreadable_gallery_password_file_counts_as_a_password(self):
+        os.environ.pop('MEDIAPILOT_ACCESS_PASSWORD', None)
+        with patch('apps.Portal.services.gallery_access.read_password', lambda workspace: None):
+            self.assert_uncached(self.item['thumb_url'])
+
+    def test_a_url_without_a_version_is_not_cached(self):
+        self.assert_uncached(self.item['thumb_url'].split('?')[0])
+        self.assert_uncached(self.item['file_url'].split('?')[0])

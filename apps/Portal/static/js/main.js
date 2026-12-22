@@ -19,7 +19,7 @@ const viewMap = {
   services: { view: "/views/services.html", init: screen => window.initServices && window.initServices(screen), stop: () => window.stopServices?.() },
   models: { view: "/views/models.html?v=20261206a", init: screen => window.initModels && window.initModels(screen), stop: () => window.stopModels?.() },
   datasets: { view: "/views/datasets.html?v=20261211a", init: screen => window.initDatasets && window.initDatasets(screen), stop: () => window.stopDatasets?.() },
-  loras: { view: "/views/loras.html?v=20261208b", init: screen => window.initLoras && window.initLoras(screen), stop: () => window.stopLoras?.() },
+  loras: { view: "/views/loras.html?v=20261221a", init: screen => window.initLoras && window.initLoras(screen), stop: () => window.stopLoras?.() },
   gallery: { view: "/views/gallery.html?v=20261207a", init: screen => window.initGallery && window.initGallery(screen), stop: () => window.stopGallery?.() },
   comfyui: { view: "/views/comfyui.html", init: screen => window.initComfyUI && window.initComfyUI(screen), stop: () => window.stopComfyUI?.() },
   tagpilot: { view: "/views/tagpilot.html?v=20261207a", init: screen => window.initTagpilot && window.initTagpilot(screen) },

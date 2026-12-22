@@ -86,7 +86,7 @@
       [item, P.bases] = await Promise.all([screen.json(`/api/lora-library/${route.id}`), Promise.resolve(null)]);
     } catch (error) {
       if (!screen.active) return;
-      fill(P.root, crumb("LoRA"), h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "This LoRA did not load."}), h("p", {text: P.sh.errorText(error)}), h("a", {class: "btn", href: "#loras", text: "Back to LoRAs"})));
+      fill(P.root, crumb("LoRA"), h("div", {class: "lp-box lp-box-err", role: "alert"}, h("strong", {text: "This LoRA did not load."}), h("p", {text: P.sh.errorText(error)}), h("a", {class: "btn", href: "#loras", text: "Back to Training"})));
       return;
     }
     if (!screen.active) return;
@@ -97,7 +97,7 @@
     renderItem();
   }
 
-  const crumb = name => { const {h} = P.sh; return h("nav", {class: "lw-crumb", "aria-label": "Breadcrumb"}, h("a", {href: "#loras", text: "LoRAs"}), h("span", {"aria-hidden": "true", text: "›"}), h("span", {text: name})); };
+  const crumb = name => { const {h} = P.sh; return h("nav", {class: "lw-crumb", "aria-label": "Breadcrumb"}, h("a", {href: "#loras", text: "Training"}), h("span", {"aria-hidden": "true", text: "›"}), h("span", {text: name})); };
 
   // ---- LoRA page ----
   // A fixed switch, not a lookup by the route's name: a name from the URL never picks the function to call.

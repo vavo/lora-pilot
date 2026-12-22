@@ -523,7 +523,7 @@ class ComparisonGraphTests(unittest.TestCase):
             'ModelSamplingAuraFlow': dict(model='MODEL', shift='FLOAT'),
             'CLIPTextEncode': dict(text='STRING', clip='CLIP'),
             'FluxGuidance': dict(conditioning='CONDITIONING', guidance='FLOAT'),
-            'KSampler': dict(model='MODEL', positive='CONDITIONING', negative='CONDITIONING', latent_image='LATENT', seed='INT', steps='INT', cfg='FLOAT', sampler_name=['euler', 'dpmpp_2m', 'res_multistep'], scheduler=['simple', 'normal'], denoise='FLOAT'),
+            'KSampler': dict(model='MODEL', positive='CONDITIONING', negative='CONDITIONING', latent_image='LATENT', seed='INT', steps='INT', cfg='FLOAT', sampler_name=['euler', 'euler_ancestral', 'dpmpp_2m', 'res_multistep'], scheduler=['simple', 'normal', 'karras'], denoise='FLOAT'),
             'VAEDecode': dict(samples='LATENT', vae='VAE'),
             'SaveImage': dict(images='IMAGE', filename_prefix='STRING'),
         }

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const H = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = H.useTestClock(test);
 const {settle, pending, answer, item} = H;
 const A = 'a'.repeat(32);
 const booted = [];
@@ -32,11 +33,11 @@ test('the Runs check draws at once, then shows the pull and its percent; when th
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'running', progress_pct: 30}]}); await settle();
   assert.match(text(B), /Downloading the base model/); assert.match(text(B), /30%/);
   // The poll shows the new percent.
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'running', progress_pct: 60}]}); await settle();
   assert.match(text(B), /60%/);
   // The pull ends: bases and the checks are read again.
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'done', progress_pct: 100}]}); await settle();
   answer(pending(B.calls, '/api/training/base-models')[0], {models: on}); await settle();
   answer(pending(B.calls, '/api/training/preflight', 'POST')[0], pf); await settle();
