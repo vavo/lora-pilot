@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from tests.test_dataset_images_api import DatasetImagesApiTests as Base, png_bytes, portal_app
+from tests.test_dataset_images_api import DatasetImagesFixture, png_bytes, portal_app
 
 
 def bomb_png(w, h):
@@ -20,7 +20,7 @@ def bomb_png(w, h):
             + chunk(b'IDAT', raw) + chunk(b'IEND', b''))
 
 
-class VavoImages(Base):
+class VavoImages(DatasetImagesFixture):
     def test_dangling_symlink_name_does_not_abort_the_batch(self):
         (self.ds / 'dang.png').symlink_to(self.outside / 'new.png')
         res = self.post([('files', ('ok.png', png_bytes(), 'image/png')),
@@ -123,7 +123,5 @@ class VavoImages(Base):
         (self.ds / '.hidden.png').write_bytes(png_bytes())
         self.assertEqual(self.client.get(self.url).json()['total'], 3)
 
-
-del Base
 if __name__ == '__main__':
     unittest.main()
