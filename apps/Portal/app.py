@@ -4332,7 +4332,7 @@ if review.enabled():
 
     def _review_page(index: Path, right: int = 12, hooks: str = ""):
         # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
-        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261209a" data-endpoint="/api/review" '
+        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261221a" data-endpoint="/api/review" '
                        f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
         html = index.read_text(encoding="utf-8")
         head, sep, tail = html.rpartition("</body>")

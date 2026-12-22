@@ -84,6 +84,8 @@ button.danger { background:var(--bad); color:#ffffff; }
 button { background:var(--primary); color:#fff; border:none; border-radius:8px; padding:8px 12px; cursor:pointer; }
 button[disabled] { opacity:0.5; cursor:not-allowed; }
 .tip { font-size:13px; color:var(--muted); margin-top:4px; }
+/* A line of help text. Not .tip: ui.css gives .tip the info-icon button style. */
+.hint { font-size:13px; color:var(--muted); margin:4px 0 0; }
 .filter { margin:10px 0 8px; }
 .filter button { margin-right:6px; background:var(--pill); color:var(--text); border:1px solid var(--border); }
 .filter button.active { background:var(--primary); color:#fff; }
@@ -92,7 +94,8 @@ button[disabled] { opacity:0.5; cursor:not-allowed; }
 .auth-gate.show { display:flex; }
 .auth-card { width:min(440px, 100%); background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; box-shadow:0 24px 70px rgba(0,0,0,0.24); }
 .auth-card h2 { margin:0 0 8px; }
-.auth-card .tip { margin-top:0; margin-bottom:14px; }
+.auth-card .hint { margin:0 0 14px; }
+.auth-card .field + .row { margin-top:12px; }
 
 /* Global shutdown notice (visible on all pages when a shutdown is scheduled) */
 .shutdown-notice { position:fixed; right:16px; top:calc(var(--bar-h) + 12px); z-index:80; display:none; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; color:#fff; background: radial-gradient(120% 120% at 20% 10%, rgba(255,255,255,0.22), rgba(255,255,255,0) 55%), linear-gradient(180deg, #ff6b4a, #f35a3c); box-shadow:0 18px 40px rgba(0,0,0,0.30); border:1px solid rgba(255,255,255,0.18); max-width:min(520px, calc(100vw - 32px)); }
