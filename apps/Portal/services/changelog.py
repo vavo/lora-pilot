@@ -1,6 +1,7 @@
 """Changelog fragments: one file per PR in changelog.d/, folded into CHANGELOG at release."""
 from __future__ import annotations
 
+import difflib
 import re
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 FRAGMENT_DIR = "changelog.d"
 README = "README.md"
 UNRELEASED = "Unreleased"
-HEADER = re.compile(r"(Unreleased\b|v\d|Version \d)")
+HEADER = re.compile(r"(Unreleased|v\d+(\.\d+)*|Version \d+(\.\d+)*)( \([^)]*\))?\s*$")
 
 
 def _parse_fragment(name: str, text: str) -> str:
@@ -92,25 +93,40 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout
 
 
-def _added_line_numbers(diff: str) -> list[int]:
-    """New-file line numbers of added lines, in hunks that add more lines than they remove.
+def _unreleased(text: str) -> list[str]:
+    """Non-blank lines above the first released section, without the Unreleased header."""
+    lines = []
+    for line in text.splitlines():
+        if is_header(line):
+            if line.startswith(UNRELEASED):
+                continue
+            break
+        if line.strip():
+            lines.append(line.rstrip())
+    return lines
 
-    A hunk that only rewrites lines (a typo fix in an old entry) adds no entry.
-    """
-    numbers: list[int] = []
-    for hunk in re.finditer(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M):
-        removed = int(hunk.group(1) or 1)
-        start, added = int(hunk.group(2)), int(hunk.group(3) or 1)
-        if added > removed:
-            numbers.extend(range(start, start + added))
-    return numbers
+
+def _new_unreleased(base_text: str, head_text: str) -> list[str]:
+    """Unreleased lines in head that are not in base and are not a small edit of a removed line."""
+    base = _unreleased(base_text)
+    removed = [line for line in base if line not in set(_unreleased(head_text))]
+    new = []
+    for line in _unreleased(head_text):
+        if line in base:
+            continue
+        match = next((old for old in removed if difflib.SequenceMatcher(None, old, line).ratio() >= 0.6), None)
+        if match is None:
+            new.append(line)
+        else:
+            removed.remove(match)
+    return new
 
 
 def check(base: str, head: str = "HEAD", repo: Path | None = None) -> list[str]:
     """Return a list of problems; empty means the PR is fine."""
     repo = Path(repo or Path.cwd())
     problems: list[str] = []
-    for entry in _git(repo, "ls-tree", "-r", head, "--", FRAGMENT_DIR + "/").splitlines():
+    for entry in filter(None, _git(repo, "ls-tree", "-r", "-z", head, "--", FRAGMENT_DIR + "/").split("\0")):
         mode, name = entry.split(" ", 1)[0], entry.split("\t", 1)[1]
         path = Path(name)
         if path.name == README and path.parent == Path(FRAGMENT_DIR):
@@ -125,31 +141,18 @@ def check(base: str, head: str = "HEAD", repo: Path | None = None) -> list[str]:
             _parse_fragment(name, _git(repo, "show", f"{head}:{name}"))
         except ValueError as exc:
             problems.append(f"{exc}. Write the entry as '- ' lines.")
-    diff = _git(repo, "diff", "--unified=0", f"{base}...{head}", "--", "CHANGELOG")
-    added = _added_line_numbers(diff)
-    if added:
-        new_lines = _git(repo, "show", f"{head}:CHANGELOG").splitlines()
-        bad = []
-        for number in added:
-            line = new_lines[number - 1]
-            if not line.strip() or is_header(line):
-                continue
-            section = None
-            for above in range(number - 2, -1, -1):
-                if is_header(new_lines[above]):
-                    section = new_lines[above]
-                    break
-            if section is None or section.startswith(UNRELEASED):
-                bad.append((number, line))
-        if bad:
-            where = ", ".join(f"CHANGELOG:{n}" for n, _ in bad[:5])
-            problems.append(
-                f'CHANGELOG: this PR adds {len(bad)} line(s) under "Unreleased" ({where}). '
-                "Do not edit CHANGELOG in a PR. Put the entry in a new file "
-                "changelog.d/<your-branch-name>.md instead, as \"- \" lines. "
-                "The release step folds changelog.d/ into CHANGELOG."
-            )
-            problems.extend(f"  CHANGELOG:{n}: {line[:100]}" for n, line in bad)
+    merge_base = _git(repo, "merge-base", base, head).strip()
+    new = _new_unreleased(_git(repo, "show", f"{merge_base}:CHANGELOG"), _git(repo, "show", f"{head}:CHANGELOG"))
+    if new:
+        head_lines = [line.rstrip() for line in _git(repo, "show", f"{head}:CHANGELOG").splitlines()]
+        where = ", ".join(f"CHANGELOG:{head_lines.index(line) + 1}" for line in new[:5])
+        problems.append(
+            f'CHANGELOG: this PR adds {len(new)} line(s) under "Unreleased" ({where}). '
+            "Do not edit CHANGELOG in a PR. Put the entry in a new file "
+            "changelog.d/<your-branch-name>.md instead, as \"- \" lines. "
+            "The release step folds changelog.d/ into CHANGELOG."
+        )
+        problems.extend(f"  CHANGELOG:{head_lines.index(line) + 1}: {line[:100]}" for line in new)
     return problems
 
 
