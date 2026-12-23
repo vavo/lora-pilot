@@ -3,6 +3,7 @@
 // through the same core object the LoRA page gives them: a page state in P, with an item that has no id.
 (() => {
   let P = null;
+  let focusTitleFor = null;  // The folder whose title takes focus after a rename: the page remounts under the new name.
   const F = () => window.loraFlowLogic;
   const enc = encodeURIComponent;
   const $json = {"Content-Type": "application/json"};
@@ -65,7 +66,7 @@
     hide();
     const screen = ctx.screen.latest("dataset-page");
     P = {ctx, sh: ctx.shared, screen, folder: route.folder, step: route.step, root: document.getElementById("dp-root"), item: {id: null, kind: "person", name: dsLabel(route.folder), builder: null}, writes: 0,
-      row: null, job: null, loadError: "", seq: 0, view: null, menu: false, renaming: false, renameError: "", note: "", noteError: "", noteHref: "", stripSig: "", countError: ""};
+      focusTitle: (() => { const t = focusTitleFor; focusTitleFor = null; return t; })(), row: null, job: null, loadError: "", seq: 0, view: null, menu: false, renaming: false, renameError: "", note: "", noteError: "", noteHref: "", stripSig: "", countError: ""};
     const page = P;
     fill(page.root, crumb(dsLabel(page.folder)), page.sh.h("p", {class: "lp-note", role: "status", text: "Loading…"}));
     const onDoc = event => { if (live(page) && page.menu && !event.target.closest?.(".lp-menuwrap")) { page.menu = false; renderHead(); } };
@@ -162,13 +163,18 @@
     P.metaEl = h("div", {class: "lw-meta"});
     let title;
     if (P.renaming) {
-      const input = h("input", {type: "text", class: "input lp-rename", value: page.renameDraft ?? label, maxlength: "64", "aria-label": "New name", on: {input: () => { page.renameDraft = input.value; }}});
-      const save = () => rename(input.value);
-      input.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); save(); } else if (event.key === "Escape") { page.renaming = false; renderHead(); } });
-      title = h("div", {class: "lp-titleedit"}, h("div", {class: "lp-renamerow"}, input, h("button", {type: "button", class: "btn primary", text: "Save name", on: {click: save}}), h("button", {type: "button", class: "btn lp-quiet", text: "Cancel", on: {click: () => { page.renaming = false; renderHead(); }}})),
-        h("p", {class: page.renameError ? "lp-hint lp-err" : "lp-hint", role: page.renameError ? "alert" : null, text: page.renameError || "LoRAs trained on it keep their files and now show the new name."}));
+      const input = h("input", {type: "text", class: "input lp-rename", id: "dp-rename", value: page.renameDraft ?? label, maxlength: "64", "aria-label": "Dataset name", on: {input: () => { page.renameDraft = input.value; page.renameFailed = null; if (page.renameError) { page.renameError = ""; page.headEl.querySelector(".lp-titleedit .lp-err")?.remove(); } }}});
+      const stop = () => { page.renaming = false; page.renameDraft = null; page.renameError = ""; page.focusTitle = page.folder; renderHead(); };
+      input.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); rename(input.value); } else if (event.key === "Escape") { event.preventDefault(); if (!page.renameBusy) stop(); } });
+      // Leaving the field saves. A removed field (Esc, a save) has renaming false already, and an empty one cancels.
+      input.addEventListener("blur", () => { if (!page.renaming || page.renameBusy || !input.isConnected) return; if (page.renameFailed === input.value) return; if (input.value.trim()) rename(input.value); else stop(); });
+      title = h("div", {class: "lp-titleedit"}, input, page.renameError ? h("p", {class: "lp-hint lp-err", role: "alert", text: page.renameError}) : null);
       setTimeout(() => { if (input.isConnected) { input.focus(); input.select?.(); } }, 0);
-    } else title = h("h1", {text: label});
+    } else {
+      const startRename = () => { if (page.row.pending) return; page.menu = false; page.renaming = true; page.renameError = ""; page.renameDraft = null; renderHead(); };
+      title = h("div", {class: "lp-titlerow"}, h("h1", {id: "dp-title", tabindex: "-1", on: {click: startRename}, text: label}),
+        row.pending ? null : h("button", {type: "button", class: "btn lp-quiet lp-pencil", id: "dp-rename-btn", "aria-label": `Rename ${label}`, title: "Rename", on: {click: startRename}}, svg(ICON.edit)));
+    }
     const item = (cls, icon, text, onclick) => h("button", {type: "button", role: "menuitem", class: `lp-item ${cls}`, on: {click: onclick}}, svg(ICON[icon]), h("span", {text}));
     const toggle = h("button", {type: "button", class: "btn lp-more", id: "dp-more", "aria-label": `More for ${label}`, "aria-haspopup": "menu", "aria-expanded": String(page.menu), on: {click: event => { event.stopPropagation(); page.menu = !page.menu; renderHead(); if (page.menu) page.headEl.querySelector(".lp-menu .lp-item")?.focus(); }}}, svg(ICON.more));
     const close = () => { page.menu = false; renderHead(); };
@@ -182,6 +188,7 @@
       // A dataset whose folder its build has not saved yet has nothing to rename, copy, delete or train on.
       row.pending ? null : h("div", {class: "lw-head-actions"}, P.useBtn, h("div", {class: "lp-menuwrap"}, toggle, popup)));
     renderMeta();
+    if (page.focusTitle === page.folder && !page.renaming) { page.focusTitle = null; document.getElementById("dp-title")?.focus({preventScroll: true}); }
   }
   function renderNotes() {
     const {h} = P.sh;
@@ -193,15 +200,19 @@
     if (page.renameBusy) return;
     page.renameDraft = value;
     if (!name) { page.renameError = "Type a name."; renderHead(); return; }
-    if (name === (page.row.display || dsLabel(page.folder))) { page.renaming = false; page.renameDraft = null; renderHead(); return; }
+    if (name === (page.row.display || dsLabel(page.folder))) { page.renaming = false; page.renameDraft = null; page.focusTitle = page.folder; renderHead(); return; }
     page.renameBusy = true;
     try {
       const out = await send(page.screen, `/api/datasets/${enc(page.folder)}`, "PATCH", {name});
       if (!live(page)) return;
       const next = String(out?.new_path || "").split("/").filter(Boolean).pop();
       if (!next || !parseRoute(hashOf(next))) throw new Error("The new name was not sent back.");
+      page.renaming = false; page.renameDraft = null; page.renameFailed = null;
+      // The name normalized to the same folder: the page stays, so it redraws here and takes focus.
+      if (next === page.folder) { page.focusTitle = page.folder; renderHead(); return; }
+      focusTitleFor = next;
       page.ctx.go(hashOf(next, page.step), true);
-    } catch (error) { if (!live(page)) return; page.renameError = page.sh.errorText(error); renderHead(); }
+    } catch (error) { if (!live(page)) return; page.renameError = page.sh.errorText(error); page.renameFailed = value; renderHead(); }
     finally { page.renameBusy = false; }
   }
   async function duplicate() {
@@ -224,8 +235,8 @@
     let first;
     if (n === 0 && b) first = {state: F().BUILD_RUNNING.includes(b.status) ? "working" : "current", text: F().buildStatusText(b)};
     else if (n === 0) first = {state: "warn", text: "Add images"};
-    else first = n < MIN ? {state: "warn", text: `${P.sh.plural(n, "image", "images")} · ${MIN} at least`} : {state: "done", text: P.sh.plural(n, "image", "images")};
-    const second = n === 0 ? {state: "locked", text: "Add images first"} : un === 0 ? {state: "done", text: `${captioned()} captioned`} : {state: "warn", text: `${un} without a caption`};
+    else first = n < MIN ? {state: "warn", text: `${MIN} images at least`} : {state: "done", text: "Done"};
+    const second = n === 0 ? {state: "locked", text: "Add images first"} : un === 0 ? {state: "done", text: "Done"} : {state: "warn", text: `${un} without a caption`};
     return [["images", "Images", first], ["captions", "Captions", second]];
   }
   function renderStrip() {
@@ -269,7 +280,7 @@
       barSig = sig;
       const done = allDone();
       fill(note, h("div", {class: "lw-cap-t"}, h("strong", {text: `${c} of ${n} captioned`}), h("small", {text: done ? "Every image has a caption." : `${page.sh.plural(n - c, "image has", "images have")} no caption yet.`})),
-        done ? h("button", {type: "button", class: "btn primary", id: "dp-cap-use", text: "Use in a new LoRA", on: {click: useInNewLora}}) : null);
+        null);
     }
     bar();
     return {el, update: bar, stop: () => tp?.dispose(), start: () => {
