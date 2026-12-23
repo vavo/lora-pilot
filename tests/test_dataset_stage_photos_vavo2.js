@@ -57,7 +57,7 @@ const dbtn = (B, re) => dlg(B).find(n => n.tagName === 'BUTTON' && re.test(n.tex
 
 test('used_by unknown and fewer than 10 photos: the grid opens in photo mode with remove buttons and no warning', async () => {
   const B = boot(); await open(B, {n: 3, all: [{name: '1_ds', images: 3}]});
-  assert.equal(byId(B, 'lw-rm-0'), null, 'unknown sharing, yet photos can be removed without asking');
+  assert.ok(byId(B, 'lw-rm-0'));
 });
 
 test('Edit with unknown used_by: Edit anyway opens photo mode and focuses Add photos', async () => {

@@ -67,7 +67,7 @@ test('reaching 10 photos turns "Need N more" into Continue: caption N; a full da
   const C = boot(); await open(C, {n: 30});
   assert.match(text(C), /30 kept/); assert.match(text(C), /Good size/); assert.match(text(C), /Caption 30 images/); assert.match(text(C), /Edit dataset/);
   assert.equal(C.root.findAll(n => n.getAttribute && n.getAttribute('data-file')).length, 30);
-  assert.equal(removeBtn(C, 0), null, 'no remove in the done grid');
+  assert.ok(removeBtn(C, 0), 'the done grid has the remove button too (review pin 19)');
 });
 
 test('done grid with captions complete says Go to Runs; a big set shows 120 and Show all', async () => {
@@ -279,7 +279,10 @@ test('used_by missing, or no entry for the dataset: an alert with Try again, and
   for (const [n, all] of [[30, [{name: '1_ds', images: 30}]], [30, []], [3, [{name: '1_ds', images: 3}]], [3, []]]) {
     const B = boot(); await open(B, {n, all});
     // A small dataset of unknown sharing opens in the done grid, never straight into photo editing.
-    assert.equal(byId(B, 'lw-rm-0'), null, `no remove button before Edit (n=${n})`);
+    byId(B, 'lw-rm-0').click(); await settle();
+    assert.ok(B.ctx.document.body.find(n => n.tagName === 'DIALOG'), `a remove of unknown sharing asks first (n=${n})`);
+    assert.equal(pending(B.calls, '/api/datasets/1_ds/images', 'DELETE').length, 0);
+    B.ctx.document.body.find(n => n.tagName === 'DIALOG').find(n => n.tagName === 'BUTTON' && /Cancel/.test(n.textContent)).click(); await settle();
     assert.match(text(B), /Could not tell if other LoRAs use/); assert.ok(byId(B, 'lw-photos-retry'));
     byId(B, 'lw-edit').click(); await settle();
     assert.ok(B.ctx.document.body.find(n => n.tagName === 'DIALOG'), 'Edit asked first');
@@ -349,4 +352,18 @@ test('done grid below 10 images shows "Add N more", never a link to the locked C
   // A LoRA that has trained keeps its link.
   const D = boot(); await open(D, {n: 8, item: {run_count: 2}, all: ds(8, [{id: A, name: 'Maya'}, {id: Bid, name: 'Other'}])});
   assert.equal(byId(D, 'lw-add-more'), null);
+});
+
+test('pin 19: in the done grid of a dataset no other LoRA uses, the leave-out button works at once and sends the same DELETE', async () => {
+  const B = boot(); await open(B, {n: 30});
+  assert.equal(byId(B, 'lw-rm-1').getAttribute('aria-label'), 'Remove photo 2');
+  byId(B, 'lw-rm-1').click(); await settle();
+  assert.equal(B.ctx.document.body.find(n => n.tagName === 'DIALOG'), null, 'no question for an unshared dataset');
+  assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p001.jpg', 'DELETE').length, 1);
+});
+
+test('review: a double click on × when the use is unknown opens one dialog', async () => {
+  const B = boot(); await open(B, {n: 30, all: []});
+  byId(B, 'lw-rm-1').click(); byId(B, 'lw-rm-1').click(); await settle();
+  assert.equal(B.ctx.document.body.findAll(n => n.tagName === 'DIALOG').length, 1);
 });

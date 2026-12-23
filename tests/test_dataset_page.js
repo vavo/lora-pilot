@@ -67,9 +67,9 @@ async function mount(B, rowData, jobs = [], step = 'images') {
   await shown; await settle();
 }
 const images = (n, captioned) => ({images: Array.from({length: n}, (_, i) => ({file: `p${i}.jpg`, captioned}))});
-async function answerGrid(B, n, cap) {
+async function answerGrid(B, n, cap, extra = {}) {
   for (const c of pending(B.calls, '/api/datasets/1_ds/images', 'GET')) answer(c, images(n, cap === n));
-  for (const c of list(B)) answer(c, [row(n, cap)]);
+  for (const c of list(B)) answer(c, [row(n, cap, extra)]);
   await settle();
 }
 
@@ -93,7 +93,7 @@ test('an empty dataset with no build shows both ways and never mounts TagPilot; 
 test('a dataset with images mounts the photo grid with no LoRA; its Caption link is #datasets/<f>/captions', async () => {
   const B = boot(); await mount(B, row(12, 0));
   await answerGrid(B, 12, 0);
-  assert.match(text(B), /12 kept/);
+  assert.doesNotMatch(text(B), /12 kept/, 'the head holds the counts');
   const link = find(B, n => n.tagName === 'A' && /^Caption 12/.test(n.textContent));
   assert.equal(link.href, '#datasets/1_ds/captions');
   assert.equal(B.tp.length, 0);
@@ -104,8 +104,8 @@ test('all captioned: the grid says "Use in a new LoRA" and the click opens New L
   const B = boot(); await mount(B, row(12, 12));
   await answerGrid(B, 12, 12);
   assert.match(byId(B, 'dp-use').className, /primary/);
-  const inGrid = find(B, n => n.tagName === 'A' && n.textContent === 'Use in a new LoRA');
-  assert.ok(inGrid); inGrid.click();
+  assert.equal(find(B, n => n.tagName === 'A' && n.textContent === 'Use in a new LoRA'), null, 'Use in a new LoRA shows once, in the head');
+  byId(B, 'dp-use').click();
   assert.deepEqual(B.opened.at(-1), ['#loras/new', '1_ds']);
 });
 
@@ -207,7 +207,7 @@ test('Captions, then Images, then Captions again on the same dataset draws the c
   await B.dp.show({folder: '1_ds', step: 'images'}, {screen: B.screen, shared: B.shared, go: B.go}); await settle();
   await B.dp.show({folder: '1_ds', step: 'captions'}, {screen: B.screen, shared: B.shared, go: B.go}); await settle();
   assert.match(text(B), /5 of 5 captioned/);
-  assert.ok(byId(B, 'dp-cap-use'), 'Use in a new LoRA is back on the bar');
+  assert.equal(byId(B, 'dp-cap-use'), null, 'the head holds Use in a new LoRA');
 });
 
 test('a folder that is not there yet but has an unsaved build (classic build, a save that stopped) shows the build, not "isn\'t here" (review P1)', async () => {
@@ -233,4 +233,99 @@ test('a second build while one runs names who holds the builder, with a link (re
   answer(read, [{id: '9'.repeat(32), status: 'generating', spec: {name: 'robot', lora_id: null}, lora_id: null}]); await settle();
   assert.match(text(B), /Only one build makes images at a time\. The dataset “robot” is making its images now\./);
   assert.equal(find(B, n => n.tagName === 'A' && n.textContent === 'Open it').href, '#datasets/1_robot');
+});
+
+test('pin 18: click the title or the pencil, type, Enter saves with a PATCH; Esc cancels; a failure keeps the old name and shows the error', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  assert.ok(byId(B, 'dp-rename-btn'), 'the pencil icon button');
+  byId(B, 'dp-title').click(); await settle();
+  let input = find(B, n => n.tagName === 'INPUT');
+  input.value = 'new'; input.dispatch('input'); input.dispatch('keydown', {key: 'Escape'}); await settle();
+  assert.equal(find(B, n => n.tagName === 'INPUT'), null, 'Esc cancels');
+  assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 0);
+  assert.match(byId(B, 'dp-title').textContent, /ds/);
+  byId(B, 'dp-rename-btn').click(); await settle();
+  input = find(B, n => n.tagName === 'INPUT'); input.value = 'new';
+  input.dispatch('keydown', {key: 'Enter'}); await settle();
+  const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0];
+  assert.deepEqual(p.body, {name: 'new'});
+  p.done = true; p.reject(new Error('Dataset with new name already exists')); await settle();
+  assert.match(text(B), /already exists/);
+  assert.equal(find(B, n => n.tagName === 'INPUT').value, 'new');
+  input = find(B, n => n.tagName === 'INPUT'); input.dispatch('keydown', {key: 'Escape'}); await settle();
+  assert.match(byId(B, 'dp-title').textContent, /ds/, 'the old name stays');
+  assert.deepEqual(B.went, []);
+});
+
+test('pin 18: blur saves the new name; an unchanged name sends nothing', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  byId(B, 'dp-rename-btn').click(); await settle();
+  let input = find(B, n => n.tagName === 'INPUT');
+  input.dispatch('blur'); await settle();
+  assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 0);
+  byId(B, 'dp-rename-btn').click(); await settle();
+  input = find(B, n => n.tagName === 'INPUT'); input.value = 'fresh'; input.dispatch('blur'); await settle();
+  answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/1_fresh'}); await settle();
+  assert.deepEqual(B.went.at(-1), ['#datasets/1_fresh', true]);
+});
+
+test('pin 21: the head holds the counts and Use in a new LoRA once; the grid and the strip repeat neither', async () => {
+  const B = boot(); await mount(B, row(12, 12));
+  await answerGrid(B, 12, 12);
+  const t = text(B);
+  assert.equal((t.match(/12 images/g) || []).length, 1);
+  assert.equal((t.match(/12 captioned/g) || []).length, 1);
+  assert.equal((t.match(/Use in a new LoRA/g) || []).length, 1);
+  assert.equal((t.match(/ds/g) || []).length, 2, "the name shows in the breadcrumb and the title only");
+});
+
+test('review: after a failed rename, blur with the same draft sends nothing; typing clears the error', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  byId(B, 'dp-rename-btn').click(); await settle();
+  let input = find(B, n => n.tagName === 'INPUT'); input.value = 'new';
+  input.dispatch('keydown', {key: 'Enter'}); await settle();
+  const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; p.done = true; p.reject(new Error('exists')); await settle();
+  input = find(B, n => n.tagName === 'INPUT'); input.dispatch('blur'); await settle();
+  assert.equal(B.calls.filter(c => c.method === 'PATCH').length, 1, 'no second PATCH');
+  assert.match(text(B), /exists/);
+});
+
+test('review: a rename that normalizes to the same folder redraws the head with the title focused', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  byId(B, 'dp-rename-btn').click(); await settle();
+  const input = find(B, n => n.tagName === 'INPUT'); input.value = 'ds!';
+  input.dispatch('keydown', {key: 'Enter'}); await settle();
+  answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/1_ds'}); await settle();
+  assert.equal(find(B, n => n.tagName === 'INPUT'), null);
+  assert.deepEqual(B.went, []);
+});
+
+test('review: Esc during an in-flight rename keeps the input', async () => {
+  const B = boot(); await mount(B, row(0, 0));
+  byId(B, 'dp-rename-btn').click(); await settle();
+  const input = find(B, n => n.tagName === 'INPUT'); input.value = 'new';
+  input.dispatch('keydown', {key: 'Enter'}); await settle();
+  input.dispatch('keydown', {key: 'Escape'}); await settle();
+  assert.ok(find(B, n => n.tagName === 'INPUT'));
+  answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/1_new'}); await settle();
+  assert.deepEqual(B.went.at(-1), ['#datasets/1_new', true]);
+});
+
+test('pin 19, dataset page: the x removes a photo at once on every dataset, shared or not, with no dialog', async () => {
+  // Two datasets with different data (the folder is always 1_ds in this harness).
+  for (const [n, cap, used_by] of [[19, 19, []], [36, 0, [{id: 'f'.repeat(32), name: 'Fox'}]]]) {
+    const B = boot(); await mount(B, row(n, cap, {used_by}));
+    await answerGrid(B, n, cap, {used_by});
+    byId(B, 'lw-rm-1').click(); await settle();
+    assert.equal(B.ctx.document.body.find(x => x.tagName === 'DIALOG'), null, `no dialog (n=${n})`);
+    assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p1.jpg', 'DELETE').length, 1, `n=${n}`);
+  }
+});
+
+test('pin 19, dataset page: when the used-by list is not an array, the x still asks first', async () => {
+  const B = boot(); await mount(B, row(19, 19, {used_by: null}));
+  await answerGrid(B, 19, 19, {used_by: null});
+  byId(B, 'lw-rm-1').click(); await settle();
+  assert.ok(B.ctx.document.body.find(x => x.tagName === 'DIALOG'), 'asks when sharing is unknown');
+  assert.equal(pending(B.calls, '/api/datasets/1_ds/images?file=p1.jpg', 'DELETE').length, 0);
 });
