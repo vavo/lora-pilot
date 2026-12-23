@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 try:
     from apps.Portal import app as portal_app
+    from apps.Portal.services import tagpilot_api
 except ModuleNotFoundError as exc:
     if exc.name == "fastapi":
         portal_app = None
@@ -38,9 +39,9 @@ class PortalApiContractsTests(unittest.TestCase):
             write_secrets.assert_not_called()
 
     def test_masked_provider_key_and_jupyter_token_keep_the_saved_value(self):
-        with patch.object(portal_app, "_write_secrets_env_vars") as write_secrets, \
+        with patch.object(tagpilot_api, "_write_secrets_env_vars") as write_secrets, \
                 patch.dict(portal_app.os.environ, {"OPENAI_API_KEY": "real"}):
-            result = portal_app.tagpilot_provider_key("openai", portal_app.TagPilotProviderKeyRequest(api_key="**********"))
+            result = tagpilot_api.tagpilot_provider_key("openai", tagpilot_api.TagPilotProviderKeyRequest(api_key="**********"))
             self.assertEqual(result["configured"], True)
             self.assertEqual(portal_app.os.environ["OPENAI_API_KEY"], "real")
             write_secrets.assert_not_called()
