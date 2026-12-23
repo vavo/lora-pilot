@@ -1,0 +1,1 @@
+- Tests: a browser test of the Gallery with 500 photos over a slow link (review pin 32). It fails when thumbnails stop coming from the browser cache, or when Next in the viewer waits for each image again.
