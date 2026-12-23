@@ -196,8 +196,8 @@ function autosave({fetchImpl, trigger = ''} = {}) {
     parseResponseError: async () => 'bad', fetch: (url, options) => sent.push({url, options}),
     isBlankOrTriggerOnly: (text, word) => !text.trim() || (Boolean(word) && text.trim() === word),
     document: {getElementById: el},
-    // The browser draft lives outside hostAdapter: no draft is open here, and a draft write does nothing.
-    savedDraft: null, draftUnsaved: () => [], saveBrowserDraft: async () => true, isValidDatasetName: name => typeof name === 'string' && name.length > 0,
+    // The browser draft lives outside hostAdapter. Use the supplied records without writing to IndexedDB.
+    savedDraft: null, draftUnsaved: draft => draft?.unsaved || [], saveBrowserDraft: async () => true,
   });
   const adapter = vm.runInContext(`({embed: true, datasetName() { return 'ds'; }, send(m) { this.messages.push(m); }, messages: [], ${body}})`, context);
   const fire = () => { timers.filter(t => !t.cleared).forEach(t => { t.cleared = true; t.fn(); }); };
@@ -250,6 +250,20 @@ test('a failed save shows "Not saved", keeps the item dirty and the host count, 
   ok = true;
   assert.equal(await t.adapter.saveAll(), true);
   assert.equal(t.dom['embed-save-text'].textContent, 'All changes saved');
+});
+
+test('a recovered caption blocks training until it is restored and saved to its own dataset', async () => {
+  const t = autosave({fetchImpl: async () => ({ok: true})});
+  const records = [{dataset: 'other', image: 'a.png', text: 'recovered'}];
+  t.ctx.savedDraft = {unsaved: records};
+  assert.equal(await t.adapter.saveAll(), false);
+  assert.deepEqual({...t.adapter.messages.at(-1)}, {type: 'tagpilot:dirty', count: 1});
+  assert.equal(t.calls.length, 0);
+  t.ctx.savedDraft = null;
+  t.adapter.requeue(records);
+  assert.equal(await t.adapter.saveAll(), true);
+  assert.deepEqual(t.calls.map(c => c.body), records);
+  assert.deepEqual({...t.adapter.messages.at(-1)}, {type: 'tagpilot:dirty', count: 0});
 });
 
 test('a trigger-only caption is sent as empty text, and leaving flushes with keepalive', () => {

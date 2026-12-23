@@ -58,7 +58,7 @@ class ServiceRegistryTests(unittest.TestCase):
         self.assertIsNone(categories['controlpilot'])  # Shown on its own, above the groups.
 
     def test_image_services_report_a_version_without_an_update(self):
-        from apps.Portal import app as portal
+        from apps.Portal.services import supervisor as portal
         with patch.object(portal, '_installed_service_version', return_value='4.6.5') as installed, \
              patch.object(portal, '_build_identity', return_value={'revision': 'a' * 40, 'built_at': None}):
             jupyter = portal._service_version_entry('jupyter')
@@ -76,7 +76,7 @@ class ServiceRegistryTests(unittest.TestCase):
             self.assertEqual(registry.supervisor_state('comfy', output), 'UNKNOWN')
 
     def test_service_api_preserves_fields_and_reports_resolved_metadata(self):
-        from apps.Portal import app as portal
+        from apps.Portal.services import supervisor as portal
         with patch.object(portal, 'SUPERVISORCTL', '/fixture/supervisorctl'), \
              patch.object(portal.subprocess, 'check_output', return_value='comfy RUNNING pid 42'), \
              patch.object(portal, '_read_service_autostart', return_value=True), \

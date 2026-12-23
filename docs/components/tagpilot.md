@@ -1,6 +1,6 @@
 # Caption images with TagPilot
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-23_
 
 A training image tells the model what something looks like. Its caption helps explain what it is looking at. TagPilot brings those two parts together, so you can move from a folder of photos to a dataset you understand and trust.
 
@@ -34,7 +34,7 @@ Choose **Preview image** for a larger view. Previous and Next buttons, or the le
 
 Choose **Skip existing** to process only images with no text or just the trigger word. **Append** adds generated text to existing annotations. **Overwrite** replaces them. During processing, the dialog shows progress and a Stop control. Stopping prevents subsequent images from starting; an in-flight provider request can still finish.
 
-TagPilot supports local Qwen3-VL, Gemini, Grok, OpenAI, Claude, and OpenAI-compatible vLLM endpoints for tags and captions. DeepDanbooru and WD1.4 provide additional tagging options. WD1.4 uses a Replicate API key, while DeepDanbooru does not require a key.
+TagPilot supports local Qwen3-VL, Gemini, Grok, OpenAI, Claude, and OpenAI-compatible vLLM endpoints for tags and captions. DeepDanbooru and WD1.4 provide additional tagging options. WD1.4 uses a Replicate API key. DeepDanbooru is the default for tagging unless you already chose a model. It needs no key and sends images to a public Hugging Face Space. TagPilot asks before the first upload and remembers your consent in this browser. Cancel to keep the images local.
 
 For offline captions or tags, install `dataset-local-captioner` in **Models**, then select **Local Qwen3-VL (CPU, no API key)**. It uses the core environment, keeps images on this machine, and never falls back to a cloud provider. CPU inference may take minutes per image. The worker loads and releases the model per request and serializes access with the dataset builder's consistency checks to avoid overlapping model allocations. Missing weights and failed requests are reported; batch errors are not reported as successful completion.
 
@@ -56,7 +56,9 @@ Changing the name before saving creates or updates that destination. It does not
 
 On plain HTTP outside localhost, browser drafts are off. The **Captions** step still saves captions to the workspace. In the full editor, choose **Save to workspace** or **Export ZIP** before leaving.
 
-On HTTPS or localhost, the full editor and the embedded **Captions** step keep separate browser drafts. The embedded editor keeps a draft only for unfinished batches and removes it when you finish or discard the batch. The full editor also keeps your images and edits. Wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch; fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
+On HTTPS or localhost, the full editor and the embedded **Captions** step keep separate browser drafts. The full editor keeps your images and edits. The embedded editor keeps unfinished batches and captions that failed to save. After a reload, choose **Restore draft** to retry failed saves. TagPilot skips missing images and checks for newer workspace captions. If it finds a conflict, **OK** keeps the workspace text and discards the conflicting edits. **Cancel** leaves the draft intact.
+
+For a batch, wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch. Fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
 
 Recovery is local to this browser and ControlPilot address. Captioning stops when you close the page. Only one tab can own each draft at a time. Storage failures are shown and stop a batch before another image starts. **Continue without recovery** explicitly switches to a page-only session if storage is unavailable; keep that page open until you save or export. Clearing site data, private browsing, or moving to a different pod address can lose the draft. **Save to workspace** or **Export ZIP** remains the durable handoff; browser drafts never replace saved dataset files automatically.
 

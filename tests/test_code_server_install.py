@@ -17,6 +17,7 @@ from unittest.mock import Mock, patch
 import httpx
 from apps.Portal.services import code_server as editor
 from apps.Portal import app as portal
+from apps.Portal.services import supervisor
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -157,44 +158,44 @@ class EditorInstallTests(unittest.TestCase):
 
 class EditorApiTests(unittest.TestCase):
     def setUp(self):
-        mock = patch.object(portal, '_service_update_jobs', {}); mock.start(); self.addCleanup(mock.stop)
+        mock = patch.object(supervisor, '_service_update_jobs', {}); mock.start(); self.addCleanup(mock.stop)
         mock = patch.object(editor, 'binary', return_value=None); mock.start(); self.addCleanup(mock.stop)
 
     def test_install_dispatch_is_allowlisted_and_duplicate_clicks_share_one_job(self):
-        with patch.object(portal.threading, 'Thread') as thread:
+        with patch.object(supervisor.threading, 'Thread') as thread:
             for name, status in [('unknown', 404), ('jupyter', 400)]:
-                with self.assertRaises(portal.HTTPException) as error:
-                    portal.service_install_start(name)
+                with self.assertRaises(supervisor.HTTPException) as error:
+                    supervisor.service_install_start(name)
                 self.assertEqual(error.exception.status_code, status)
-            first = portal.service_install_start('code-server')
-            second = portal.service_install_start('code-server')
+            first = supervisor.service_install_start('code-server')
+            second = supervisor.service_install_start('code-server')
             self.assertEqual(first, second)
             self.assertEqual(first['operation'], 'install')
             self.assertEqual(thread.call_count, 1)
-            self.assertEqual(portal.service_update_status('code-server')['state'], 'running')
+            self.assertEqual(supervisor.service_update_status('code-server')['state'], 'running')
 
     def test_absent_editor_cannot_start_restart_or_enable_autostart(self):
-        with patch.object(portal, '_run_supervisorctl') as control, patch.object(portal, '_set_service_autostart') as settings:
+        with patch.object(supervisor, '_run_supervisorctl') as control, patch.object(supervisor, '_set_service_autostart') as settings:
             for action in ('start', 'restart'):
-                with self.assertRaises(portal.HTTPException) as error:
-                    portal.control_service('code-server', action)
+                with self.assertRaises(supervisor.HTTPException) as error:
+                    supervisor.control_service('code-server', action)
                 self.assertEqual(error.exception.status_code, 409)
-            with self.assertRaises(portal.HTTPException):
-                portal.service_autostart('code-server', portal.ServiceAutostartRequest(enabled=True))
+            with self.assertRaises(supervisor.HTTPException):
+                supervisor.service_autostart('code-server', supervisor.ServiceAutostartRequest(enabled=True))
             control.assert_not_called(); settings.assert_not_called()
-        self.assertFalse(portal._read_service_autostart('code-server'))
-        self.assertEqual(portal._service_version_entry('code-server').source, 'optional')
-        self.assertTrue(portal.service_registry.public_definition('code-server')['capabilities']['install'])
+        self.assertFalse(supervisor._read_service_autostart('code-server'))
+        self.assertEqual(supervisor._service_version_entry('code-server').source, 'optional')
+        self.assertTrue(supervisor.service_registry.public_definition('code-server')['capabilities']['install'])
 
     def test_failure_is_sanitized_and_retry_dispatches(self):
-        job = portal.ServiceUpdateJob(name='code-server', operation='install')
-        portal._service_update_jobs['code-server'] = job
+        job = supervisor.ServiceUpdateJob(name='code-server', operation='install')
+        supervisor._service_update_jobs['code-server'] = job
         with patch.object(editor, 'install', side_effect=OSError('https://signed-url/SECRET')):
-            portal._run_code_server_install(job)
+            supervisor._run_code_server_install(job)
         self.assertEqual(job.state, 'error')
-        self.assertNotIn('SECRET', str(portal.service_update_status('code-server')))
-        with patch.object(portal.threading, 'Thread') as thread:
-            self.assertEqual(portal.service_install_start('code-server')['state'], 'running')
+        self.assertNotIn('SECRET', str(supervisor.service_update_status('code-server')))
+        with patch.object(supervisor.threading, 'Thread') as thread:
+            self.assertEqual(supervisor.service_install_start('code-server')['state'], 'running')
             thread.assert_called_once()
 
     def test_install_inherits_controlpilot_auth_and_has_no_arbitrary_source_parameter(self):
@@ -202,12 +203,12 @@ class EditorApiTests(unittest.TestCase):
             transport = httpx.ASGITransport(app=portal.app)
             async with httpx.AsyncClient(transport=transport, base_url='http://test') as client:
                 with patch.object(portal, '_controlpilot_request_authenticated', return_value=False), \
-                     patch.object(portal, '_run_code_server_install') as install:
+                     patch.object(supervisor, '_run_code_server_install') as install:
                     response = await client.post('/api/services/code-server/install/start')
                     self.assertEqual(response.status_code, 401)
                     install.assert_not_called()
                 with patch.object(portal, '_controlpilot_request_authenticated', return_value=True), \
-                     patch.object(portal, '_run_code_server_install') as install:
+                     patch.object(supervisor, '_run_code_server_install') as install:
                     response = await client.post('/api/services/code-server/install/start', json={'url': 'http://evil', 'target_version': 'evil'})
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.json()['target_version'], editor.VERSION)
@@ -215,10 +216,10 @@ class EditorApiTests(unittest.TestCase):
         asyncio.run(exercise())
 
     def test_success_does_not_start_editor_or_change_autostart(self):
-        job = portal.ServiceUpdateJob(name='code-server', operation='install')
+        job = supervisor.ServiceUpdateJob(name='code-server', operation='install')
         with patch.object(editor, 'install', return_value=editor.VERSION), \
-             patch.object(portal, '_run_supervisorctl') as control, patch.object(portal, '_set_service_autostart') as settings:
-            portal._run_code_server_install(job)
+             patch.object(supervisor, '_run_supervisorctl') as control, patch.object(supervisor, '_set_service_autostart') as settings:
+            supervisor._run_code_server_install(job)
         self.assertEqual(job.state, 'done')
         control.assert_not_called(); settings.assert_not_called()
 
