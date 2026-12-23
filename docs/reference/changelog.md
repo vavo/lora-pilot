@@ -34,8 +34,10 @@ Read the [v2.5.8 release notes](../releases/v2.5.8.md) for the Models catalog, w
 
 ## Maintain the history
 
-Add user-visible changes to the newest Unreleased section. Keep them there until a version is assigned, and describe what a user can do or what changed in an existing flow. Mention API additions when they affect integrations. Detailed implementation history belongs in Git.
+Each pull request adds its entry as a new file in [`changelog.d/`](../../changelog.d/README.md), not as a line in the root CHANGELOG. Name the file after your branch, with `-` for `/`, for example `changelog.d/fix-gallery-like.md`, and write the entry as `- ` lines. Describe what a user can do or what changed in an existing flow. Mention API additions when they affect integrations. Detailed implementation history belongs in Git.
 
-When publishing a release, give its section a version and date, add the release notes under `docs/releases/`, and link them here. Keep Docker publication and GPU validation separate from GitHub release publication so readers can tell what they can deploy and what has been tested.
+Two pull requests never edit the same file, so an entry no longer conflicts with other open pull requests. CI fails a pull request that adds a line under Unreleased in CHANGELOG. ControlPilot Docs and `GET /api/changelog` show the files in `changelog.d/` under Unreleased.
+
+When publishing a release, fold the files into CHANGELOG with `python3 apps/Portal/services/changelog.py release "v2.7 (December 30th 2026)"`. The command moves every entry under the new version header and deletes the files. Use `preview` instead of `release` to see the result first. Then add the release notes under `docs/releases/` and link them here. Keep Docker publication and GPU validation separate from GitHub release publication so readers can tell what they can deploy and what has been tested.
 
 See the [API reference](../development/api-reference.md) for integration details or return to the [documentation home](../README.md).
