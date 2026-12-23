@@ -95,7 +95,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertIn("Path(artifact_entry.path)", helper_text)
 
     def test_supervisor_commands_use_literal_allowlists(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = (ROOT / "apps" / "Portal" / "services" / "supervisor.py").read_text(encoding="utf-8")
         helper = re.search(r"def _run_supervisorctl\(.*?^def _default_service_updates_config", text, re.S | re.M)
         self.assertIsNotNone(helper)
         helper_text = helper.group(0)
