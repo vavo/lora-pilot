@@ -190,7 +190,7 @@ class ReviewApiTests(unittest.TestCase):
 
 
 APP_PROBE = r'''
-import json, sys
+import json, re, sys
 from fastapi.testclient import TestClient
 from apps.Portal import app as portal
 c = TestClient(portal.app)
@@ -198,6 +198,7 @@ out = {}
 for path in ("/", "/index.html", "/tagpilot/", "/review/pin-feedback.js", "/review/controlpilot-hooks.js", "/api/review"):
     r = c.get(path, headers={"x-feedback-key": "maros"})
     out[path] = [r.status_code, "/review/pin-feedback.js" in r.text and "<script" in r.text]
+out["hashed"] = [bool(re.search(r'src="/js/main\.js\?v=[0-9a-f]{12}"', c.get(p).text)) for p in ("/", "/index.html")]
 print(json.dumps(out))
 '''
 
@@ -226,6 +227,7 @@ class ReviewSwitchTests(unittest.TestCase):
                 self.assertEqual(out['/review/controlpilot-hooks.js'][0], 404)
                 self.assertIn(out['/api/review'][0], (404, 405))
                 self.assertFalse((ws / 'review').exists())
+                self.assertEqual(out['hashed'], [True, True])
 
     def test_on_adds_the_overlay_to_both_apps(self):
         out, _ = self.probe('1')
@@ -235,6 +237,7 @@ class ReviewSwitchTests(unittest.TestCase):
         self.assertEqual(out['/review/pin-feedback.js'][0], 200)
         self.assertEqual(out['/review/controlpilot-hooks.js'][0], 200)
         self.assertEqual(out['/api/review'][0], 200)
+        self.assertEqual(out['hashed'], [True, True])
 
 
 if __name__ == '__main__':
