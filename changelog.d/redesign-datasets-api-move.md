@@ -1,0 +1,1 @@
+- ControlPilot: the dataset code (names, safe paths, the list cache, ZIP upload and extract, images and captions) and the 11 `/api/datasets` routes moved from `app.py` to `services/datasets_api.py`. The Datasets page works as before.

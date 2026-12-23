@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from apps.Portal import app as portal_app
+from apps.Portal.services import datasets_api
 from apps.Portal.services.loras import LoraRecords
 from apps.Portal.services.training_runs import TrainingRuns
 
@@ -24,18 +25,20 @@ class DatasetImagesFixture(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         workspace = Path(self.tmp.name)
-        names = ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT', '_OUTPUT_ROOT', '_lora_records')
+        names = ('WORKSPACE_ROOT', '_OUTPUT_ROOT', '_lora_records')
         saved = {n: getattr(portal_app, n) for n in names}
         self.addCleanup(lambda: [setattr(portal_app, k, v) for k, v in saved.items()])
-        portal_app.WORKSPACE_ROOT = workspace
-        portal_app._DATASET_ROOT = workspace / 'datasets'
-        portal_app._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
+        moved = {n: getattr(datasets_api, n) for n in ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT')}
+        self.addCleanup(lambda: [setattr(datasets_api, k, v) for k, v in moved.items()])
+        portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = workspace
+        datasets_api._DATASET_ROOT = workspace / 'datasets'
+        datasets_api._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
         portal_app._OUTPUT_ROOT = workspace / 'outputs'
         queue = TrainingRuns(workspace / 'config/training', lambda s, r, d: None, None, lambda: [])
         queue.root.mkdir(parents=True)
         portal_app._lora_records = LoraRecords(workspace, workspace / 'models', queue)
-        portal_app._invalidate_dataset_list_cache()
-        self.addCleanup(portal_app._invalidate_dataset_list_cache)
+        datasets_api._invalidate_dataset_list_cache()
+        self.addCleanup(datasets_api._invalidate_dataset_list_cache)
         self.ds = workspace / 'datasets/1_foo'
         (self.ds / 'x').mkdir(parents=True)
         (self.ds / 'y').mkdir()
@@ -101,12 +104,12 @@ class DatasetImagesApiTests(DatasetImagesFixture):
         self.assertEqual(res.status_code, 409)
         self.assertFalse((self.ds / 'p.png').exists())
         self.assertEqual(self.client.post(self.url).status_code, 400)
-        with patch.object(portal_app, 'DATASET_IMAGE_MAX_FILES', 2):
+        with patch.object(datasets_api, 'DATASET_IMAGE_MAX_FILES', 2):
             res = self.post([('files', (f'{i}.png', png_bytes(), 'image/png')) for i in range(3)])
         self.assertEqual(res.status_code, 400)
 
     def test_add_over_size_limit_is_rejected(self):
-        with patch.object(portal_app, 'DATASET_IMAGE_MAX_BYTES', 10):
+        with patch.object(datasets_api, 'DATASET_IMAGE_MAX_BYTES', 10):
             res = self.post([('files', ('big.png', png_bytes(), 'image/png'))])
         body = res.json()
         self.assertEqual((body['added'], len(body['rejected'])), ([], 1))
@@ -181,7 +184,7 @@ class DatasetImagesApiTests(DatasetImagesFixture):
         self.assertEqual((self.ds / 'keep.txt').read_text(), 'other caption')
 
     def test_default_size_limit_matches_preview(self):
-        self.assertEqual(portal_app.DATASET_IMAGE_MAX_BYTES, 32 * 1024 * 1024)
+        self.assertEqual(datasets_api.DATASET_IMAGE_MAX_BYTES, 32 * 1024 * 1024)
 
     def test_create_wrong_types_are_400(self):
         for payload in ({'name': ['a']}, {'name': {'a': 1}}, {'name': 5}, {'name': None}, ['a'], 'x'):

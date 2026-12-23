@@ -21,7 +21,7 @@ try:
     import httpx
     from fastapi import UploadFile
     from apps.Portal import app as portal
-    from apps.Portal.services import shutdown
+    from apps.Portal.services import datasets_api, shutdown
 except ModuleNotFoundError as exc:
     if exc.name not in {"fastapi", "httpx"}:
         raise
@@ -68,7 +68,7 @@ class DatasetUploadTests(unittest.TestCase):
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         for name, value in [("WORKSPACE_ROOT", self.root), ("_DATASET_ROOT", self.root / "datasets"),
                             ("_DATASET_ZIP_ROOT", self.root / "datasets/ZIPs")]:
-            self.stack.enter_context(patch.object(portal, name, value))
+            self.stack.enter_context(patch.object(datasets_api, name, value))
         self.dataset = self.root / "datasets/1_sample"
         self.dataset.mkdir(parents=True)
         (self.dataset / "original.jpg").write_bytes(b"original")
@@ -93,19 +93,19 @@ class DatasetUploadTests(unittest.TestCase):
         for upload in [UploadFile(filename="sample.zip", file=io.BytesIO(b"invalid")),
                        self.upload({"valid.jpg": b"new", "../escape": b"bad"})]:
             with self.subTest(upload=upload), self.assertRaises(portal.HTTPException) as error:
-                portal.upload_dataset(upload)
+                datasets_api.upload_dataset(upload)
             self.assertEqual(error.exception.status_code, 400)
             self.assert_original()
 
     def test_failed_upload_size_check_preserves_existing_archive(self):
-        with patch.object(portal, "DATASET_UPLOAD_MAX_BYTES", 1):
+        with patch.object(datasets_api, "DATASET_UPLOAD_MAX_BYTES", 1):
             with self.assertRaises(portal.HTTPException) as error:
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         self.assertEqual(error.exception.status_code, 413)
         self.assert_original()
 
     def test_valid_upload_replaces_dataset_and_archive(self):
-        result = portal.upload_dataset(self.upload())
+        result = datasets_api.upload_dataset(self.upload())
         self.assertEqual(result["status"], "uploaded")
         self.assertFalse((self.dataset / "original.jpg").exists())
         self.assertEqual((self.dataset / "new.jpg").read_bytes(), b"replacement")
@@ -118,9 +118,9 @@ class DatasetUploadTests(unittest.TestCase):
             if Path(destination) == self.archive or Path(source).name == "previous":
                 raise OSError("simulated disk error")
             return replace(source, destination)
-        with patch.object(portal.os, "replace", side_effect=fail_promotion_and_rollback), self.assertLogs(portal.logger, level="ERROR"):
+        with patch.object(portal.os, "replace", side_effect=fail_promotion_and_rollback), self.assertLogs(datasets_api.logger, level="ERROR"):
             with self.assertRaises(portal.HTTPException):
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         retained = list(self.archive.parent.glob(".upload-*/previous/original.jpg"))
         self.assertEqual(len(retained), 1)
         self.assertEqual(retained[0].read_bytes(), b"original")
@@ -134,7 +134,7 @@ class DatasetUploadTests(unittest.TestCase):
             return replace(source, destination)
         with patch.object(portal.os, "replace", side_effect=fail_archive):
             with self.assertRaises(portal.HTTPException):
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         self.assert_original()
 
 
