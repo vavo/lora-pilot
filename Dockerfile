@@ -176,6 +176,7 @@ RUN echo 'source /opt/venvs/core/bin/activate' > /etc/profile.d/core-venv.sh && 
 # ----- LAYER 11: Documentation (volatile, copied late) -----
 COPY README.md /opt/pilot/README.md
 COPY CHANGELOG /opt/pilot/CHANGELOG
+COPY changelog.d /opt/pilot/changelog.d
 
 # ----- LAYER 12: App source code (most volatile, copied last) -----
 COPY apps /opt/pilot/apps
