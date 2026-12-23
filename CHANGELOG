@@ -1,7 +1,5 @@
 Unreleased (November 23rd 2026)
 
-- CI: the `validate` job fails when a pull request grows a source file (.py, .js, .mjs, .cjs, .css, .html, .sh) past 1,000 lines. Files that are already longer may not grow. `.github/scripts/file-size-check.py` lists them. Vendored files (`apps/TagPilot/`, `apps/Portal/static/vendor/`, `*.min.js`) are skipped.
-
 - Settings: less text. The page keeps the info icons and drops the lines under each setting and the Help icons card. A saved Hugging Face token, captioning key or Copilot token shows `**********` in its field. The server never sends the token, and saving the mask keeps the real token. The Show button is gone. Hugging Face has one link, "Create Hugging Face API token".
 - Generate: the prompt box is labelled "Prompt". The "What is sent to ComfyUI" preview in Advanced and the "Open in ComfyUI" button under the form are gone. A finished image in the history keeps its own "Open in ComfyUI". The Copilot button in the top bar shows only while the Copilot service runs, on every page.
 

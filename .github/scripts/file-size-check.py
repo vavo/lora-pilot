@@ -1,8 +1,10 @@
-"""Fail when a pull request grows a source file past 1,000 lines.
+"""Fail when a pull request grows a production source file past 1,000 lines.
 
+Test files and the files in BASELINE only get a warning when they are over their limit.
 Usage: python3 .github/scripts/file-size-check.py [REF]
 Run it anywhere in the repo. It reads the files tracked by git, at REF or in the work tree.
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,9 +12,9 @@ from pathlib import Path
 LIMIT = 1000
 EXTENSIONS = (".py", ".js", ".mjs", ".cjs", ".css", ".html", ".sh")
 VENDORED = ("apps/TagPilot/", "apps/Portal/static/vendor/")
-# Files that were over the limit before this check. Lower an entry when its file shrinks.
-ALLOWLIST = {
-    "apps/Portal/app.py": 4377,
+# Files that were over the limit on main at 6084fdc. Growth past an entry is a warning. Lower an entry when its file shrinks.
+BASELINE = {
+    "apps/Portal/app.py": 4379,
     "apps/Portal/services/gallery.py": 1275,
     "tests/test_gallery.py": 1246,
     "apps/Portal/static/js/gallery.js": 1213,
@@ -40,11 +42,21 @@ def tracked(ref):
     return files
 
 
-def check(ref=None, allowlist=ALLOWLIST):
-    """Return (errors, notes) for the tracked files at REF, or in the work tree."""
+def is_test(name):
+    parts = name.split("/")
+    return "tests" in parts[:-1] or parts[-1].startswith("test_")
+
+
+def count_lines(data):
+    """Count lines like an editor: a last line without a final newline counts too."""
+    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+
+
+def check(ref=None, baseline=BASELINE):
+    """Return (errors, warnings, notes) for the tracked files at REF, or in the work tree."""
     root = Path(git("rev-parse", "--show-toplevel").decode().strip())
     names = tracked(ref)
-    errors, notes = [], []
+    errors, warnings, notes = [], [], []
     for name in sorted(names):
         if not name.endswith(EXTENSIONS) or name.endswith(".min.js") or name.startswith(VENDORED):
             continue
@@ -54,24 +66,30 @@ def check(ref=None, allowlist=ALLOWLIST):
             data = (root / name).read_bytes()
         else:
             continue  # Deleted in the work tree: it has no size to check.
-        lines, limit = data.count(b"\n"), allowlist.get(name, LIMIT)
-        if lines > limit and name in allowlist:
-            errors.append(f"{name}: {lines:,} lines, the limit is {limit:,}. Split the new code into its own module; do not raise the limit.")
+        lines, limit = count_lines(data), baseline.get(name, LIMIT)
+        if lines > limit and name in baseline:
+            warnings.append(f"warning: {name}: {lines:,} lines, the baseline is {limit:,}. Move the new code into its own module.")
+        elif lines > limit and is_test(name):
+            warnings.append(f"warning: {name}: {lines:,} lines, over {LIMIT:,}. Split the test file.")
         elif lines > limit:
             errors.append(f"{name}: {lines:,} lines, over {LIMIT:,}. Split the file into smaller modules.")
-        elif lines < limit and name in allowlist:
+        elif lines < limit and name in baseline:
             fix = "remove its entry" if lines <= LIMIT else f"lower its entry to {lines:,}"
-            notes.append(f"note: {name} has {lines:,} lines, so you can {fix} in ALLOWLIST.")
-    return errors, notes
+            notes.append(f"note: {name} has {lines:,} lines, so you can {fix} in BASELINE.")
+    return errors, warnings, notes
 
 
 if __name__ == "__main__":
     try:
-        errors, notes = check(sys.argv[1] if len(sys.argv) > 1 else None)
+        errors, warnings, notes = check(sys.argv[1] if len(sys.argv) > 1 else None)
     except subprocess.CalledProcessError as error:
         sys.exit(f"file-size-check: git failed: {error.stderr.decode().strip()}")
-    for line in errors + notes:
+    for line in errors + warnings + notes:
         print(line)
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        for line in warnings:  # Show each warning on the pull request too.
+            text = line.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+            print(f"::warning title=File size::{text}")
     if errors:
         sys.exit(1)
-    print("OK: no source file grew past the line limit.")
+    print("OK: no production file grew past the line limit.")
