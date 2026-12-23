@@ -6,7 +6,7 @@
 (() => {
   const LIBRARY = [
     {id: "all", label: "All", count: c => c.total},
-    {id: "favourites", label: "Favourites", count: c => c.favourites, always: true},
+    {id: "favourites", label: "Liked", count: c => c.favourites, always: true},
     {id: "not_liked", label: "Not liked", count: c => c.not_liked, always: true},
     {id: "generate", label: "Generated", count: c => c.sources?.generate},
     {id: "lora_test", label: "LoRA tests", count: c => c.sources?.lora_test},
@@ -119,6 +119,7 @@
     next: '<path d="M9 5l7 7-7 7"/>',
     zoom: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5M11 8v6M8 11h6"/>',
     pencil: '<path d="M4 20l1-4L16.5 4.5a2 2 0 0 1 3 3L8 19z"/>',
+    download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-9 9"/>',
   };
@@ -247,6 +248,7 @@
   /* ---------- Selection ---------- */
   const indexOfId = id => G.items.findIndex(i => i.id === id);
   const selectedFiles = () => G.items.filter(i => G.sel.has(i.id));
+  const allLiked = files => files.length > 0 && files.every(f => f.liked);
   function pruneSelection() {
     const present = new Set(G.items.map(i => i.id));
     for (const id of [...G.sel]) if (!present.has(id)) G.sel.delete(id);
@@ -309,7 +311,7 @@
     return guarded("like", async () => {
       await post("/api/gallery/like", {ids, liked});
       applyLocal(ids, {liked});
-      say(`${plural(ids.length, "file", "files")} ${liked ? "added to Favourites" : "removed from Favourites"}.`);
+      say(`${plural(ids.length, "file", "files")} ${liked ? "liked" : "unliked"}.`);
       refreshAfterChange();
     });
   }
@@ -412,7 +414,7 @@
     const pick = h("button", {type: "button", class: "gal-pick", key: `pick:${item.id}`, role: "checkbox", "aria-label": `Select ${label}`, "aria-pressed": "false", on: {
       click: event => { event.stopPropagation?.(); select(item.id, event.shiftKey ? "range" : "toggle"); },
     }}, icon("check"));
-    const heart = h("span", {class: "gal-badge gal-heart", title: "Favourite"}, icon("heart", true));
+    const heart = h("span", {class: "gal-badge gal-heart", title: "Liked"}, icon("heart", true));
     const el = h("div", {class: "gal-card", role: "listitem", "data-id": String(item.id)}, open, pick, heart);
     const card = {el, open, pick, heart, id: item.id, video: null};
     buildMedia(card, item);
@@ -670,14 +672,16 @@
     const bar = R.bar, ref = G.bar = {};
     ref.count = h("span", {class: "gal-bar-count", "aria-live": "polite"});
     const b = (key, text, fn) => (ref[key] = btn(text, fn, {class: "btn gal-bar-btn", key: `bar:${key}`}));
+    // An icon-only button: its name goes to the aria-label and the tooltip.
+    const ib = (key, name, label, fn) => (ref[key] = h("button", {type: "button", class: "btn icon gal-bar-btn", key: `bar:${key}`, "aria-label": label, title: label, on: {click: fn}}, icon(name)));
     ref.reason = h("span", {class: "gal-bar-reason", id: "gal-bar-reason", role: "status"});
     const reasoned = (el, fn) => { el.addEventListener("click", event => { const r = el.getAttribute?.("data-reason") || el.attrs?.["data-reason"]; if (r) { event.stopImmediatePropagation?.(); say(r, "err"); } }); void fn; };
     bar.append(ref.count,
       h("div", {class: "gal-bar-actions"},
-        b("like", "Favourite", () => bulkLike(true)), b("unlike", "Unfavourite", () => bulkLike(false)),
+        b("like", "Like", () => bulkLike(!allLiked(selectedFiles()))),
         b("tag", "Tag…", () => tagDialog()), b("collect", "Add to collection…", () => collectDialog()),
-        b("zip", "Download ZIP", bulkDownload), b("up", "Upscale", () => upscaleFiles(selectedFiles())),
-        b("del", "Delete", () => deleteFiles([...G.sel]))),
+        b("up", "Upscale", () => upscaleFiles(selectedFiles())),
+        ib("zip", "download", "Download ZIP", bulkDownload), ib("del", "trash", "Delete", () => deleteFiles([...G.sel]))),
       btn("Clear", clearSelection, {class: "btn gal-bar-clear", key: "bar:clear"}));
     ref.del.classList.add("danger");
     void reasoned;
@@ -686,17 +690,26 @@
     const ref = G.bar;
     if (!ref) return;
     const n = G.sel.size, files = selectedFiles();
+    if (!n && R.bar.contains?.(document.activeElement)) (G.cards.get(G.items[0]?.id)?.open || R.search).focus();
     R.bar.hidden = n === 0;
     setText(ref.count, `${n} selected`);
     const busy = !!G.busy;
-    for (const key of ["like", "unlike", "tag", "collect", "del"]) ref[key].disabled = busy;
+    // Keep focus on Like while the request is pending. guarded() blocks repeat clicks.
+    ref.like.setAttribute("aria-disabled", String(busy));
+    for (const key of ["tag", "collect", "del"]) ref[key].disabled = busy;
+    // One toggle: Unlike when every selected file is liked, else Like.
+    const unlike = allLiked(files);
+    setText(ref.like, unlike ? "Unlike" : "Like");
+    ref.like.setAttribute("aria-pressed", String(unlike));
     const zipOff = n > MAX_ZIP, upReason = upscaleBlock(files);
     ref.zip.disabled = busy; ref.up.disabled = busy;
-    ref.zip.title = zipOff ? `A ZIP takes at most ${MAX_ZIP} files.` : "";
+    const zipLabel = G.busy === "zip" ? "Preparing ZIP…" : "Download ZIP";
+    ref.zip.title = zipOff ? `A ZIP takes at most ${MAX_ZIP} files.` : zipLabel;
+    ref.zip.setAttribute("aria-label", zipLabel);
+    ref.zip.setAttribute("aria-busy", String(G.busy === "zip"));
     ref.up.title = upReason;
     ref.zip.setAttribute("aria-disabled", String(zipOff)); ref.up.setAttribute("aria-disabled", String(!!upReason));
     setText(ref.reason, "");
-    setText(ref.zip, G.busy === "zip" ? "Preparing…" : "Download ZIP");
   }
 
   /* ---------- Small dialogs (Tag…, Add to collection…) ---------- */
@@ -934,7 +947,7 @@
       }
     }
     const secondary = [
-      btn(item.liked ? "Unfavourite" : "Favourite", () => likeOne(item), {class: "btn gal-act", key: "act:like", "aria-pressed": String(!!item.liked)}),
+      btn(item.liked ? "Unlike" : "Like", () => likeOne(item), {class: "btn gal-act", key: "act:like", "aria-pressed": String(!!item.liked)}),
       h("a", {class: "btn gal-act", href: item.file_url, download: item.name, key: "act:dl", text: "Download"}),
     ];
     if (item.kind === "image") secondary.push(btn("Upscale", () => upscaleFiles([item]), {class: "btn gal-act", key: "act:up"}));
