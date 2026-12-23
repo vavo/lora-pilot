@@ -71,12 +71,37 @@ class FileSizeCheckTest(unittest.TestCase):
             self.assertEqual(warnings, [])
 
     def test_test_files_only_warn(self):
-        for name in ("tests/test_big.py", "tests/test_big.js", "apps/X/tests/helper.py"):
+        for name in ("tests/test_big.py", "tests/test_big.js", "tests/e2e/helper.py"):
             self.write(name, 1500)
         errors, warnings, _ = self.check()
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 3)
         self.assertTrue(all(w.startswith("warning: ") for w in warnings))
+
+    def test_test_names_outside_tests_fail(self):
+        for name in ("apps/Portal/static/js/test_utils.js", "apps/X/tests/helper.py", "apps/tests_helpers.py"):
+            self.write(name, 1500)
+        errors, warnings, _ = self.check()
+        self.assertEqual((len(errors), warnings), (3, []))
+
+    def test_cr_line_endings_and_upper_case_extensions_count(self):
+        (self.repo / "mac.js").write_bytes(b"x\r" * 1001)
+        self.git("add", "mac.js")
+        self.write("apps/BIG.PY", 1001)
+        self.assertEqual(len(self.check()[0]), 2)
+
+    def test_control_characters_in_names_are_escaped(self):
+        self.write("tests/a\n::error title=x::injected.py", 1001)
+        self.write("b\r::error::y.py", 1001)
+        self.git("commit", "-qm", "names")
+        for ref in (None, "HEAD"):
+            run = subprocess.run([sys.executable, str(SCRIPT), *([ref] if ref else [])], cwd=self.repo,
+                                 env={**self.env, "GITHUB_ACTIONS": "true"}, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1, ref)
+            self.assertIn("tests/a\\n::error", run.stdout)
+            self.assertIn("b\\r::error", run.stdout)
+            for line in run.stdout.splitlines():
+                self.assertFalse(line.startswith("::error"), line)
 
     def test_baseline_growth_warns_and_shrink_notes(self):
         self.write("big.js", 1051)

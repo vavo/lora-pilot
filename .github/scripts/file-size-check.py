@@ -1,10 +1,11 @@
 """Fail when a pull request grows a production source file past 1,000 lines.
 
-Test files and the files in BASELINE only get a warning when they are over their limit.
+Test files (under tests/) and the files in BASELINE only get a warning when they are over their limit.
 Usage: python3 .github/scripts/file-size-check.py [REF]
 Run it anywhere in the repo. It reads the files tracked by git, at REF or in the work tree.
 """
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -43,13 +44,17 @@ def tracked(ref):
 
 
 def is_test(name):
-    parts = name.split("/")
-    return "tests" in parts[:-1] or parts[-1].startswith("test_")
+    return name.startswith("tests/")
 
 
 def count_lines(data):
-    """Count lines like an editor: a last line without a final newline counts too."""
-    return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+    """Count lines like an editor: \n, \r\n or \r ends a line, and a last line without one counts too."""
+    return len(data.splitlines())
+
+
+def shown(name):
+    """Escape control characters, so a file name cannot start a new output line or a workflow command."""
+    return re.sub(r"[\x00-\x1f\x7f]", lambda m: repr(m.group())[1:-1], name)
 
 
 def check(ref=None, baseline=BASELINE):
@@ -58,7 +63,7 @@ def check(ref=None, baseline=BASELINE):
     names = tracked(ref)
     errors, warnings, notes = [], [], []
     for name in sorted(names):
-        if not name.endswith(EXTENSIONS) or name.endswith(".min.js") or name.startswith(VENDORED):
+        if not name.lower().endswith(EXTENSIONS) or name.lower().endswith(".min.js") or name.startswith(VENDORED):
             continue
         if ref:
             data = git("show", f"{ref}:{name}")
@@ -68,14 +73,14 @@ def check(ref=None, baseline=BASELINE):
             continue  # Deleted in the work tree: it has no size to check.
         lines, limit = count_lines(data), baseline.get(name, LIMIT)
         if lines > limit and name in baseline:
-            warnings.append(f"warning: {name}: {lines:,} lines, the baseline is {limit:,}. Move the new code into its own module.")
+            warnings.append(f"warning: {shown(name)}: {lines:,} lines, the baseline is {limit:,}. Move the new code into its own module.")
         elif lines > limit and is_test(name):
-            warnings.append(f"warning: {name}: {lines:,} lines, over {LIMIT:,}. Split the test file.")
+            warnings.append(f"warning: {shown(name)}: {lines:,} lines, over {LIMIT:,}. Split the test file.")
         elif lines > limit:
-            errors.append(f"{name}: {lines:,} lines, over {LIMIT:,}. Split the file into smaller modules.")
+            errors.append(f"{shown(name)}: {lines:,} lines, over {LIMIT:,}. Split the file into smaller modules.")
         elif lines < limit and name in baseline:
             fix = "remove its entry" if lines <= LIMIT else f"lower its entry to {lines:,}"
-            notes.append(f"note: {name} has {lines:,} lines, so you can {fix} in BASELINE.")
+            notes.append(f"note: {shown(name)} has {lines:,} lines, so you can {fix} in BASELINE.")
     return errors, warnings, notes
 
 
