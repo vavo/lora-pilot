@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from apps.Portal import app as portal
+from apps.Portal.services import datasets_api
 
 try:
     from PIL import Image
@@ -20,13 +21,15 @@ class WorkspaceJourneyTests(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory()))
         for name, value in {
-            'WORKSPACE_ROOT': self.root, '_DATASET_ROOT': self.root / 'datasets',
+            'WORKSPACE_ROOT': self.root,
             '_OUTPUT_ROOT': self.root / 'outputs', 'MODELS_DIR': self.root / 'models',
             '_tp_run_id': 'run-one', '_tp_exit_code': 0, '_tp_proc': None,
             '_tp_output_baseline': {}, '_tp_moved_run_id': None,
             '_tp_output_dir': self.root / 'outputs/run', '_tp_run_details': {'dataset': '1_sample', 'profile': 'regular'},
         }.items():
             self.stack.enter_context(patch.object(portal, name, value))
+        for name, value in {'WORKSPACE_ROOT': self.root, '_DATASET_ROOT': self.root / 'datasets'}.items():
+            self.stack.enter_context(patch.object(datasets_api, name, value))
         self.dataset = self.root / 'datasets/1_sample'
         self.dataset.mkdir(parents=True)
         portal._tp_output_dir.mkdir(parents=True)
@@ -39,7 +42,7 @@ class WorkspaceJourneyTests(unittest.TestCase):
                            ('orphan.txt', 'not an image'), ('nested/a.caption', 'nested caption')]:
             (self.dataset / name).write_text(text)
         (self.dataset / 'outside.jpg').symlink_to(self.root / 'outside.jpg')
-        data = portal._scan_dataset_dir(self.dataset)
+        data = datasets_api._scan_dataset_dir(self.dataset)
         self.assertEqual(data.images, 4)
         self.assertEqual(data.captioned_images, 2)
         self.assertEqual(len(data.preview_files), 3)
@@ -48,7 +51,7 @@ class WorkspaceJourneyTests(unittest.TestCase):
     @unittest.skipIf(Image is None, "Pillow is required for image previews")
     def test_preview_is_a_bounded_jpeg_and_does_not_expose_metadata(self):
         Image.new('RGB', (600, 400), 'white').save(self.dataset / 'image.png')
-        response = portal.dataset_preview('1_sample', 'image.png')
+        response = datasets_api.dataset_preview('1_sample', 'image.png')
         self.assertEqual(response.media_type, 'image/jpeg')
         with Image.open(io.BytesIO(response.body)) as image:
             self.assertEqual(image.size, (180, 120))
@@ -61,7 +64,7 @@ class WorkspaceJourneyTests(unittest.TestCase):
         (self.dataset / 'linked-dir').symlink_to(self.root, target_is_directory=True)
         for path in ['../outside.png', '/tmp/outside.png', 'linked.png', 'linked-dir/outside.png', 'secret.txt']:
             with self.subTest(path=path), self.assertRaises(portal.HTTPException):
-                portal.dataset_preview('1_sample', path)
+                datasets_api.dataset_preview('1_sample', path)
 
     @unittest.skipIf(Image is None, "Pillow is required for image previews")
     def test_preview_keeps_nested_images_and_rejects_sibling_and_internal_links(self):
@@ -69,7 +72,7 @@ class WorkspaceJourneyTests(unittest.TestCase):
         nested.mkdir()
         image = nested / 'a b.PNG'
         Image.new('RGB', (60, 40), 'white').save(image)
-        response = portal.dataset_preview('1_sample', 'nested/a b.PNG')
+        response = datasets_api.dataset_preview('1_sample', 'nested/a b.PNG')
         with Image.open(io.BytesIO(response.body)) as preview:
             self.assertEqual(preview.size, (60, 40))
         sibling = self.dataset.with_name('1_sample-private')
@@ -81,10 +84,10 @@ class WorkspaceJourneyTests(unittest.TestCase):
         for path in ['../1_sample-private/secret.png', 'nested/../../1_sample-private/secret.png',
                      str(sibling / 'secret.png'), 'internal.png', 'escape.png', 'linked-dir/secret.png']:
             with self.subTest(path=path), self.assertRaises(portal.HTTPException) as error:
-                portal.dataset_preview('1_sample', path)
+                datasets_api.dataset_preview('1_sample', path)
             self.assertEqual(error.exception.status_code, 400)
         with self.assertRaises(portal.HTTPException) as error:
-            portal._resolve_under_root(self.dataset, sibling / 'secret.png')
+            datasets_api._resolve_under_root(self.dataset, sibling / 'secret.png')
         self.assertEqual(error.exception.status_code, 400)
 
     def test_completion_metadata_survives_a_move_and_is_scoped_to_the_run(self):

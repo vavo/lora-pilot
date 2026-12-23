@@ -15,7 +15,7 @@ EXTENSIONS = (".py", ".js", ".mjs", ".cjs", ".css", ".html", ".sh")
 VENDORED = ("apps/TagPilot/", "apps/Portal/static/vendor/")
 # Files that were over the limit on main at de3a446. Growth past an entry is a warning. Lower an entry when its file shrinks.
 BASELINE = {
-    "apps/Portal/app.py": 3550,
+    "apps/Portal/app.py": 2775,
     "apps/Portal/services/gallery.py": 1275,
     "tests/test_gallery.py": 1246,
     "apps/Portal/static/js/gallery.js": 1216,

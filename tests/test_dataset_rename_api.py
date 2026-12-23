@@ -7,6 +7,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from apps.Portal import app as portal_app
+from apps.Portal.services import datasets_api
 from apps.Portal.services.loras import LoraRecords
 from apps.Portal.services.training_runs import TrainingRuns
 
@@ -16,18 +17,20 @@ class DatasetRenameApiTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         workspace = Path(self.tmp.name)
-        names = ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT', '_OUTPUT_ROOT', '_lora_records')
+        names = ('WORKSPACE_ROOT', '_OUTPUT_ROOT', '_lora_records')
         saved = {n: getattr(portal_app, n) for n in names}
         self.addCleanup(lambda: [setattr(portal_app, k, v) for k, v in saved.items()])
-        portal_app.WORKSPACE_ROOT = workspace
-        portal_app._DATASET_ROOT = workspace / 'datasets'
-        portal_app._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
+        moved = {n: getattr(datasets_api, n) for n in ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT')}
+        self.addCleanup(lambda: [setattr(datasets_api, k, v) for k, v in moved.items()])
+        portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = workspace
+        datasets_api._DATASET_ROOT = workspace / 'datasets'
+        datasets_api._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
         portal_app._OUTPUT_ROOT = workspace / 'outputs'
         queue = TrainingRuns(workspace / 'config/training', lambda s, r, d: None, None, lambda: [])
         queue.root.mkdir(parents=True)
         portal_app._lora_records = LoraRecords(workspace, workspace / 'models', queue)
-        portal_app._invalidate_dataset_list_cache()
-        self.addCleanup(portal_app._invalidate_dataset_list_cache)
+        datasets_api._invalidate_dataset_list_cache()
+        self.addCleanup(datasets_api._invalidate_dataset_list_cache)
         self.root = workspace / 'datasets'
         (self.root / '1_foo').mkdir(parents=True)
         (self.root / '1_taken').mkdir()

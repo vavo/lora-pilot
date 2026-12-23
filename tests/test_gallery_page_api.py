@@ -207,6 +207,10 @@ class OldMediaPilotLinkTests(unittest.TestCase):
                'MEDIAPILOT_DB_FILE': './data/data.db', 'MEDIAPILOT_ALLOW_ORIGINS': '*', 'MEDIAPILOT_SYNC_ON_BOOT': '1'}
         with patch.dict(os.environ, old), tempfile.TemporaryDirectory() as workspace:
             os.environ['WORKSPACE_ROOT'] = workspace
+            from apps.Portal.services import datasets_api
+            # The new app sets the dataset router's getters to itself; the other tests use the first app.
+            self.addCleanup(setattr, datasets_api, '_records', datasets_api._records)
+            self.addCleanup(setattr, datasets_api, '_queue', datasets_api._queue)
             sys.modules.pop('apps.Portal.app', None)
             portal = importlib.import_module('apps.Portal.app')
             self.addCleanup(sys.modules.pop, 'apps.Portal.app', None)

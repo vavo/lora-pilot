@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTAL_APP = ROOT / "apps" / "Portal" / "app.py"
+DATASETS_API = ROOT / "apps" / "Portal" / "services" / "datasets_api.py"
 COPILOT_SIDECAR_APP = ROOT / "apps" / "CopilotSidecar" / "app.py"
 
 
@@ -53,11 +54,11 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertIn("os.chmod", helper_text)
 
     def test_dataset_file_iterator_resolves_existing_dataset_before_walk(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = DATASETS_API.read_text(encoding="utf-8")
         match = re.search(r"def _iter_dataset_files\(.*?^def _write_dataset_zip", text, re.S | re.M)
         self.assertIsNotNone(match)
         iterator = match.group(0)
-        resolver = re.search(r"def _resolve_existing_dataset_dir\(.*?^def _iter_tensorboard_events", text, re.S | re.M)
+        resolver = re.search(r"def _resolve_existing_dataset_dir\(.*?^def _iter_dataset_files", text, re.S | re.M)
         self.assertIsNotNone(resolver)
 
         self.assertIn("entries = sorted(os.listdir(dataset_root))", resolver.group(0))
@@ -73,7 +74,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertIsNotNone(route)
         route_text = route.group(0)
 
-        self.assertIn("dataset_root_resolved = os.path.realpath(str(_DATASET_ROOT))", route_text)
+        self.assertIn("dataset_root_resolved = os.path.realpath(str(datasets_api._DATASET_ROOT))", route_text)
         self.assertIn("target_resolved = os.path.realpath(str(target))", route_text)
         self.assertIn('target_resolved.startswith(os.path.join(dataset_root_resolved, ""))', route_text)
         self.assertIn("target.parent != dataset_root", route_text)
