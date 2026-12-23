@@ -176,6 +176,17 @@ class Element {
 '''
         subprocess.run(['node', '-e', script], cwd=ROOT, check=True)
 
+    def test_notes_do_not_repeat_their_tooltips(self):
+        html = (ROOT / 'apps/Portal/static/views/settings.html').read_text()
+        self.assertNotIn('Auto uses the deployment override when set. Otherwise, a RunPod network volume', html)
+        self.assertNotIn('Set a ControlPilot password first. Applying a change restarts ComfyUI', html)
+        shutdown = html.split('id="tip-shutdown-mode"', 1)[1].split('</span>', 1)[0]
+        self.assertIn('deployment override', shutdown)
+        self.assertIn('RUNPOD_API_KEY', shutdown)
+        comfy = html.split('id="tip-comfy"', 1)[1].split('</span>', 1)[0]
+        self.assertIn('Set a ControlPilot password first', comfy)
+        self.assertIn('direct ComfyUI port', comfy)
+
     @unittest.skipUnless(shutil.which('node'), 'Node.js is required')
     def test_spending_tab_retries_after_a_failed_request(self):
         script = r'''
