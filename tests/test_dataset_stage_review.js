@@ -557,3 +557,17 @@ test('New LoRA: an unknown installed state says "Checked when you create", never
   assert.match(B.root.textContent, /Checked when you create/);
   assert.doesNotMatch(B.root.textContent, /ownloads when you create/);
 });
+
+test('a made image opens the Gallery viewer over the made images, not a new window (review pin 42)', async () => {
+  const B = boot(); const j = job('trial_review', {made: 3, approved: false});
+  const opened = [];
+  B.ctx.galleryPage = {openViewer: (items, o) => { opened.push({items, o}); return true; }};
+  await open(B, j);
+  const link = byFocus(B, 'open:1');
+  assert.equal(link.getAttribute('target'), null);
+  let prevented = false;
+  link.dispatch('click', {preventDefault() { prevented = true; }});
+  assert.equal(prevented, true);
+  assert.equal(opened[0].items.length, 3);
+  assert.equal(opened[0].o.index, 1);
+});
