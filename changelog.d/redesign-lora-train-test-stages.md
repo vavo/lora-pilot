@@ -1,0 +1,1 @@
+- ControlPilot: the Train and Test stages of the LoRA page moved from `lora-page.js` to `lora-train-stage.js` and `lora-test-stage.js`. The stages work as before.

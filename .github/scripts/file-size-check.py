@@ -19,7 +19,6 @@ BASELINE = {
     "apps/Portal/services/gallery.py": 1275,
     "tests/test_gallery.py": 1246,
     "apps/Portal/static/js/gallery.js": 1216,
-    "apps/Portal/static/js/lora-page.js": 1118,
     "tests/test_dataset_builder.py": 1067,
     "apps/Portal/static/js/models.js": 1018,
 }

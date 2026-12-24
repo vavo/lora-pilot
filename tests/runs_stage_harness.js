@@ -1,4 +1,4 @@
-// Loads the real screen-lifecycle.js, lora-flow-logic.js, lora-build-stage.js and lora-page.js with held fetches.
+// Loads the real screen-lifecycle.js, lora-flow-logic.js, the LoRA stage files and lora-page.js with held fetches.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
@@ -21,6 +21,8 @@ function boot() {
   vm.runInContext(src('js/lora-build-stage.js'), ctx);
   vm.runInContext(src('js/lora-photos-stage.js'), ctx);
   vm.runInContext(src('js/lora-runs-done.js'), ctx);
+  vm.runInContext(src('js/lora-train-stage.js'), ctx);
+  vm.runInContext(src('js/lora-test-stage.js'), ctx);
   vm.runInContext(src('js/lora-page.js'), ctx);
   document.body.replaceChildren();
   const rootEl = document.createElement('div'); rootEl.id = 'lw-root'; document.body.append(rootEl);

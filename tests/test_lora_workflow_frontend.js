@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const file = path => fs.readFileSync(`apps/Portal/static/${path}`, 'utf8');
+// The LoRA page and its Train and Test stages. A moved stage compares the real page object: cur() !== page.
+const stages = () => ['js/lora-page.js', 'js/lora-train-stage.js', 'js/lora-test-stage.js'].map(file).join('\n');
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const window = {};
@@ -178,6 +180,9 @@ test('wiring: files in index.html, section routing, New LoRA links, dataset hand
   assert.match(index, /js\/lora-page\.js"/);
   assert.ok(index.indexOf('lora-flow-logic.js') < index.indexOf('/js/loras.js'), 'the logic loads before the section');
   assert.ok(index.indexOf('/js/loras.js') < index.indexOf('lora-page.js'));
+  // The Train and Test stages live in their own files, loaded before lora-page.js calls them.
+  for (const f of ['lora-train-stage.js', 'lora-test-stage.js']) assert.ok(index.indexOf(`/js/${f}"`) > 0 && index.indexOf(`/js/${f}"`) < index.indexOf('lora-page.js'), f);
+  assert.doesNotMatch(file('js/lora-page.js'), /function trainStage|function testStage/);
   const list = file('js/loras.js');
   assert.match(list, /href: "#loras\/new"/);
   assert.doesNotMatch(list, /#trainpilot/);
@@ -196,11 +201,11 @@ test('wiring: files in index.html, section routing, New LoRA links, dataset hand
   assert.match(file('js/lora-page.js'), /window\.mountTagpilot\(P\.screen/);
   assert.match(file('js/tagpilot.js'), /window\.mountTagpilot = function/);
   // No secure-context-only APIs.
-  for (const name of ['lora-page', 'lora-flow-logic', 'loras']) assert.doesNotMatch(file(`js/${name}.js`), /crypto\.randomUUID/);
+  for (const name of ['lora-page', 'lora-train-stage', 'lora-test-stage', 'lora-flow-logic', 'loras']) assert.doesNotMatch(file(`js/${name}.js`), /crypto\.randomUUID/);
 });
 
 test('the Train stage sends the run body and the checkpoint body through the API paths of the backend', () => {
-  const page = file('js/lora-page.js');
+  const page = stages();
   assert.match(page, /"\/api\/training\/runs", "POST", spec\(\)/);
   assert.match(page, /"\/api\/training\/preflight", "POST"/);
   assert.match(page, /\/api\/training\/runs\/\$\{run\.id\}\/cancel/);
@@ -225,10 +230,12 @@ test('a late Delete answer leaves the LoRA page only while it still shows the de
 
 test('an answer for an older LoRA page never writes into the page shown now', () => {
   // The vavo case: each catch checks the page that sent the request, not the page that is open now.
-  const page = file('js/lora-page.js');
+  const page = stages();
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
-  assert.equal((page.match(/P !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 43);
-  assert.doesNotMatch(page, /if \(!ok \|\| !P\) return;/, 'a confirm dialog checks the page it was opened on');
+  assert.equal((page.match(/(?:P|cur\(\)) !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 43);
+  // In a moved stage P is a Proxy, so "P !== page" is always true: it must use cur().
+  for (const f of ['js/lora-train-stage.js', 'js/lora-test-stage.js']) assert.doesNotMatch(file(f), /\bP [!=]== page|const page = P\b|!P\b(?![.?])/, f);
+  assert.doesNotMatch(page, /if \(!ok \|\| !(?:P|cur\(\))\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
 test('a dataset list that does not load shows the error and Try again, never "You have no datasets yet"', () => {
@@ -258,7 +265,7 @@ test('an unreadable saved test is a warning, never "Not tested yet" or "Tested"'
 });
 
 test('Test stage: a comparison GET that fails shows the error and Retry, not "No test yet"', () => {
-  const page = file('js/lora-page.js');
+  const page = file('js/lora-test-stage.js');
   assert.match(page, /S\.stateError = `The saved test did not load\. \$\{P\.sh\.errorText\(error\)\}`/);
   assert.match(page, /if \(S\.stateError\) main = h\("div", \{class: "lp-box lp-box-err", role: "alert"\}[^]*?text: "Retry"/);
   assert.ok(page.indexOf('if (S.stateError) main') < page.indexOf('h("h2", {text: "No test yet"})'));
@@ -276,10 +283,12 @@ test('confirm dialogs: a write goes to the LoRA of the click, and a hidden page 
   const choose = page.slice(page.indexOf('async function choose('), page.indexOf('async function upload('));
   assert.match(choose, /const page = P, id = P\.item\.id;\n.*\n.*await confirmDialog[^\n]*\n\s*if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/);
   assert.match(choose, /await patch\(\{dataset: name\}, id\)/);
-  const stop = page.slice(page.indexOf('async function stopRun('), page.indexOf('async function pick('));
-  assert.match(stop, /const page = P;\n.*await confirmDialog[^\n]*\n\s*if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/);
+  const train = file('js/lora-train-stage.js');
+  const stop = train.slice(train.indexOf('async function stopRun('), train.indexOf('async function pick('));
+  assert.match(stop, /const page = cur\(\);\n.*await confirmDialog[^\n]*\n\s*if \(!ok \|\| cur\(\) !== page \|\| !page\.screen\.active\) return;/);
   // Every confirm is followed by the same check.
-  assert.equal((page.match(/await confirmDialog\(/g) || []).length, (page.match(/if \(!ok \|\| P !== page \|\| !page\.screen\.active\) return;/g) || []).length);
+  const all = stages();
+  assert.equal((all.match(/await confirmDialog\(/g) || []).length, (all.match(/if \(!ok \|\| (?:P|cur\(\)) !== page \|\| !page\.screen\.active\) return;/g) || []).length);
 });
 
 test('a read that started before a write never undoes the write on screen', async () => {
@@ -303,7 +312,7 @@ test('a read that started before a write never undoes the write on screen', asyn
   // The rename, the pick and the Test poll use the same rule.
   assert.match(page, /await write\(\(\) => send\(page\.screen, `\/api\/lora-library\/\$\{page\.item\.id\}`, "PATCH", \{name\}\)\)/);
   assert.match(page, /const item = await write\(\(\) => send\(page\.screen, `\/api\/lora-library\/\$\{id\}`, "PATCH", body\)\)/);
-  assert.match(page, /const next = await P\.screen\.json\(api\(\)\); if \(seq !== S\.writes\) return;/);
+  assert.match(file('js/lora-test-stage.js'), /const next = await P\.screen\.json\(api\(\)\); if \(seq !== S\.writes\) return;/);
   const list = file('js/loras.js');
   assert.match(list, /if \(seq !== L\.writes\) return;/);
   assert.match(list, /list\.writes\+\+;\n\s*try \{\n\s*const updated = await screen\.json/);
@@ -386,8 +395,8 @@ test('late answer: it counts only for the same body; a preset click keeps it', (
   assert.equal(key, L.estimateKey(body({profile: 'quick_test'})));
   assert.notEqual(key, L.estimateKey(body({base_model: 'other'})));
   assert.notEqual(key, L.estimateKey(body({hardware: {network_dim: 64}})));
-  const page = file('js/lora-page.js');
-  assert.match(page, /if \(P !== page \|\| !page\.screen\.active \|\| key !== estKey\(\) \|\| seq !== S\.estSeq\) return;/);
+  const page = file('js/lora-train-stage.js');
+  assert.match(page, /if \(cur\(\) !== page \|\| !page\.screen\.active \|\| key !== estKey\(\) \|\| seq !== S\.estSeq\) return;/);
   assert.match(page, /"\/api\/training\/estimate"/);
 });
 
