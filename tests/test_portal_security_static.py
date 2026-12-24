@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PORTAL_APP = ROOT / "apps" / "Portal" / "app.py"
 DATASETS_API = ROOT / "apps" / "Portal" / "services" / "datasets_api.py"
+TAGPILOT_API = ROOT / "apps" / "Portal" / "services" / "tagpilot_api.py"
 COPILOT_SIDECAR_APP = ROOT / "apps" / "CopilotSidecar" / "app.py"
 
 
@@ -69,7 +70,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertNotIn("os.scandir", iterator)
 
     def test_tagpilot_save_checks_canonical_dataset_root_at_file_sinks(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = TAGPILOT_API.read_text(encoding="utf-8")
         route = re.search(r"def tagpilot_save\(.*?^def tagpilot_save_item", text, re.S | re.M)
         self.assertIsNotNone(route)
         route_text = route.group(0)

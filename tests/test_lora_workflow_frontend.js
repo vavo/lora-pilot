@@ -174,8 +174,8 @@ test('check cards say only what is known', () => {
 
 test('wiring: files in index.html, section routing, New LoRA links, dataset hand-off', () => {
   const index = file('index.html');
-  assert.match(index, /js\/lora-flow-logic\.js\?v=/);
-  assert.match(index, /js\/lora-page\.js\?v=/);
+  assert.match(index, /js\/lora-flow-logic\.js"/);
+  assert.match(index, /js\/lora-page\.js"/);
   assert.ok(index.indexOf('lora-flow-logic.js') < index.indexOf('/js/loras.js'), 'the logic loads before the section');
   assert.ok(index.indexOf('/js/loras.js') < index.indexOf('lora-page.js'));
   const list = file('js/loras.js');
