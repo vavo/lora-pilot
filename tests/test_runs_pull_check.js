@@ -1,4 +1,4 @@
-// The Runs stage check of the base model download (lora-page.js trainStage, lora-flow-logic.js checkCards).
+// The Runs stage check of the base model download (lora-train-stage.js trainStage, lora-flow-logic.js checkCards).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
