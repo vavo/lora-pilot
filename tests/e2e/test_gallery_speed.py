@@ -122,11 +122,16 @@ class GallerySpeed(BrowserTest):
         # Come back later in a new tab. The browser shows the thumbnails it already has.
         # A thumbnail still loading when the tab closes is not in the cache yet, so it does not count.
         first_visit, mark = self.thumbnails(self.finished), len(self.fetched)
+        # With no thumbnails from the first visit, the check below compares nothing and passes.
+        self.assertGreaterEqual(len(first_visit), TILES, 'The first visit recorded too few loaded thumbnails')
         page.close()
         page = self.page = self.context.new_page()
+        self.watch_errors(page)  # Before the first load, so an error in the new tab also fails the test.
         self.watch(page)
         self.open_dashboard()
         again = self.open_gallery()
+        # The API answers are not cached, so a recorder that works on the new tab records them.
+        self.assertGreater(len(self.fetched), mark, 'The new tab recorded no network responses')
         refetched = len(first_visit & self.thumbnails(self.fetched[mark:]))  # A thumbnail the browser had, loaded again.
         print(f'Gallery speed: a new tab in {again:.2f} s, {refetched} of {len(first_visit)} thumbnails loaded again')
 

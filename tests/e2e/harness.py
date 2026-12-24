@@ -193,7 +193,11 @@ class BrowserTest(unittest.TestCase):
             self.context.route(re.compile(r'^https?://(?!127\.0\.0\.1[:/])'), lambda route: route.abort())
         self.page = self.context.new_page()
         self.errors = []
-        self.page.on('pageerror', lambda error: self.errors.append(str(error)))
+        self.watch_errors(self.page)
+
+    def watch_errors(self, page):
+        """Record each uncaught JavaScript error of this page. A test that opens another tab calls it for that tab."""
+        page.on('pageerror', lambda error: self.errors.append(str(error)))
 
     def run(self, result=None):
         # Count failures before and after: tearDown cannot see this test's outcome on Python 3.11+.
