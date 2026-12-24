@@ -58,7 +58,7 @@ try:
     from .services.generate import Generator, create_router as create_generate_router
     from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
-    from .services import gallery_access, review
+    from .services import asset_versions, gallery_access, review
     from .services import service_registry, changelog
     from .services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
 except (ImportError, ValueError):
@@ -82,7 +82,7 @@ except (ImportError, ValueError):
         from services.generate import Generator, create_router as create_generate_router
         from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
-        from services import gallery_access, review
+        from services import asset_versions, gallery_access, review
         from services import service_registry, changelog
         from services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
     except ImportError:
@@ -105,7 +105,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.generate import Generator, create_router as create_generate_router
         from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
-        from apps.Portal.services import gallery_access, review
+        from apps.Portal.services import asset_versions, gallery_access, review
         from apps.Portal.services import service_registry, changelog
         from apps.Portal.services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
 
@@ -2367,9 +2367,9 @@ _mcp_runtime = install_mcp(app, WORKSPACE_ROOT, MODELS_DIR, _training_queue,
     lambda password: _verify_controlpilot_password(password, str(_read_controlpilot_settings().get('password_hash', ''))))
 
 
-
 # Static assets
 static_dir = Path(__file__).parent / "static"
+static_assets = asset_versions.AssetVersions(static_dir)
 tagpilot_dir = WORKSPACE_ROOT / "apps" / "TagPilot"
 if not tagpilot_dir.exists():
     for fallback_tagpilot in (Path("/opt/pilot/apps/TagPilot"), Path(__file__).resolve().parents[1] / "TagPilot"):
@@ -2382,11 +2382,10 @@ if not tagpilot_dir.exists():
 if review.enabled():
     app.include_router(review.create_router(WORKSPACE_ROOT / "review" / "comments.json"))
 
-    def _review_page(index: Path, right: int = 12, hooks: str = ""):
+    def _review_page(html: str, right: int = 12, hooks: str = ""):
         # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
         tag = hooks + ('<script src="/review/pin-feedback.js?v=20261221a" data-endpoint="/api/review" '
                        f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
-        html = index.read_text(encoding="utf-8")
         head, sep, tail = html.rpartition("</body>")
         return HTMLResponse(head + tag + sep + tail if sep else html + tag, headers={"Cache-Control": "no-store"})
 
@@ -2403,13 +2402,14 @@ if review.enabled():
     @app.get("/", include_in_schema=False)
     @app.get("/index.html", include_in_schema=False)
     def review_portal_page():
-        return _review_page(static_dir / "index.html",
+        return _review_page(static_assets.html(),
                             hooks='<script src="/review/controlpilot-hooks.js?v=20261211a" defer></script>')
 
     @app.get("/tagpilot/", include_in_schema=False)
     @app.get("/tagpilot/index.html", include_in_schema=False)
     def review_tagpilot_page():
-        return _review_page(tagpilot_dir / "index.html", right=150)
+        return _review_page((tagpilot_dir / "index.html").read_text(encoding="utf-8"), right=150)
+static_assets.add_routes(app)  # Each local asset URL in index.html gets a content hash. The review pages above win.
 
 # Mount TagPilot assets under /tagpilot (served by the same app/port)
 app.mount("/tagpilot", NoCacheStaticFiles(directory=tagpilot_dir, html=True), name="tagpilot")
