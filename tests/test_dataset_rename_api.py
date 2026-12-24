@@ -17,7 +17,7 @@ class DatasetRenameApiTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         workspace = Path(self.tmp.name)
-        names = ('WORKSPACE_ROOT', '_OUTPUT_ROOT', '_lora_records')
+        names = ('WORKSPACE_ROOT', '_lora_records')
         saved = {n: getattr(portal_app, n) for n in names}
         self.addCleanup(lambda: [setattr(portal_app, k, v) for k, v in saved.items()])
         moved = {n: getattr(datasets_api, n) for n in ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT')}
@@ -25,7 +25,6 @@ class DatasetRenameApiTests(unittest.TestCase):
         portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = workspace
         datasets_api._DATASET_ROOT = workspace / 'datasets'
         datasets_api._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
-        portal_app._OUTPUT_ROOT = workspace / 'outputs'
         queue = TrainingRuns(workspace / 'config/training', lambda s, r, d: None, None, lambda: [])
         queue.root.mkdir(parents=True)
         portal_app._lora_records = LoraRecords(workspace, workspace / 'models', queue)

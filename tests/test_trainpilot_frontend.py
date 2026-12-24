@@ -77,7 +77,7 @@ class CLIPTokenizer:
 
     def test_move_loras_moves_only_current_run_artifacts(self):
         try:
-            from apps.Portal import app as portal_app
+            from apps.Portal.services import legacy_trainpilot as portal_app
         except ModuleNotFoundError as exc:
             if exc.name == "fastapi":
                 self.skipTest("FastAPI is not installed in this test environment")

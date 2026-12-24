@@ -1,0 +1,1 @@
+- ControlPilot: the legacy TrainPilot runner and its 7 `/api/trainpilot` routes moved from `app.py` to `services/legacy_trainpilot.py`. The paths, methods and answers do not change.
