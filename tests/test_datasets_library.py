@@ -18,14 +18,13 @@ class DatasetLibraryTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         workspace = Path(self.tmp.name)
         self.workspace = workspace
-        self.saved = {name: getattr(portal_app, name) for name in ('WORKSPACE_ROOT', '_OUTPUT_ROOT', '_lora_records')}
+        self.saved = {name: getattr(portal_app, name) for name in ('WORKSPACE_ROOT', '_lora_records')}
         self.addCleanup(lambda: [setattr(portal_app, k, v) for k, v in self.saved.items()])
         moved = {name: getattr(datasets_api, name) for name in ('WORKSPACE_ROOT', '_DATASET_ROOT', '_DATASET_ZIP_ROOT')}
         self.addCleanup(lambda: [setattr(datasets_api, k, v) for k, v in moved.items()])
         portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = workspace
         datasets_api._DATASET_ROOT = workspace / 'datasets'
         datasets_api._DATASET_ZIP_ROOT = workspace / 'datasets/ZIPs'
-        portal_app._OUTPUT_ROOT = workspace / 'outputs'
         self.queue = TrainingRuns(workspace / 'config/training', lambda s, r, d: None, None, lambda: [])
         self.queue.root.mkdir(parents=True)
         self.records = LoraRecords(workspace, workspace / 'models', self.queue)

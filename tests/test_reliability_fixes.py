@@ -21,7 +21,7 @@ try:
     import httpx
     from fastapi import UploadFile
     from apps.Portal import app as portal
-    from apps.Portal.services import datasets_api, shutdown
+    from apps.Portal.services import datasets_api, legacy_trainpilot, shutdown
 except ModuleNotFoundError as exc:
     if exc.name not in {"fastapi", "httpx"}:
         raise
@@ -149,10 +149,10 @@ class TrainPilotOwnershipTests(unittest.TestCase):
                             ("TRAINPILOT_BIN", script), ("_tp_proc", None), ("_tp_lock", threading.RLock()),
                             ("_tp_logs", deque()), ("_tp_run_id", "previous"), ("_tp_exit_code", 0),
                             ("_tp_output_dir", None), ("_tp_output_baseline", {}), ("_tp_moved_run_id", None)]:
-            self.stack.enter_context(patch.object(portal, name, value))
-        self.request = portal.TrainPilotRequest(dataset_name="sample", output_name="sample", toml_path=str(config))
-        self.stack.enter_context(patch.object(portal.gpu_guard, "conflicts", return_value=["GPU workload: ComfyUI, 32986 MiB"]))
-        self.stack.enter_context(patch.object(portal.gpu_guard, "managed_conflicts", return_value=[]))
+            self.stack.enter_context(patch.object(legacy_trainpilot, name, value))
+        self.request = legacy_trainpilot.TrainPilotRequest(dataset_name="sample", output_name="sample", toml_path=str(config))
+        self.stack.enter_context(patch.object(legacy_trainpilot.gpu_guard, "conflicts", return_value=["GPU workload: ComfyUI, 32986 MiB"]))
+        self.stack.enter_context(patch.object(legacy_trainpilot.gpu_guard, "managed_conflicts", return_value=[]))
 
     def test_start_reservation_rejects_overlap_and_keeps_one_owner(self):
         entered, release = threading.Event(), threading.Event()
@@ -162,39 +162,39 @@ class TrainPilotOwnershipTests(unittest.TestCase):
             if not release.wait(5):
                 raise RuntimeError("test did not release start")
             return process
-        with patch.object(portal.subprocess, "Popen", side_effect=spawn) as popen, patch.object(portal, "_tp_reader"):
+        with patch.object(legacy_trainpilot.subprocess, "Popen", side_effect=spawn) as popen, patch.object(legacy_trainpilot, "_tp_reader"):
             with ThreadPoolExecutor(max_workers=1) as pool:
-                first = pool.submit(portal.trainpilot_start, self.request)
+                first = pool.submit(legacy_trainpilot.trainpilot_start, self.request)
                 try:
                     self.assertTrue(entered.wait(5))
-                    with self.assertRaises(portal.HTTPException) as error:
-                        portal.trainpilot_start(self.request)
+                    with self.assertRaises(legacy_trainpilot.HTTPException) as error:
+                        legacy_trainpilot.trainpilot_start(self.request)
                     self.assertEqual(error.exception.status_code, 409)
-                    self.assertEqual(portal._tp_run_id, "previous")
+                    self.assertEqual(legacy_trainpilot._tp_run_id, "previous")
                 finally:
                     release.set()
                 result = first.result(timeout=5)
-            self.assertIs(portal._tp_proc, process)
-            self.assertEqual(result["run_id"], portal._tp_run_id)
+            self.assertIs(legacy_trainpilot._tp_proc, process)
+            self.assertEqual(result["run_id"], legacy_trainpilot._tp_run_id)
             self.assertNotEqual(result["run_id"], "previous")
             popen.assert_called_once()
 
     def test_failed_start_preserves_completed_run_and_allows_retry(self):
-        with patch.object(portal.subprocess, "Popen", side_effect=OSError("failure")):
-            with self.assertRaises(portal.HTTPException):
-                portal.trainpilot_start(self.request)
-        self.assertEqual(portal._tp_run_id, "previous")
-        self.assertEqual(portal._tp_exit_code, 0)
-        with patch.object(portal.subprocess, "Popen", return_value=SimpleNamespace(pid=1)), patch.object(portal, "_tp_reader"):
-            self.assertEqual(portal.trainpilot_start(self.request)["status"], "started")
+        with patch.object(legacy_trainpilot.subprocess, "Popen", side_effect=OSError("failure")):
+            with self.assertRaises(legacy_trainpilot.HTTPException):
+                legacy_trainpilot.trainpilot_start(self.request)
+        self.assertEqual(legacy_trainpilot._tp_run_id, "previous")
+        self.assertEqual(legacy_trainpilot._tp_exit_code, 0)
+        with patch.object(legacy_trainpilot.subprocess, "Popen", return_value=SimpleNamespace(pid=1)), patch.object(legacy_trainpilot, "_tp_reader"):
+            self.assertEqual(legacy_trainpilot.trainpilot_start(self.request)["status"], "started")
 
     def test_old_reader_cannot_clear_a_new_process_or_change_its_result(self):
-        active = object(); portal._tp_proc = active; portal._tp_exit_code = None
+        active = object(); legacy_trainpilot._tp_proc = active; legacy_trainpilot._tp_exit_code = None
         old = SimpleNamespace(stdout=io.BytesIO(b"stale log\n"), wait=lambda: 0)
-        portal._tp_reader(old)
-        self.assertIs(portal._tp_proc, active)
-        self.assertIsNone(portal._tp_exit_code)
-        self.assertEqual(list(portal._tp_logs), [])
+        legacy_trainpilot._tp_reader(old)
+        self.assertIs(legacy_trainpilot._tp_proc, active)
+        self.assertIsNone(legacy_trainpilot._tp_exit_code)
+        self.assertEqual(list(legacy_trainpilot._tp_logs), [])
 
 
 class ModelCompletionTests(unittest.TestCase):

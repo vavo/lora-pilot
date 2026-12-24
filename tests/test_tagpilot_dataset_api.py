@@ -50,13 +50,11 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         self.old_tagpilot_workspace_root = tagpilot_api.WORKSPACE_ROOT
         self.old_dataset_root = datasets_api._DATASET_ROOT
         self.old_dataset_zip_root = datasets_api._DATASET_ZIP_ROOT
-        self.old_output_root = portal_app._OUTPUT_ROOT
 
         workspace = Path(self.tmp.name)
         portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = tagpilot_api.WORKSPACE_ROOT = workspace
         datasets_api._DATASET_ROOT = workspace / "datasets"
         datasets_api._DATASET_ZIP_ROOT = workspace / "datasets" / "ZIPs"
-        portal_app._OUTPUT_ROOT = workspace / "outputs"
 
     def tearDown(self):
         portal_app.WORKSPACE_ROOT = self.old_workspace_root
@@ -64,7 +62,6 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         tagpilot_api.WORKSPACE_ROOT = self.old_tagpilot_workspace_root
         datasets_api._DATASET_ROOT = self.old_dataset_root
         datasets_api._DATASET_ZIP_ROOT = self.old_dataset_zip_root
-        portal_app._OUTPUT_ROOT = self.old_output_root
         self.tmp.cleanup()
 
     def test_tagpilot_load_returns_images_and_tags(self):

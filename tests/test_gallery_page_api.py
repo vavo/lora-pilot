@@ -217,13 +217,15 @@ class OldMediaPilotLinkTests(unittest.TestCase):
                'MEDIAPILOT_DB_FILE': './data/data.db', 'MEDIAPILOT_ALLOW_ORIGINS': '*', 'MEDIAPILOT_SYNC_ON_BOOT': '1'}
         with patch.dict(os.environ, old), tempfile.TemporaryDirectory() as workspace:
             os.environ['WORKSPACE_ROOT'] = workspace
-            from apps.Portal.services import datasets_api, tagpilot_api
+            from apps.Portal.services import datasets_api, legacy_trainpilot, tagpilot_api
             # The new app sets the routers' getters to itself. Put back the first app and its getters for the other tests:
             # a later `from apps.Portal import app` must not build a third app that takes the getters again.
             self.addCleanup(setattr, datasets_api, '_records', datasets_api._records)
             self.addCleanup(setattr, datasets_api, '_queue', datasets_api._queue)
             for name in ('_records', '_queue', '_downloads', '_builder', '_write_secrets_env_vars', 'SECRET_MASK'):
                 self.addCleanup(setattr, tagpilot_api, name, getattr(tagpilot_api, name))
+            for name in ('MODELS_DIR', 'MANIFEST', 'DEFAULT_MANIFEST', 'CONFIG_DIR'):
+                self.addCleanup(setattr, legacy_trainpilot, name, getattr(legacy_trainpilot, name))
             first = sys.modules.pop('apps.Portal.app', None)
             self.addCleanup(self.restore_app, first)
             portal = importlib.import_module('apps.Portal.app')
