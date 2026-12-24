@@ -200,6 +200,16 @@ class RequestTests(PageApiBase):
 
 
 class OldMediaPilotLinkTests(unittest.TestCase):
+    @staticmethod
+    def restore_app(first):
+        import sys
+        import apps.Portal
+        if first is None:
+            sys.modules.pop('apps.Portal.app', None)
+            vars(apps.Portal).pop('app', None)
+        else:
+            sys.modules['apps.Portal.app'] = apps.Portal.app = first
+
     def test_old_links_redirect_to_the_gallery_and_old_env_still_boots(self):
         import importlib
         import sys
@@ -207,13 +217,16 @@ class OldMediaPilotLinkTests(unittest.TestCase):
                'MEDIAPILOT_DB_FILE': './data/data.db', 'MEDIAPILOT_ALLOW_ORIGINS': '*', 'MEDIAPILOT_SYNC_ON_BOOT': '1'}
         with patch.dict(os.environ, old), tempfile.TemporaryDirectory() as workspace:
             os.environ['WORKSPACE_ROOT'] = workspace
-            from apps.Portal.services import datasets_api
-            # The new app sets the dataset router's getters to itself; the other tests use the first app.
+            from apps.Portal.services import datasets_api, tagpilot_api
+            # The new app sets the routers' getters to itself. Put back the first app and its getters for the other tests:
+            # a later `from apps.Portal import app` must not build a third app that takes the getters again.
             self.addCleanup(setattr, datasets_api, '_records', datasets_api._records)
             self.addCleanup(setattr, datasets_api, '_queue', datasets_api._queue)
-            sys.modules.pop('apps.Portal.app', None)
+            for name in ('_records', '_queue', '_downloads', '_builder', '_write_secrets_env_vars', 'SECRET_MASK'):
+                self.addCleanup(setattr, tagpilot_api, name, getattr(tagpilot_api, name))
+            first = sys.modules.pop('apps.Portal.app', None)
+            self.addCleanup(self.restore_app, first)
             portal = importlib.import_module('apps.Portal.app')
-            self.addCleanup(sys.modules.pop, 'apps.Portal.app', None)
             client = TestClient(portal.app)
             for path in ('/mediapilot', '/mediapilot/', '/mediapilot/x/y'):
                 with self.subTest(path):

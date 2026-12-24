@@ -10,7 +10,7 @@ from pathlib import Path
 
 try:
     from apps.Portal import app as portal_app
-    from apps.Portal.services import datasets_api
+    from apps.Portal.services import datasets_api, tagpilot_api
 except ModuleNotFoundError as exc:
     if exc.name == "fastapi":
         portal_app = None
@@ -31,9 +31,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             output.writestr('001.txt', 'edited, a reviewed portrait')
             output.writestr('generation.json', json.dumps(provenance))
         archive.seek(0)
-        saved = portal_app.tagpilot_save('1_generated', portal_app.UploadFile(file=archive, filename='dataset.zip'))
+        saved = tagpilot_api.tagpilot_save('1_generated', tagpilot_api.UploadFile(file=archive, filename='dataset.zip'))
         self.assertEqual(saved['name'], '1_generated')
-        loaded = portal_app.tagpilot_load(saved['name'])
+        loaded = tagpilot_api.tagpilot_load(saved['name'])
         self.assertEqual(loaded['generation'], provenance)
         self.assertEqual({item['name'] for item in loaded['files']}, {'001.png', '001.txt'})
         self.assertEqual((dataset_dir / '001.txt').read_text(), 'edited, a reviewed portrait')
@@ -47,12 +47,13 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.old_workspace_root = portal_app.WORKSPACE_ROOT
         self.old_datasets_workspace_root = datasets_api.WORKSPACE_ROOT
+        self.old_tagpilot_workspace_root = tagpilot_api.WORKSPACE_ROOT
         self.old_dataset_root = datasets_api._DATASET_ROOT
         self.old_dataset_zip_root = datasets_api._DATASET_ZIP_ROOT
         self.old_output_root = portal_app._OUTPUT_ROOT
 
         workspace = Path(self.tmp.name)
-        portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = workspace
+        portal_app.WORKSPACE_ROOT = datasets_api.WORKSPACE_ROOT = tagpilot_api.WORKSPACE_ROOT = workspace
         datasets_api._DATASET_ROOT = workspace / "datasets"
         datasets_api._DATASET_ZIP_ROOT = workspace / "datasets" / "ZIPs"
         portal_app._OUTPUT_ROOT = workspace / "outputs"
@@ -60,6 +61,7 @@ class TagPilotDatasetApiTests(unittest.TestCase):
     def tearDown(self):
         portal_app.WORKSPACE_ROOT = self.old_workspace_root
         datasets_api.WORKSPACE_ROOT = self.old_datasets_workspace_root
+        tagpilot_api.WORKSPACE_ROOT = self.old_tagpilot_workspace_root
         datasets_api._DATASET_ROOT = self.old_dataset_root
         datasets_api._DATASET_ZIP_ROOT = self.old_dataset_zip_root
         portal_app._OUTPUT_ROOT = self.old_output_root
@@ -72,7 +74,7 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         (dataset_dir / "photo.jpg").write_bytes(image_bytes)
         (dataset_dir / "photo.txt").write_text("sample, tag", encoding="utf-8")
 
-        payload = portal_app.tagpilot_load("sample")
+        payload = tagpilot_api.tagpilot_load("sample")
 
         files = {item["name"]: item for item in payload["files"]}
         self.assertEqual(payload["name"], "1_sample")
@@ -88,8 +90,8 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         (dataset_dir / "c.txt").write_text("tag", encoding="utf-8")
         (dataset_dir / "d.txt").write_text("meta", encoding="utf-8")
 
-        payload = portal_app.tagpilot_load("sample", offset=1, limit=2)
-        payload_all = portal_app.tagpilot_load("sample", offset=0, limit=0)
+        payload = tagpilot_api.tagpilot_load("sample", offset=1, limit=2)
+        payload_all = tagpilot_api.tagpilot_load("sample", offset=0, limit=0)
 
         self.assertEqual(payload["name"], "1_sample")
         self.assertEqual([item["name"] for item in payload["files"]], ["b.jpg", "c.txt"])
@@ -108,7 +110,7 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         (dataset_dir / "photo.jpg").write_bytes(b"image")
         (dataset_dir / "photo.txt").write_text("exact folder", encoding="utf-8")
 
-        payload = portal_app.tagpilot_load("1_my dataset")
+        payload = tagpilot_api.tagpilot_load("1_my dataset")
 
         self.assertEqual(payload["name"], "1_my dataset")
         self.assertFalse((datasets_api._DATASET_ROOT / "1_my_dataset").exists())
@@ -116,9 +118,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
     def test_tagpilot_save_item_does_not_double_prefix_loaded_dataset(self):
         dataset_dir = datasets_api._DATASET_ROOT / "1_sample"
         dataset_dir.mkdir(parents=True)
-        upload = portal_app.UploadFile(file=io.BytesIO(b"image"), filename="photo.jpg")
+        upload = tagpilot_api.UploadFile(file=io.BytesIO(b"image"), filename="photo.jpg")
 
-        payload = portal_app.tagpilot_save_item(
+        payload = tagpilot_api.tagpilot_save_item(
             name="1_sample",
             file=upload,
             tags="saved, tag",
@@ -151,7 +153,7 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         original_limit = datasets_api.DATASET_UPLOAD_MAX_BYTES
         try:
             datasets_api.DATASET_UPLOAD_MAX_BYTES = 8
-            payload = portal_app.UploadFile(file=io.BytesIO(b"x" * 16), filename="oversized.zip")
+            payload = tagpilot_api.UploadFile(file=io.BytesIO(b"x" * 16), filename="oversized.zip")
             with self.assertRaises(portal_app.HTTPException) as cm:
                 datasets_api.upload_dataset(payload)
             self.assertEqual(cm.exception.status_code, 413)
@@ -184,9 +186,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         except OSError:
             self.skipTest("symlink creation is not available")
 
-        upload = portal_app.UploadFile(file=io.BytesIO(b"not a zip"), filename="dataset.zip")
+        upload = tagpilot_api.UploadFile(file=io.BytesIO(b"not a zip"), filename="dataset.zip")
         with self.assertRaises(portal_app.HTTPException) as cm:
-            portal_app.tagpilot_save("escape", upload)
+            tagpilot_api.tagpilot_save("escape", upload)
 
         self.assertEqual(cm.exception.status_code, 400)
         self.assertFalse((outside / "dataset.zip").exists())
@@ -205,9 +207,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             zf.writestr("replace.txt", "replace")
         archive.seek(0)
         with self.assertRaises(portal_app.HTTPException) as cm:
-            portal_app.tagpilot_save(
+            tagpilot_api.tagpilot_save(
                 "alias",
-                portal_app.UploadFile(file=archive, filename="alias.zip"),
+                tagpilot_api.UploadFile(file=archive, filename="alias.zip"),
             )
 
         self.assertEqual(cm.exception.status_code, 400)
@@ -224,9 +226,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             zf.writestr("new.txt", "new")
         archive.seek(0)
 
-        portal_app.tagpilot_save(
+        tagpilot_api.tagpilot_save(
             "ZIPs",
-            portal_app.UploadFile(file=archive, filename="new.zip"),
+            tagpilot_api.UploadFile(file=archive, filename="new.zip"),
         )
 
         self.assertEqual(keep.read_bytes(), b"keep")
@@ -244,9 +246,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             zf.writestr("replacement.txt", "replacement")
         archive.seek(0)
 
-        portal_app.tagpilot_save(
+        tagpilot_api.tagpilot_save(
             "1_a~",
-            portal_app.UploadFile(file=archive, filename="replacement.zip"),
+            tagpilot_api.UploadFile(file=archive, filename="replacement.zip"),
         )
 
         self.assertFalse((exact / "exact.txt").exists())
@@ -258,7 +260,7 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         victim.mkdir(parents=True)
         (victim / "keep.txt").write_text("keep", encoding="utf-8")
         alias = datasets_api._DATASET_ROOT / "1_alias"
-        original_stream = portal_app._stream_upload_to_path
+        original_stream = tagpilot_api._stream_upload_to_path
 
         def stream_with_symlink(upload, destination, *, max_bytes):
             alias.symlink_to(victim, target_is_directory=True)
@@ -268,15 +270,15 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         with zipfile.ZipFile(archive, "w") as zf:
             zf.writestr("replacement.txt", "replacement")
         archive.seek(0)
-        portal_app._stream_upload_to_path = stream_with_symlink
+        tagpilot_api._stream_upload_to_path = stream_with_symlink
         try:
             with self.assertRaises(portal_app.HTTPException) as cm:
-                portal_app.tagpilot_save(
+                tagpilot_api.tagpilot_save(
                     "alias",
-                    portal_app.UploadFile(file=archive, filename="alias.zip"),
+                    tagpilot_api.UploadFile(file=archive, filename="alias.zip"),
                 )
         finally:
-            portal_app._stream_upload_to_path = original_stream
+            tagpilot_api._stream_upload_to_path = original_stream
 
         self.assertEqual(cm.exception.status_code, 400)
         self.assertEqual((victim / "keep.txt").read_text(), "keep")
@@ -291,9 +293,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             zf.writestr("new.txt", "new")
         archive.seek(0)
 
-        payload = portal_app.tagpilot_save(
+        payload = tagpilot_api.tagpilot_save(
             "sample",
-            portal_app.UploadFile(file=archive, filename="sample.zip"),
+            tagpilot_api.UploadFile(file=archive, filename="sample.zip"),
         )
 
         self.assertEqual(payload["status"], "saved")
@@ -306,9 +308,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
             zf.writestr("photo.txt", "tags")
         archive.seek(0)
 
-        payload = portal_app.tagpilot_save(
+        payload = tagpilot_api.tagpilot_save(
             "new dataset",
-            portal_app.UploadFile(file=archive, filename="new.zip"),
+            tagpilot_api.UploadFile(file=archive, filename="new.zip"),
         )
 
         dataset_dir = datasets_api._DATASET_ROOT / "1_new_dataset"
@@ -322,9 +324,9 @@ class TagPilotDatasetApiTests(unittest.TestCase):
         archive.seek(0)
 
         with self.assertRaises(portal_app.HTTPException) as cm:
-            portal_app.tagpilot_save(
+            tagpilot_api.tagpilot_save(
                 "empty",
-                portal_app.UploadFile(file=archive, filename="empty.zip"),
+                tagpilot_api.UploadFile(file=archive, filename="empty.zip"),
             )
 
         self.assertEqual(cm.exception.status_code, 500)
@@ -340,9 +342,9 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         if portal_app is None:
             self.skipTest("FastAPI is not installed in this test environment")
         self.tmp = tempfile.TemporaryDirectory()
-        self.old = (portal_app.WORKSPACE_ROOT, datasets_api._DATASET_ROOT, datasets_api._DATASET_ZIP_ROOT)
+        self.old = (tagpilot_api.WORKSPACE_ROOT, datasets_api._DATASET_ROOT, datasets_api._DATASET_ZIP_ROOT)
         workspace = Path(self.tmp.name)
-        portal_app.WORKSPACE_ROOT = workspace
+        tagpilot_api.WORKSPACE_ROOT = workspace
         datasets_api._DATASET_ROOT = workspace / "datasets"
         datasets_api._DATASET_ZIP_ROOT = workspace / "datasets" / "ZIPs"
         self.root = datasets_api._DATASET_ROOT / "1_robot"
@@ -350,11 +352,11 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         (self.root / "a.png").write_bytes(b"png")
 
     def tearDown(self):
-        portal_app.WORKSPACE_ROOT, datasets_api._DATASET_ROOT, datasets_api._DATASET_ZIP_ROOT = self.old
+        tagpilot_api.WORKSPACE_ROOT, datasets_api._DATASET_ROOT, datasets_api._DATASET_ZIP_ROOT = self.old
         self.tmp.cleanup()
 
     def save(self, **body):
-        return portal_app.tagpilot_caption({"dataset": "1_robot", "image": "a.png", "text": "a robot", **body})
+        return tagpilot_api.tagpilot_caption({"dataset": "1_robot", "image": "a.png", "text": "a robot", **body})
 
     def refused(self, status, **body):
         with self.assertRaises(portal_app.HTTPException) as caught:
@@ -379,12 +381,12 @@ class TagPilotCaptionApiTests(unittest.TestCase):
         for body in ({"dataset": 5}, {"image": None}, {"text": 7}, {"text": ["x"]}, {"dataset": ["1_robot"]}):
             self.refused(400, **body)
         with self.assertRaises(portal_app.HTTPException) as caught:
-            portal_app.tagpilot_caption({})
+            tagpilot_api.tagpilot_caption({})
         self.assertEqual(caught.exception.status_code, 400)
 
     def test_text_is_capped(self):
-        self.refused(400, text="x" * (portal_app._TAGPILOT_CAPTION_MAX + 1))
-        self.save(text="x" * portal_app._TAGPILOT_CAPTION_MAX)
+        self.refused(400, text="x" * (tagpilot_api._TAGPILOT_CAPTION_MAX + 1))
+        self.save(text="x" * tagpilot_api._TAGPILOT_CAPTION_MAX)
 
     def test_paths_outside_the_dataset_are_refused(self):
         outside = datasets_api._DATASET_ROOT / "other.png"
@@ -430,7 +432,7 @@ class TagPilotCaptionApiTests(unittest.TestCase):
 
     def test_loads_back_through_tagpilot_load(self):
         self.save(text="round trip")
-        names = {item["name"]: item for item in portal_app.tagpilot_load("1_robot")["files"]}
+        names = {item["name"]: item for item in tagpilot_api.tagpilot_load("1_robot")["files"]}
         self.assertEqual(base64.b64decode(names["a.txt"]["b64"]), b"round trip")
 
     def test_two_images_with_one_stem_answer_409(self):
