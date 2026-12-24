@@ -233,6 +233,8 @@ test('an answer for an older LoRA page never writes into the page shown now', ()
   const page = stages();
   assert.doesNotMatch(page, /if \(!P\?\.screen\.active\) return;/);
   assert.equal((page.match(/(?:P|cur\(\)) !== page \|\| !page\.screen\.active[^;]*return;/g) || []).length, 43);
+  // In a moved stage P is a Proxy, so "P !== page" is always true: it must use cur().
+  for (const f of ['js/lora-train-stage.js', 'js/lora-test-stage.js']) assert.doesNotMatch(file(f), /\bP [!=]== page|const page = P\b|!P\b(?![.?])/, f);
   assert.doesNotMatch(page, /if \(!ok \|\| !(?:P|cur\(\))\) return;/, 'a confirm dialog checks the page it was opened on');
 });
 
