@@ -1,0 +1,1 @@
+- Tests: the browser test of the LoRA path no longer fails at random on a slow machine. It now waits until the base models load before it opens the Advanced fold of New LoRA.
