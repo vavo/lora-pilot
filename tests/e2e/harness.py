@@ -156,6 +156,7 @@ class BrowserTest(unittest.TestCase):
             server = Server()
             cls.addClassCleanup(server.cleanup)
             cls.addClassCleanup(server.stop)
+            cls.seed(server.workspace)
             cls.server = server.start()
             cls.base_url = cls.server.url
         else:
@@ -169,6 +170,14 @@ class BrowserTest(unittest.TestCase):
                                              channel=None if ci else 'chromium', chromium_sandbox=not ci)
         cls.addClassCleanup(cls.browser.close)
 
+    # Playwright turns off the browser cache while a route is set. A test that measures the cache sets this False,
+    # and must check that no request left 127.0.0.1.
+    block_offsite = True
+
+    @classmethod
+    def seed(cls, workspace):
+        """Put files into the empty local workspace before the server starts. A real box is never seeded."""
+
     def setUp(self):
         self.context = self.browser.new_context(base_url=self.base_url, viewport={'width': 1440, 'height': 900})
         self.context.set_default_timeout(15_000)
@@ -178,13 +187,17 @@ class BrowserTest(unittest.TestCase):
             answer = self.context.request.post('/api/settings/auth/login', data={'password': password})
             self.assertTrue(answer.ok, f'Login to {self.base_url} failed: {answer.status}')
         self.addCleanup(self.context.close)
-        if self.local:
+        if self.local and self.block_offsite:
             # No network in the local run. TagPilot loads JSZip and Cropper from a CDN with blocking script tags;
             # a slow CDN would leave its frame empty. These paths use neither, so the requests fail at once.
             self.context.route(re.compile(r'^https?://(?!127\.0\.0\.1[:/])'), lambda route: route.abort())
         self.page = self.context.new_page()
         self.errors = []
-        self.page.on('pageerror', lambda error: self.errors.append(str(error)))
+        self.watch_errors(self.page)
+
+    def watch_errors(self, page):
+        """Record each uncaught JavaScript error of this page. A test that opens another tab calls it for that tab."""
+        page.on('pageerror', lambda error: self.errors.append(str(error)))
 
     def run(self, result=None):
         # Count failures before and after: tearDown cannot see this test's outcome on Python 3.11+.
