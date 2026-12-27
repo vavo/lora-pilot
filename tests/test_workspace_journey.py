@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from apps.Portal import app as portal
-from apps.Portal.services import datasets_api
+from apps.Portal.services import datasets_api, legacy_trainpilot
 
 try:
     from PIL import Image
@@ -27,12 +27,12 @@ class WorkspaceJourneyTests(unittest.TestCase):
             '_tp_output_baseline': {}, '_tp_moved_run_id': None,
             '_tp_output_dir': self.root / 'outputs/run', '_tp_run_details': {'dataset': '1_sample', 'profile': 'regular'},
         }.items():
-            self.stack.enter_context(patch.object(portal, name, value))
+            self.stack.enter_context(patch.object(legacy_trainpilot, name, value))
         for name, value in {'WORKSPACE_ROOT': self.root, '_DATASET_ROOT': self.root / 'datasets'}.items():
             self.stack.enter_context(patch.object(datasets_api, name, value))
         self.dataset = self.root / 'datasets/1_sample'
         self.dataset.mkdir(parents=True)
-        portal._tp_output_dir.mkdir(parents=True)
+        legacy_trainpilot._tp_output_dir.mkdir(parents=True)
 
     def test_caption_coverage_matches_images_in_the_same_directory(self):
         (self.dataset / 'nested').mkdir()
@@ -91,16 +91,16 @@ class WorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 400)
 
     def test_completion_metadata_survives_a_move_and_is_scoped_to_the_run(self):
-        artifact = portal._tp_output_dir / 'run000001.safetensors'
+        artifact = legacy_trainpilot._tp_output_dir / 'run000001.safetensors'
         artifact.write_bytes(b'weights')
-        before = portal.trainpilot_logs()
+        before = legacy_trainpilot.trainpilot_logs()
         self.assertEqual(before['artifacts'], [{'name': artifact.name, 'size_bytes': 7}])
         self.assertTrue(before['move_available'])
         with self.assertRaises(portal.HTTPException) as error:
-            portal.trainpilot_move_loras(portal.TrainPilotMoveRequest(run_id='older-run'))
+            legacy_trainpilot.trainpilot_move_loras(legacy_trainpilot.TrainPilotMoveRequest(run_id='older-run'))
         self.assertEqual(error.exception.status_code, 409)
-        portal.trainpilot_move_loras(portal.TrainPilotMoveRequest(run_id='run-one'))
-        after = portal.trainpilot_logs()
+        legacy_trainpilot.trainpilot_move_loras(legacy_trainpilot.TrainPilotMoveRequest(run_id='run-one'))
+        after = legacy_trainpilot.trainpilot_logs()
         self.assertTrue(after['moved'])
         self.assertFalse(after['move_available'])
         self.assertEqual(after['artifacts'], before['artifacts'])
@@ -108,24 +108,24 @@ class WorkspaceJourneyTests(unittest.TestCase):
         self.assertEqual(after['lora_destination'], str(self.root / 'models/loras'))
 
     def test_failed_run_does_not_offer_artifacts(self):
-        (portal._tp_output_dir / 'partial.safetensors').write_bytes(b'partial')
-        portal._tp_exit_code = 1
-        data = portal.trainpilot_logs()
+        (legacy_trainpilot._tp_output_dir / 'partial.safetensors').write_bytes(b'partial')
+        legacy_trainpilot._tp_exit_code = 1
+        data = legacy_trainpilot.trainpilot_logs()
         self.assertFalse(data['move_available'])
         self.assertEqual(data['artifacts'], [])
 
     def test_move_conflict_keeps_source_and_existing_model(self):
-        source = portal._tp_output_dir / 'run.safetensors'
+        source = legacy_trainpilot._tp_output_dir / 'run.safetensors'
         source.write_bytes(b'new')
         destination = self.root / 'models/loras/run.safetensors'
         destination.parent.mkdir(parents=True)
         destination.write_bytes(b'existing')
         with self.assertRaises(portal.HTTPException) as error:
-            portal.trainpilot_move_loras(portal.TrainPilotMoveRequest(run_id='run-one'))
+            legacy_trainpilot.trainpilot_move_loras(legacy_trainpilot.TrainPilotMoveRequest(run_id='run-one'))
         self.assertEqual(error.exception.status_code, 409)
         self.assertEqual(source.read_bytes(), b'new')
         self.assertEqual(destination.read_bytes(), b'existing')
-        self.assertFalse(portal.trainpilot_logs()['moved'])
+        self.assertFalse(legacy_trainpilot.trainpilot_logs()['moved'])
 
 
 class DashboardViewTests(unittest.TestCase):

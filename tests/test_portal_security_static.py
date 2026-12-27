@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PORTAL_APP = ROOT / "apps" / "Portal" / "app.py"
 DATASETS_API = ROOT / "apps" / "Portal" / "services" / "datasets_api.py"
 TAGPILOT_API = ROOT / "apps" / "Portal" / "services" / "tagpilot_api.py"
+LEGACY_TRAINPILOT = ROOT / "apps" / "Portal" / "services" / "legacy_trainpilot.py"
 COPILOT_SIDECAR_APP = ROOT / "apps" / "CopilotSidecar" / "app.py"
 
 
@@ -87,7 +88,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertNotIn("target.mkdir", route_text)
 
     def test_trainpilot_artifact_paths_come_from_output_directory_entries(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = LEGACY_TRAINPILOT.read_text(encoding="utf-8")
         helper = re.search(r"def _tp_output_artifacts\(.*?^def _tp_lora_artifacts", text, re.S | re.M)
         self.assertIsNotNone(helper)
         helper_text = helper.group(0)
