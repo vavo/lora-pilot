@@ -46,7 +46,7 @@ async function mountGallery(answers, hash = '#gallery') {
     crypto: {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true, location: {hash}, history: {replaceState() {}}, localStorage: {getItem: () => null, setItem() {}},
     addEventListener() {}, removeEventListener() {}, loadSection() {}});
   context.window = context;
-  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
   context.fetchJson = fetchJson;
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};
@@ -171,7 +171,7 @@ test('F9: a user without a name shows "A LoRA"; a user without an id and a bad l
 
 test('F13: a compact list-row strip has 4 columns, each with a bar and a sub-line; the page strip has no bar', () => {
   const window = {formatBytes: n => `${n}`, loraFlowLogic: flow};
-  vm.runInNewContext(read('loras'), {window, document: {createElement: tag => new El(tag)}, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
+  vm.runInNewContext(read('dom') + '\n' + read('loras'), {window, document: {createElement: tag => new El(tag)}, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
   const item = {id: 'a'.repeat(32), name: 'L', source: 'trained', status: 'ready', dataset: 'd', checkpoint_count: 0,
     dataset_info: {name: 'd', images: 12, captioned_images: 12, preview_files: []}};
   const compact = window.lorasShared.strip(item, {compact: true});

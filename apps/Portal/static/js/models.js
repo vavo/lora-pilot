@@ -1,4 +1,5 @@
 (() => {
+  const {errorText} = window.dom;
   const PAGE = 30;
   let models = [], jobs = [], workflows = [], usage, loaded = false;  // usage: undefined while loading, null when it could not be read
   const selectedWorkflows = new Map();
@@ -151,11 +152,6 @@
     // The server refuses the delete when it cannot read the ComfyUI queue, so this is a blocker.
     if (ctx.usage && !ctx.usage.comfy_checked) blockers.push("ComfyUI queue could not be checked, so a running image job may use this file. Try again, or stop ComfyUI in Services, then delete.");
     return { title: `Delete "${name}"?`, name, size, users, blockers, notes, canDelete: !!(model || file) && !blockers.length };
-  }
-  function errorText(error) {
-    const text = String(error?.message || error);
-    try { const detail = JSON.parse(text).detail; if (typeof detail === "string") return detail; if (Array.isArray(detail)) return detail.map(d => d.msg || d).join(" "); } catch (e) { /* plain text */ }
-    return text;
   }
   // A path with one part is a file in the models root: it has no folder, so its type is "Other" on purpose.
   const fileDir = file => file.path.includes("/") ? file.path.split("/")[0] : "";

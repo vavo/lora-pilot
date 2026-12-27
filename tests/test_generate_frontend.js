@@ -75,7 +75,7 @@ async function mount(overrides = {}, crypto = undefined) {
   const context = vm.createContext({document: doc, console, setTimeout, clearTimeout, AbortController, DOMException, URL, Intl, Number, Math, JSON, Date, Promise, RegExp,
     crypto: crypto || {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true});
   context.window = context;
-  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), context);
   context.fetchJson = fetchJson; // utils.js defines the real one; the test replaces it.
   const screen = context.createScreenLifecycle();
   screen.poll = () => {}; // The tests call the refresh functions themselves.
@@ -349,4 +349,13 @@ test('the form says "Prompt", and has no "What is sent to ComfyUI" preview and n
   assert.doesNotMatch(src, /What do you want to see\?|What is sent to ComfyUI|trigger words added|openFormInComfy|\/api\/generate\/workflow/);
   // The history card keeps its own Open in ComfyUI for a finished job.
   assert.match(src, /btn\("Open in ComfyUI", \(\) => openJobInComfy\(job\)\)/);
+});
+
+test('errorText returns {text, definite} and keeps its fixed fallback', async () => {
+  const {errorText} = (await mount()).page;
+  const FALLBACK = {text: 'ControlPilot did not answer. Check the connection and try again.', definite: false};
+  const plain = v => JSON.parse(JSON.stringify(v));
+  for (const error of [new Error('<html>Bad Gateway</html>'), new Error(''), new TypeError('Failed to fetch'), 'offline']) assert.deepEqual(plain(errorText(error)), FALLBACK);
+  assert.deepEqual(plain(errorText(new Error('{"detail":"x"}'))), {text: 'x', definite: true});
+  assert.deepEqual(plain(errorText(new Error('{"detail":[{"msg":"a"},{"msg":"b"}]}'))), {text: 'a b', definite: true});
 });

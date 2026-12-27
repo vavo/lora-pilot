@@ -25,7 +25,7 @@ test('pinned LoRAs: a running run or a running build; none for a bad answer', ()
 });
 
 const modelsWindow = {formatBytes: n => `${n}`};
-vm.runInNewContext(read('model-catalog') + '\n' + read('models'), {window: modelsWindow, document: {getElementById: () => null, querySelectorAll: () => []}, console});
+vm.runInNewContext(read('dom') + '\n' + read('model-catalog') + '\n' + read('models'), {window: modelsWindow, document: {getElementById: () => null, querySelectorAll: () => []}, console});
 const G = 1024 ** 3;
 test('disk card numbers; a missing field or failed read is "not checked", never 0 or NaN', () => {
   const {diskView} = modelsWindow.modelsLogic;
@@ -51,7 +51,7 @@ test('disk card numbers; a missing field or failed read is "not checked", never 
 test("Generate's first pick: the saved model when installed, else today's default", () => {
   const ctx = {document: {getElementById: () => null}, console, setTimeout, clearTimeout};
   ctx.window = ctx;
-  vm.runInNewContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), ctx);
+  vm.runInNewContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), ctx);
   const fam = (id, models, missing = []) => ({id, label: id, missing, base_models: models.map(([m, installed]) => ({id: m, label: m, installed}))});
   const state = {options: {families: [fam('sdxl', [['realvisxl-v5', true], ['sdxl-base', false]]), fam('sd15', [['v1-5', true]]), fam('flux1', [['flux1-dev', true]], ['flux-t5'])]}};
   const pick = id => { const p = ctx.generatePage.startingPick(state, id); return p && [p.family.id, p.model]; };

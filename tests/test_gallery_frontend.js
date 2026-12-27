@@ -77,7 +77,7 @@ async function mount(overrides = {}, {hash = '#gallery', clipboard = false} = {}
     addEventListener() {}, removeEventListener() {}, loadSection: name => { context.loaded = name; }});
   context.window = context;
   if (clipboard) context.navigator = {clipboard: {writeText: async text => { context.copied = text; }}};
-  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
   context.fetchJson = fetchJson;
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};
@@ -562,4 +562,19 @@ test('the viewer panel has icon buttons for Download and Delete, and Delete stil
   del.click();
   await new Promise(r => setTimeout(r, 0));
   assert.equal(t.confirms.length, 1, 'Delete asks first');
+});
+
+test('the load error text keeps its fixed fallback and shows the API detail', async () => {
+  const FALLBACK = 'ControlPilot did not answer. Check the connection and try again.';
+  const t = await mount({list: () => ({items: [], next_cursor: null, total: 0})});
+  const shown = async error => { t.answers.list = () => { throw error; }; await t.page.load(false); return t.page.state(); };
+  for (const error of [new Error('<html>Bad Gateway</html>'), new Error(''), new TypeError('Failed to fetch')]) {
+    const s = await shown(error);
+    assert.equal(s.phase, 'error');
+    assert.equal(s.errorMsg, FALLBACK, error.message);
+  }
+  assert.equal((await shown(new Error('{"detail":"Disk is full."}'))).errorMsg, 'Disk is full.');
+  assert.equal((await shown(new Error('{"detail":[{"msg":"too long"},{"msg":"bad"}]}'))).errorMsg, 'too long bad');
+  assert.equal((await shown(new Error('{"detail":"The Gallery index is starting."}'))).phase, 'building');
+  t.screen.dispose();
 });

@@ -4,6 +4,7 @@
    - A poll patches the stage and the history strip. The stage is rebuilt only when the shown job or its phase changes.
    - place() puts new children into a container and gives focus back to the element with the same data-key. */
 (() => {
+  const {h, btn, apiError: errorText} = window.dom;
   const FAMILIES = ["sdxl", "sd15", "flux1"];
   const STYLES = [
     {id: "none", label: "No style", text: ""},
@@ -206,33 +207,7 @@
   const liveLine = (job, stale) => !job ? "" : stale ? (job.stale === true ? "No answer from ComfyUI." : "No answer from ControlPilot.") : {
     submitting: "Sending to ComfyUI.", queued: "Waiting in the ComfyUI queue.", running: "Making your image.", stopping: "Stopping.",
     succeeded: "Image ready.", failed: "The image failed.", cancelled: "The image was stopped.", interrupted: "The image was interrupted."}[job.status] || "";
-  function errorText(error) {
-    const raw = String(error?.message || error);
-    try {
-      const detail = JSON.parse(raw).detail;
-      if (typeof detail === "string") return {text: detail, definite: true};
-      if (Array.isArray(detail)) return {text: detail.map(item => item.msg).join(" "), definite: true};
-    } catch { /* not an API answer */ }
-    return {text: "ControlPilot did not answer. Check the connection and try again.", definite: false};
-  }
 
-  /* ---------- Small DOM helpers (textContent only: user text never becomes HTML) ---------- */
-  const PROPS = new Set(["id", "type", "href", "src", "alt", "value", "disabled", "hidden", "min", "max", "step", "rows", "placeholder", "loading", "title", "htmlFor", "checked", "autocomplete"]);
-  function h(tag, props = {}, ...kids) {
-    const el = document.createElement(tag);
-    for (const [name, value] of Object.entries(props)) {
-      if (value == null || value === false) continue;
-      if (name === "class") el.className = value;
-      else if (name === "text") el.textContent = value;
-      else if (name === "key") el.dataset.key = value;
-      else if (name === "on") for (const [event, fn] of Object.entries(value)) el.addEventListener(event, fn);
-      else if (PROPS.has(name)) el[name] = value;
-      else el.setAttribute(name, value === true ? "" : String(value));
-    }
-    for (const kid of kids.flat()) if (kid != null) el.append(kid);
-    return el;
-  }
-  const btn = (text, onclick, props = {}) => h("button", {type: "button", class: "btn", ...props, text, on: {click: onclick}});
   const children = node => Array.from(node.children || []);
   function findKey(node, key) {
     if (node.dataset?.key === key) return node;

@@ -1,0 +1,1 @@
+- ControlPilot: the Gallery, Generate, LoRAs and Models pages share one `dom.js` for the DOM builder, the button and the API error text. The pages look and work the same.
