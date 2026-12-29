@@ -3,6 +3,7 @@ import os
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import tomllib
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 
 from . import gpu_guard, models as models_service
 from .datasets_api import _clean_name, _resolve_under_root
+from .storage import parent_fd
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
 router = APIRouter()
@@ -148,6 +150,7 @@ def _tp_reader(proc: subprocess.Popen):
 
 
 def _ensure_trainpilot_toml() -> Path:
+    _resolve_under_root(WORKSPACE_ROOT, TRAINPILOT_PERSISTENT_TOML)
     TRAINPILOT_PERSISTENT_TOML.parent.mkdir(parents=True, exist_ok=True)
     if TRAINPILOT_PERSISTENT_TOML.exists():
         return TRAINPILOT_PERSISTENT_TOML
@@ -159,10 +162,8 @@ def _ensure_trainpilot_toml() -> Path:
 
 def _resolve_trainpilot_toml_path(raw_path: str = "") -> Path:
     raw = (raw_path or "").strip()
-    if not raw:
-        return _ensure_trainpilot_toml()
     candidate = Path(os.path.expandvars(os.path.expanduser(raw)))
-    if candidate == TRAINPILOT_BUNDLED_TOML:
+    if not raw or candidate == TRAINPILOT_BUNDLED_TOML:
         candidate = _ensure_trainpilot_toml()
     elif not candidate.is_absolute():
         candidate = WORKSPACE_ROOT / candidate
@@ -170,6 +171,29 @@ def _resolve_trainpilot_toml_path(raw_path: str = "") -> Path:
     if candidate.suffix.lower() != ".toml":
         raise HTTPException(status_code=400, detail="TrainPilot config must be a TOML file")
     return candidate
+
+
+def _open_regular(root: Path, relative: Path):
+    """Pin every parent and use the same regular file for metadata and content."""
+    with parent_fd(root, relative) as (parent, name):
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("Not a regular file")
+        return os.fdopen(fd, "rb")
+    except Exception:
+        os.close(fd)
+        raise
+
+
+def _open_trainpilot_toml(path: Path, missing_status: int):
+    root = WORKSPACE_ROOT.resolve()
+    try:
+        return _open_regular(root, path.relative_to(root))
+    except FileNotFoundError:
+        raise HTTPException(missing_status, "TOML not found") from None
+    except (OSError, ValueError):
+        raise HTTPException(400, "Invalid TrainPilot TOML file") from None
 
 
 @router.post("/api/trainpilot/start")
@@ -208,7 +232,9 @@ def _trainpilot_start(req: TrainPilotRequest):
         raise HTTPException(status_code=400, detail="dataset_name is required")
     ds_name = _clean_name(PurePosixPath(ds_raw.replace("\\", "/")).name)
     out_name = _clean_name(req.output_name.strip() or ds_name)
-    output_dir = _resolve_under_root(WORKSPACE_ROOT / "outputs", WORKSPACE_ROOT / "outputs" / out_name)
+    output_dir = _safe_output_path(_OUTPUT_ROOT / out_name)
+    if _OUTPUT_ROOT.is_symlink() or output_dir != _OUTPUT_ROOT.resolve() / out_name:
+        raise HTTPException(400, "Invalid TrainPilot output directory")
     output_baseline = {}
     for safe_candidate in _tp_output_artifacts(output_dir):
         try:
@@ -220,9 +246,6 @@ def _trainpilot_start(req: TrainPilotRequest):
     if profile not in ("quick_test", "regular", "high_quality"):
         raise HTTPException(status_code=400, detail="Invalid profile")
     toml_path = _resolve_trainpilot_toml_path(req.toml_path)
-    if not toml_path.exists():
-        raise HTTPException(status_code=400, detail="TOML not found")
-    
     # Add debugging info to logs
     _tp_logs.append(f"=== Starting TrainPilot at {datetime.now().isoformat()} ===")
     _tp_logs.append(f"Dataset: {ds_name} (from {ds_raw})")
@@ -238,19 +261,23 @@ def _trainpilot_start(req: TrainPilotRequest):
           "DATASET_NAME": ds_name,
           "OUTPUT_NAME": out_name,
           "PROFILE": profile,
-          "TOML": str(toml_path),
           "WORKSPACE_ROOT": str(WORKSPACE_ROOT),
         }
     )
+    toml = _open_trainpilot_toml(toml_path, 400)
     try:
-        proc = subprocess.Popen(
-            [str(TRAINPILOT_BIN)],
-            cwd=TRAINPILOT_BIN.parent,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            env=env,
-            start_new_session=True,
-        )
+        with toml:
+            # The shell copies this file after startup. Keep its identity across exec.
+            env["TOML"] = f"/dev/fd/{toml.fileno()}"
+            proc = subprocess.Popen(
+                [str(TRAINPILOT_BIN)],
+                cwd=TRAINPILOT_BIN.parent,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                pass_fds=(toml.fileno(),),
+                start_new_session=True,
+            )
         _tp_logs.append(f"TrainPilot process started with PID: {proc.pid}")
     except Exception:
         _tp_logs.append("Failed to start TrainPilot")
@@ -333,13 +360,10 @@ def trainpilot_model_check(req: TrainPilotModelCheckRequest):
     so the UI can offer to download with progress.
     """
     toml_path = _resolve_trainpilot_toml_path(req.toml_path)
-    if not toml_path.exists():
-        raise HTTPException(status_code=404, detail="TOML not found")
-
     try:
-        raw = toml_path.read_bytes()
-        data = tomllib.loads(raw.decode("utf-8", errors="replace"))
-    except Exception as e:
+        with _open_trainpilot_toml(toml_path, 404) as toml:
+            data = tomllib.loads(toml.read().decode("utf-8", errors="replace"))
+    except (OSError, ValueError) as e:
         raise HTTPException(status_code=400, detail=f"Failed to parse TOML: {str(e)}")
 
     ckpt = _toml_find_first_str(data, "pretrained_model_name_or_path")
@@ -404,6 +428,10 @@ def trainpilot_logs(limit: int = 500):
         return _trainpilot_logs(limit)
 
 
+def _open_run_log(run: str):
+    return _open_regular(_OUTPUT_ROOT, Path(run) / "_logs" / "train.log")
+
+
 def _trainpilot_logs(limit: int = 500):
     """Get combined logs from TrainPilot process and Kohya training logs."""
     lines = []
@@ -431,58 +459,42 @@ def _trainpilot_logs(limit: int = 500):
     else:
         lines.append("--- No TrainPilot process logs available ---")
     
-    # Also try to read the latest Kohya training log file
+    # Only fall back to recent runs when there is no current run.
     try:
-        outs_base = Path("/workspace/outputs")
-        if not outs_base.exists():
-            lines.append("--- No training outputs directory found at /workspace/outputs ---")
-        elif _tp_output_dir:
-            output_dir = _tp_output_dir
-            log_file = _safe_output_path(output_dir / "_logs" / "train.log")
-            lines.append(f"--- Current output dir: {output_dir} ---")
-            if log_file.exists():
-                stat_info = log_file.stat()
-                lines.append(f"--- Log file exists, size: {stat_info.st_size} bytes, modified: {datetime.fromtimestamp(stat_info.st_mtime)} ---")
-                with open(log_file, 'r', encoding='utf-8', errors='replace') as f:
-                    kohya_lines = f.readlines()
-                    if kohya_lines:
-                        lines.append(f"--- Kohya training logs from {output_dir.name} ({len(kohya_lines)} lines) ---")
-                        lines.extend([line.rstrip() for line in kohya_lines[-100:]])
-            else:
-                lines.append(f"--- Log file not found for current run: {log_file} ---")
+        if _OUTPUT_ROOT.is_symlink():
+            raise OSError("Invalid outputs directory")
+        if _tp_output_dir:
+            runs = [_tp_output_dir.name]
+            lines.append(f"--- Current output dir: {_tp_output_dir} ---")
         else:
-            # Find the most recent TrainPilot-style output directory.
-            lines.append(f"--- Checking outputs directory: {outs_base} ---")
-            output_dirs = []
-            for d in outs_base.iterdir():
-                if not d.is_dir():
-                    continue
-                log_file = _safe_output_path(d / "_logs" / "train.log")
-                if log_file.exists():
-                    output_dirs.append(_safe_output_path(d))
-            lines.append(f"--- Found {len(output_dirs)} TrainPilot output directories ---")
-            output_dirs.sort(
-                key=lambda x: _safe_output_path(x / "_logs" / "train.log").stat().st_mtime,
-                reverse=True,
-            )
-            for i, output_dir in enumerate(output_dirs[:3]):
-                lines.append(f"--- Checking output dir {i+1}: {output_dir.name} ---")
-                log_file = _safe_output_path(output_dir / "_logs" / "train.log")
-                try:
-                    stat_info = log_file.stat()
-                    lines.append(f"--- Log file exists, size: {stat_info.st_size} bytes, modified: {datetime.fromtimestamp(stat_info.st_mtime)} ---")
-                    with open(log_file, 'r', encoding='utf-8', errors='replace') as f:
-                        kohya_lines = f.readlines()
-                        if kohya_lines:
-                            lines.append(f"--- Kohya training logs from {output_dir.name} ({len(kohya_lines)} lines) ---")
-                            lines.extend([line.rstrip() for line in kohya_lines[-100:]])
-                            break
-                except Exception as e:
-                    lines.append(f"--- Error reading Kohya logs from {output_dir.name} ---")
-                    continue
-    except Exception:
+            lines.append(f"--- Checking outputs directory: {_OUTPUT_ROOT} ---")
+            recent = []
+            with os.scandir(_OUTPUT_ROOT) as entries:
+                for entry in entries:
+                    if not entry.is_dir(follow_symlinks=False):
+                        continue
+                    try:
+                        with _open_run_log(entry.name) as log:
+                            recent.append((os.fstat(log.fileno()).st_mtime, entry.name))
+                    except OSError:
+                        continue
+            lines.append(f"--- Found {len(recent)} TrainPilot output directories ---")
+            runs = [name for _, name in sorted(recent, reverse=True)[:3]]
+        for run in runs:
+            try:
+                with _open_run_log(run) as log:
+                    info = os.fstat(log.fileno())
+                    lines.append(f"--- Log file exists, size: {info.st_size} bytes, modified: {datetime.fromtimestamp(info.st_mtime)} ---")
+                    tail = deque(log, maxlen=100)
+                    if tail:
+                        lines.append(f"--- Kohya training logs from {run} ---")
+                        lines.extend(line.decode("utf-8", errors="replace").rstrip() for line in tail)
+                        break
+            except OSError:
+                lines.append(f"--- Error reading Kohya logs from {run} ---")
+    except OSError:
         lines.append("--- Error accessing training outputs ---")
-    
+
     # Always return a valid response, even if empty
     artifacts = _tp_lora_artifacts()
     file_details = []
