@@ -1,0 +1,1 @@
+- ControlPilot: the Gallery upscale queue moved from `services/gallery.py` to `services/gallery_upscale.py`. The upscale routes, jobs and answers do not change.

@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
-from apps.Portal.services import activity, gallery as gallery_module
+from apps.Portal.services import activity, gallery as gallery_module, gallery_upscale
 from apps.Portal.services.gallery import Gallery, classify, create_router, encode_cursor, parse_search
 from apps.Portal.services.generate import Generator, create_router as create_generate_router
 from comfy_queue_shapes import malformed_queues
@@ -989,7 +989,7 @@ class UpscaleTests(Base):
         self.assertEqual((job['status'], job['unconfirmed']), ('submitting', 1))
         self.g.poll_upscales()
         self.assertEqual(self.status(job)['status'], 'submitting')  # Inside SUBMIT_GRACE.
-        with patch.object(gallery_module, 'SUBMIT_GRACE', 0):
+        with patch.object(gallery_upscale, 'SUBMIT_GRACE', 0):
             self.g.poll_upscales()
         self.assertEqual(self.status(job)['status'], 'failed')
 
@@ -1091,7 +1091,7 @@ class ComfyAccessTests(Base):
         def client(**kwargs):
             return real(transport=httpx.MockTransport(respond), **kwargs)
 
-        with patch.object(gallery_module, 'internal_headers', return_value=headers), patch.object(httpx, 'Client', side_effect=client):
+        with patch.object(gallery_upscale, 'internal_headers', return_value=headers), patch.object(httpx, 'Client', side_effect=client):
             return self.g.comfy('GET', 'queue'), seen
 
     def test_the_internal_header_is_sent_only_when_comfy_protection_is_on(self):
@@ -1102,7 +1102,7 @@ class ComfyAccessTests(Base):
 
     def test_protection_on_without_a_controlpilot_password_is_a_clear_400(self):
         # Review finding: internal_headers() raises ValueError, which gave a 500.
-        with patch.object(gallery_module, 'internal_headers', side_effect=ValueError('no password')):
+        with patch.object(gallery_upscale, 'internal_headers', side_effect=ValueError('no password')):
             with self.assertRaises(HTTPException) as caught:
                 self.g.comfy('GET', 'queue')
         self.assertEqual(caught.exception.status_code, 400)
