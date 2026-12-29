@@ -9,7 +9,7 @@ const src = read('js/models.js');
 const document = { getElementById: () => null, querySelectorAll: () => [] };
 const context = vm.createContext({ document, console });
 context.window = context;
-vm.runInContext(read('js/model-catalog.js') + '\n' + src, context);
+vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + src, context);
 const absent = (text, re, why) => assert.ok(!re.test(text), why + ' (matches ' + re + ')');
 const js = v => JSON.parse(JSON.stringify(v));
 const logic = context.modelsLogic;

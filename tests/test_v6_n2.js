@@ -78,7 +78,7 @@ async function mount(overrides = {}, crypto = undefined) {
   const context = vm.createContext({document: doc, console, setTimeout, clearTimeout, AbortController, DOMException, URL, Intl, Number, Math, JSON, Date, Promise, RegExp,
     crypto: crypto || {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true});
   context.window = context;
-  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('generate'), context);
   context.fetchJson = fetchJson; // utils.js defines the real one; the test replaces it.
   const screen = context.createScreenLifecycle();
   screen.poll = () => {}; // The tests call the refresh functions themselves.

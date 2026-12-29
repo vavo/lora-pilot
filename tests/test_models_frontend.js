@@ -6,7 +6,7 @@ const read = name => fs.readFileSync(`apps/Portal/static/${name}`, 'utf8');
 const document = { getElementById: () => null, querySelectorAll: () => [] };
 const context = vm.createContext({ document, console });
 context.window = context;
-vm.runInContext(read('js/model-catalog.js') + '\n' + read('js/models.js'), context);
+vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + read('js/models.js'), context);
 const js = v => JSON.parse(JSON.stringify(v));  // the vm realm has its own Array prototype
 const logic = context.modelsLogic;
 const m = (name, type, extra = {}) => ({ name, type, subdir: type, source: 'x/' + name, installed: false, expected_size_bytes: 1000, category: 'OTHERS', ...extra });
@@ -287,7 +287,7 @@ test('focusAction looks in the drawer first when focus came from it, and in the 
   const scopes = { 'models-detail': { querySelectorAll: () => [button('drawer', log)] }, 'models-content': { querySelectorAll: () => [button('list', log)] } };
   const ctx = vm.createContext({ document: { getElementById: id => scopes[id] || null, querySelectorAll: () => [] }, console });
   ctx.window = ctx;
-  vm.runInContext(read('js/model-catalog.js') + '\n' + read('js/models.js'), ctx);
+  vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + read('js/models.js'), ctx);
   const want = { action: 'delete', value: 'x' };
   ctx.modelsLogic.focusAction(want, true); ctx.modelsLogic.focusAction(want, false);
   assert.deepEqual(log, ['drawer', 'list']);
@@ -318,4 +318,12 @@ test('the Disk card shows only with a reading, and Base models has no hint line 
   assert.doesNotMatch(src, /What draws the picture"/);
   assert.match(src, /group\("Base models", "", /);
   assert.match(src, /if \(hint\) \{/);
+});
+
+test('errorText returns a string and falls back to the raw text', () => {
+  assert.equal(logic.errorText(new Error('<html>Bad Gateway</html>')), '<html>Bad Gateway</html>');
+  assert.equal(logic.errorText(new Error('')), 'Error');
+  assert.equal(logic.errorText(new TypeError('Failed to fetch')), 'Failed to fetch');
+  assert.equal(logic.errorText(new Error('{"detail":"x"}')), 'x');
+  assert.equal(logic.errorText(new Error('{"detail":[{"msg":"a"},{"msg":"b"}]}')), 'a b');
 });

@@ -4,6 +4,7 @@
    - A failed read never clears the grid. It marks the grid stale and says so.
    - Keys: place() style focus follows data-key, as on the Generate page. */
 (() => {
+  const {h, btn, apiError: errorText} = window.dom;
   const LIBRARY = [
     {id: "all", label: "All", count: c => c.total},
     {id: "favourites", label: "Liked", count: c => c.favourites, always: true},
@@ -69,15 +70,6 @@
   const isFiltered = f => !!(f.q || f.library !== "all" || f.lora || f.collection || f.tag);
   const filterCount = f => [f.library !== "all", f.lora, f.collection, f.tag].filter(Boolean).length;
 
-  function errorText(error) {
-    const raw = String(error?.message || error);
-    try {
-      const detail = JSON.parse(raw).detail;
-      if (typeof detail === "string") return {text: detail, definite: true};
-      if (Array.isArray(detail)) return {text: detail.map(item => item.msg).join(" "), definite: true};
-    } catch { /* not an API answer */ }
-    return {text: "ControlPilot did not answer. Check the connection and try again.", definite: false};
-  }
   const isBuilding = error => /Gallery index/i.test(errorText(error).text);
   // A MediaPilot password from before the upgrade still guards the Gallery (403 with gallery_locked).
   const isLocked = error => { try { return JSON.parse(String(error?.message || error)).gallery_locked === true; } catch { return false; } };
@@ -91,23 +83,6 @@
   }
   const dateText = ns => { const d = new Date(Number(ns) / 1e6); return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-US", {dateStyle: "medium", timeStyle: "short"}); };
 
-  /* ---------- DOM helpers (textContent only: file text never becomes HTML) ---------- */
-  const PROPS = new Set(["id", "type", "href", "src", "alt", "value", "disabled", "hidden", "placeholder", "loading", "title", "checked", "autocomplete", "download", "muted", "loop", "controls", "autoplay", "playsInline", "rows", "draggable"]);
-  function h(tag, props = {}, ...kids) {
-    const el = document.createElement(tag);
-    for (const [name, value] of Object.entries(props)) {
-      if (value == null || value === false) continue;
-      if (name === "class") el.className = value;
-      else if (name === "text") el.textContent = value;
-      else if (name === "key") el.dataset.key = value;
-      else if (name === "on") for (const [event, fn] of Object.entries(value)) el.addEventListener(event, fn);
-      else if (PROPS.has(name)) el[name] = value;
-      else el.setAttribute(name, value === true ? "" : String(value));
-    }
-    for (const kid of kids.flat()) if (kid != null) el.append(kid);
-    return el;
-  }
-  const btn = (text, onclick, props = {}) => h("button", {type: "button", class: "btn", ...props, text, on: {click: onclick}});
   const ICONS = {
     heart: '<path d="M12 20.5s-7.5-4.6-9.3-9.1C1.5 8.2 3.4 5 6.6 5c2 0 3.5 1.2 4.4 2.6h2C13.9 6.2 15.4 5 17.4 5c3.2 0 5.1 3.2 3.9 6.4-1.8 4.5-9.3 9.1-9.3 9.1z"/>',
     play: '<path d="M8 5.5v13l11-6.5z"/>',
