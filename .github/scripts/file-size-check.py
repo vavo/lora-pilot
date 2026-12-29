@@ -16,7 +16,7 @@ VENDORED = ("apps/TagPilot/", "apps/Portal/static/vendor/")
 # Files that were over the limit on main at de3a446. Growth past an entry is a warning. Lower an entry when its file shrinks.
 BASELINE = {
     "apps/Portal/app.py": 1900,
-    "apps/Portal/services/gallery.py": 1275,
+    "apps/Portal/services/gallery.py": 1097,
     "tests/test_gallery.py": 1246,
     "apps/Portal/static/js/gallery.js": 1191,
     "tests/test_dataset_builder.py": 1067,
