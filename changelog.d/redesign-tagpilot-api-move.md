@@ -1,0 +1,1 @@
+- ControlPilot: the 8 `/api/tagpilot` routes (load, save, save one item, caption one image, generate, the captioner status and the provider keys) moved from `app.py` to `services/tagpilot_api.py`. TagPilot and the Captions stage work as before.

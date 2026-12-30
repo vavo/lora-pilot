@@ -1,5 +1,5 @@
 <div class="dash-page">
-<div class="dash-ph"><h1>Dashboard</h1><p id="dash-intro">Your GPU box at a glance, and where to go next.</p></div>
+<div class="dash-ph"><h1>Dashboard</h1></div>
 
 <div class="dash-hw" aria-label="This box">
   <div><span class="k">GPU</span><span class="v" id="dash-hw-gpu">Loading…</span><span class="s" id="dash-hw-gpu-sub"></span></div>
@@ -13,7 +13,6 @@
 <div class="dash-wfs">
   <div class="dash-wf" id="dash-card-models" data-kicker="Get">
     <div class="dash-wf-top"><span class="ico" data-nav-icon="models" aria-hidden="true"></span><div><div class="n">Get</div><h3>Models</h3></div></div>
-    <p>Base models are the starting point for everything. Downloaded once, kept on your box.</p>
     <div class="st"></div>
     <a class="btn" href="#models" data-open-section="models">Open models</a>
     <a class="go" href="#models" data-open-section="models" aria-label="Models" tabindex="-1"></a>
@@ -29,12 +28,12 @@
     <div class="dash-wf-top"><span class="ico" data-nav-icon="loras" aria-hidden="true"></span><div><div class="n">Train</div><h3>Train a LoRA</h3></div></div>
     <p>Teach a model one subject: a person, a character or a style. Three questions, then watch it happen.</p>
     <div class="st"></div>
-    <a class="btn" href="#loras" data-open-section="loras">Open LoRAs</a>
-    <a class="go" href="#loras" data-open-section="loras" aria-label="Open LoRAs" tabindex="-1"></a>
+    <a class="btn" href="#loras" data-open-section="loras">Open Training</a>
+    <a class="go" href="#loras" data-open-section="loras" aria-label="Open Training" tabindex="-1"></a>
   </div>
   <div class="dash-wf" id="dash-card-gallery" data-kicker="Browse">
     <div class="dash-wf-top"><span class="ico" data-nav-icon="gallery" aria-hidden="true"></span><div><div class="n">Browse</div><h3>Gallery</h3></div></div>
-    <p>Every image and video your box has made, in one place.</p>
+    <p>Every image and video your box has made.</p>
     <div class="st"></div>
     <a class="btn" href="#gallery" data-open-section="gallery">Open gallery</a>
     <a class="go" href="#gallery" data-open-section="gallery" aria-label="Gallery" tabindex="-1"></a>
@@ -42,9 +41,9 @@
 </div>
 
 <div class="dash-sec"><h2 id="dash-running-title">Nothing running</h2><span class="dash-count" id="dash-running-count" hidden></span></div>
-<div class="dash-card dash-running" id="dash-running" aria-live="polite"><p class="dash-empty">Downloads, dataset creation and training show up here and in the bar above.</p></div>
+<div class="dash-card dash-running" id="dash-running" aria-live="polite"><p class="dash-empty">Downloads, datasets and training show up here.</p></div>
 
-<details class="dash-quiet"><summary>Hardware details</summary><div class="details-body">
+<details class="dash-quiet" open><summary>Hardware details</summary><div class="details-body">
 <div id="telemetry-card">
   <div id="telemetry-status" class="status">Loading telemetry...</div>
   <div id="telemetry-content" class="is-hidden">

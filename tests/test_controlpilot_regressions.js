@@ -34,7 +34,7 @@ test('the latest navigation wins even when older fetches finish later',async()=>
   lifecycle(page);
   vm.runInContext(extract('main','const sections','\n'),page);
   vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
-  vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+  vm.runInContext(extract('main','async function loadSection(section, {checked = false} = {}) {','\nfunction setCopilotSectionVisibility'),page);
   const first=page.loadSection('models'),last=page.loadSection('datasets');
   pending.datasets({ok:true,text:async()=>'DATASETS'});await last;
   pending.models({ok:true,text:async()=>'MODELS'});await first;
@@ -52,7 +52,7 @@ test('a route for a section the user left before it loaded does not open later',
   lifecycle(page);
   vm.runInContext(extract('main','const sections','\n'),page);
   vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
-  vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+  vm.runInContext(extract('main','async function loadSection(section, {checked = false} = {}) {','\nfunction setCopilotSectionVisibility'),page);
   page.window.pendingSettingsTab='storage';page.window.pendingLorasRoute='#loras/abc/train';page.window.pendingDatasetsRoute='#datasets/1_robot';
   page.loadSection('models');
   assert.equal(page.window.pendingSettingsTab,null);assert.equal(page.window.pendingLorasRoute,null);assert.equal(page.window.pendingDatasetsRoute,null);
@@ -69,7 +69,7 @@ test('an empty first hash is replaced, not kept as a Back stop',async()=>{
   lifecycle(page);
   vm.runInContext(extract('main','const sections','\n'),page);
   vm.runInContext(extract('main','function sectionOfHash','\n}\n')+'\n}',page);
-  vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+  vm.runInContext(extract('main','async function loadSection(section, {checked = false} = {}) {','\nfunction setCopilotSectionVisibility'),page);
   page.loadSection('models');
   assert.deepEqual(calls,[['replace','#models']]);
 });
@@ -168,7 +168,7 @@ test('view-load errors render a text card and unsupported route names use Dashbo
       history:{replaceState(){}},setCopilotSectionVisibility(){},closeSidebar(){},
       fetch:async path=>{requestedView=path;throw Error('<svg onload=alert(1)>');}});
     lifecycle(page);
-    vm.runInContext(extract('main','async function loadSection(section) {','\nfunction setCopilotSectionVisibility'),page);
+    vm.runInContext(extract('main','async function loadSection(section, {checked = false} = {}) {','\nfunction setCopilotSectionVisibility'),page);
     await page.loadSection(requested);
     const route=requested==='models'?'models':'dashboard';
     assert.equal(requestedView,`/views/${route}.html`);

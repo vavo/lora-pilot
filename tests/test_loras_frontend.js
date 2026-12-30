@@ -6,7 +6,7 @@ const file = path => fs.readFileSync(`apps/Portal/static/${path}`, 'utf8');
 
 function load(name) {
   const window = {formatBytes: n => `${n} B`};
-  vm.runInNewContext(file(`js/${name}.js`), {window, document: {}, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
+  vm.runInNewContext(file('js/dom.js') + '\n' + file(`js/${name}.js`), {window, document: {}, setTimeout, CSS: {escape: s => s}, location: {}, formatBytes: window.formatBytes});
   return window;
 }
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -17,13 +17,13 @@ test('the LoRAs page is wired into the shell, the sidebar and the Dashboard', ()
   assert.match(file('js/main.js'), /"datasets", "loras", "gallery"/);
   assert.match(file('js/main.js'), /loras: \{ view: "\/views\/loras\.html/);
   const index = file('index.html');
-  assert.match(index, /<a href="#loras" data-section="loras">[\s\S]*?LoRAs<\/span>/);
+  assert.match(index, /<a href="#loras" data-section="loras">[\s\S]*?Training<\/span>/);
   assert.match(index, /css\/loras\.css/);
   assert.match(index, /js\/loras\.js/);
   const dash = file('views/dashboard.html');
-  assert.match(dash, /href="#loras" data-open-section="loras">Open LoRAs/);
+  assert.match(dash, /href="#loras" data-open-section="loras">Open Training/);
   assert.doesNotMatch(dash, /href="#trainpilot"/);
-  assert.match(file('views/loras.html'), /<h1>LoRAs<\/h1>[\s\S]*href="#loras\/new"[^>]*>New LoRA/);
+  assert.match(file('views/loras.html'), /<h1>Training<\/h1>[\s\S]*href="#loras\/new"[^>]*>New LoRA/);
 });
 
 test('rows are grouped, with family, trigger, checkpoints and dataset in the meta line', () => {
@@ -143,7 +143,7 @@ test('a late Delete answer for one LoRA does not close the dialog opened since f
   const window = {formatBytes: n => `${n} B`, addEventListener() {}, removeEventListener() {}};
   const location = {hash: '#loras'};
   vm.runInNewContext(file('js/lora-flow-logic.js'), {window});
-  vm.runInNewContext(file('js/loras.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location, history: {replaceState(_, __, hash) { location.hash = hash; }}, formatBytes: window.formatBytes});
+  vm.runInNewContext(file('js/dom.js') + '\n' + file('js/loras.js'), {window, document: doc, setTimeout, CSS: {escape: s => s}, location, history: {replaceState(_, __, hash) { location.hash = hash; }}, formatBytes: window.formatBytes});
   for (const id of ['lp-page', 'lw-root']) { const el = doc.createElement('div'); el.id = id; doc.body.append(el); }
   await window.initLoras(screen);
   const dialog = doc.getElementById('lp-delete'), body = doc.getElementById('lp-delete-body');
@@ -166,4 +166,13 @@ test('a late Delete answer for one LoRA does not close the dialog opened since f
   assert.equal(find(body, n => n.dataset.act === 'confirm').disabled, false);
   assert.ok(lists > before, 'the list refreshes after A is deleted');
   assert.equal(find(doc.getElementById('lp-groups'), n => n.dataset.id === a.id), null);
+});
+
+test('errorText returns a string and falls back to the raw text', () => {
+  const {lorasLogic: L} = load('loras');
+  assert.equal(L.errorText(new Error('<html>Bad Gateway</html>')), '<html>Bad Gateway</html>');
+  assert.equal(L.errorText(new Error('')), 'Error');
+  assert.equal(L.errorText(new TypeError('Failed to fetch')), 'Failed to fetch');
+  assert.equal(L.errorText(new Error('{"detail":"x"}')), 'x');
+  assert.equal(L.errorText(new Error('{"detail":[{"msg":"a"},{"msg":"b"}]}')), 'a b');
 });

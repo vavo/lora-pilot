@@ -1,3 +1,5 @@
+const SECRET_MASK = "**********";  // shown for a saved secret; the real value never reaches the browser
+
 window.initSettings = async function (screen = window.createScreenLifecycle()) {
   const els = {
     passwordEnabled: document.getElementById("settings-password-enabled"),
@@ -87,14 +89,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     window.returningToModels = true;
     window.loadSection("models");
   };
-  document.getElementById("settings-return-models").onclick = back.onclick;
   window.settingsReturnSection = null;
-  document.getElementById("settings-hf-reveal").onclick = event => {
-    const visible = els.hfInput.type === "password";
-    els.hfInput.type = visible ? "text" : "password";
-    event.target.textContent = visible ? "Hide" : "Show";
-    event.target.setAttribute("aria-pressed", String(visible));
-  };
 
   const comfy = Object.fromEntries(["enabled", "save", "status", "url", "generate", "revoke", "token-status", "token-result", "token", "copy", "example"].map(name => [name, document.getElementById(`settings-comfy-${name}`)]));
 
@@ -181,35 +176,23 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (updates('password') && els.passwordInput) {
       els.passwordInput.value = "";
       els.passwordInput.placeholder = settings && settings.password_enabled
-        ? "Enter new password to change it"
+        ? SECRET_MASK
         : "Set ControlPilot password";
-      if (els.passwordStatus) els.passwordStatus.textContent = settings && settings.password_enabled
-        ? "Password saved. Enter a new value only to replace it."
-        : "Not configured.";
     }
     if (updates('hf') && els.hfInput) {
       els.hfInput.value = "";
-      els.hfInput.placeholder = "Enter a new token";
+      els.hfInput.placeholder = hf?.set ? SECRET_MASK : "Enter a token";
       document.getElementById("settings-hf-saved").textContent = hf?.set ? "Token saved" : "No token saved";
-      if (els.hfStatus) els.hfStatus.textContent = hf && hf.set
-        ? "Saved token is hidden. Enter a new token only to replace it."
-        : "No token configured.";
     }
     if (updates('copilot') && els.copilotInput) {
       els.copilotInput.value = "";
-      els.copilotInput.placeholder = copilot && copilot.set ? "Copilot token saved" : "COPILOT_GITHUB_TOKEN";
-      if (els.copilotStatus) els.copilotStatus.textContent = copilot && copilot.set
-        ? "•••••••• saved. Enter a new token to replace it."
-        : "Not configured.";
+      els.copilotInput.placeholder = copilot && copilot.set ? SECRET_MASK : "COPILOT_GITHUB_TOKEN";
     }
     if (updates('jupyter') && els.jupyterToken) {
       els.jupyterToken.value = "";
       els.jupyterToken.placeholder = settings && settings.jupyter_token_set
-        ? "Token set. Enter new value or leave empty to regenerate"
+        ? SECRET_MASK
         : "Leave empty to regenerate on restart";
-      if (els.jupyterStatus) els.jupyterStatus.textContent = settings && settings.jupyter_token_set
-        ? "•••••••• saved. Enter a new token to replace it."
-        : "Not configured; Jupyter will generate one on restart.";
     }
   }
 
@@ -221,7 +204,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     state.textContent = configured ? "Set" : "Not set";
     state.className = configured ? "pill ok" : "pill";
     prov(id, "input").value = "";
-    prov(id, "input").placeholder = configured ? "Key saved. Paste a new key to replace it" : "Paste a new key";
+    prov(id, "input").placeholder = configured ? SECRET_MASK : "Paste a key";
     prov(id, "remove").disabled = !configured;
   }
   async function loadProviders() {
@@ -237,6 +220,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   async function saveProviderKey(id, clear) {
     const key = clear ? "" : prov(id, "input").value.trim();
     const status = prov(id, "status");
+    if (!clear && key === SECRET_MASK) { prov(id, "input").value = ""; return; }
     if (!clear && !key) { status.textContent = "Enter a key."; prov(id, "input").focus(); return; }
     status.textContent = clear ? "Removing…" : "Saving…";
     try {
@@ -301,6 +285,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
 
   async function saveToken(url, inputEl, statusEl, successText, clear = false) {
     const token = clear ? "" : ((inputEl && inputEl.value) || "").trim();
+    if (!clear && token === SECRET_MASK) { inputEl.value = ""; return false; }  // the mask is never a token
     if (!clear && !token) {
       if (statusEl) statusEl.textContent = "Enter a token.";
       inputEl?.focus();
@@ -340,7 +325,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       return;
     }
     els.startModel.disabled = false;
-    if (note) note.textContent = "Used when you open Generate and haven't chosen another.";
+    if (note) note.textContent = "";
     const gone = typeof current === "string" && current && !installed.some(m => m.id === current) ? [new Option(`${current} (not installed; Generate uses Automatic)`, current)] : [];
     els.startModel.replaceChildren(new Option("Automatic", ""), ...installed.map(m => new Option(m.label, m.id)), ...gone);
     els.startModel.value = typeof current === "string" && current ? current : "";
@@ -474,16 +459,18 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     }
   }
 
-  async function saveJupyterSettings() {
+  // clear: remove the token. Otherwise an empty field or the mask keeps the saved token (no token is sent).
+  async function saveJupyterSettings(clear = false) {
+    const typed = (els.jupyterToken?.value ?? "").trim();
+    const body = { allow_origin_pat: els.jupyterOrigin?.value || "" };
+    if (clear) body.token = "";
+    else if (typed && typed !== SECRET_MASK) body.token = typed;
     if (els.jupyterStatus) els.jupyterStatus.textContent = "Saving and restarting Jupyter...";
     try {
       await screen.json("/api/settings/jupyter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token: els.jupyterToken?.value ?? "",
-          allow_origin_pat: els.jupyterOrigin?.value || "",
-        }),
+        body: JSON.stringify(body),
       });
       if (els.jupyterStatus) els.jupyterStatus.textContent = "Jupyter settings saved and service restarted.";
       await refresh('jupyter');
@@ -565,7 +552,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   }
   if (els.jupyterSave && !els.jupyterSave.dataset.bound) {
     els.jupyterSave.dataset.bound = "1";
-    els.jupyterSave.addEventListener("click", saveJupyterSettings);
+    els.jupyterSave.addEventListener("click", () => saveJupyterSettings(false));
+    document.getElementById("settings-jupyter-clear")?.addEventListener("click", () => saveJupyterSettings(true));
   }
 
   const mcpElements = new Map([...document.querySelectorAll('[id^="settings-mcp-"]')].map(element => [element.id.slice('settings-mcp-'.length), element]));

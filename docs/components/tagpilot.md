@@ -1,6 +1,6 @@
 # Caption images with TagPilot
 
-_Last updated: 2026-10-30_
+_Last updated: 2026-12-23_
 
 A training image tells the model what something looks like. Its caption helps explain what it is looking at. TagPilot brings those two parts together, so you can move from a folder of photos to a dataset you understand and trust.
 
@@ -10,7 +10,9 @@ In **Datasets**, open a dataset and choose **Captions** to edit its images and a
 
 Choose **Add photos** to select PNG, JPEG, or WebP images. You can include matching `.txt` files in the same selection; `portrait.jpg` and `portrait.txt` belong together. **Import dataset ZIP** adds an existing collection with its text files. Both actions add to the current session and skip images whose contents are already present.
 
-Opening a dataset from ControlPilot’s Datasets page loads its saved images and annotations. The direct equivalent is `/tagpilot/?dataset=1_my_dataset`. Files remain in the browser while you edit, and changes reach your workspace only when you choose **Save to workspace**.
+In a dataset or LoRA’s **Captions** step, TagPilot saves each caption to the workspace after you pause typing. Wait for **All changes saved**. If a save fails, correct the problem shown and choose **Retry**. A warning can refer to another dataset you edited in the same session.
+
+In the full editor, open a saved dataset with a URL such as `/tagpilot/?dataset=1_my_dataset`. Edits stay in the browser until you choose **Save to workspace**. Use this editor to crop images or export a ZIP.
 
 The editor displays **50 images per page**. Page controls show the visible range and total image count. Moving between pages preserves your edits. Tag all, Caption all, trigger-word changes, the dataset tag viewer, saving, and exporting always operate on the complete collection.
 
@@ -22,7 +24,7 @@ Type a tag and press Enter or comma to add it. Remove a chip to delete that tag 
 
 The **Trigger word** field applies the chosen phrase across the dataset. Changing it replaces the previous trigger while keeping the remaining text. Use a distinctive phrase that you can later include in your generation prompt.
 
-Choose **Preview image** for a larger view. Previous and Next buttons, or the left and right arrow keys, move through the entire dataset, including across page boundaries. Navigation stops at the first and last image. Escape closes the preview. **Crop** works from either the image row or the preview and uses the aspect ratio and output width chosen in TagPilot settings.
+Choose **Preview image** for a larger view. Previous and Next buttons, or the left and right arrow keys, move through the entire dataset, including across page boundaries. Navigation stops at the first and last image. Escape closes the preview. **Crop** works from either the image row or the preview and uses the aspect ratio and output width chosen in TagPilot settings. The Captions stage of a LoRA has no Crop: it saves captions only, so use the full TagPilot page to crop.
 
 **Remove image** removes an image from the editing session. **Clear tags/captions** clears annotations while preserving the current trigger word. **Reset all** discards the session’s images, annotations, dataset name, and trigger after confirmation. These actions do not immediately delete saved workspace files; saving the edited dataset replaces the saved collection.
 
@@ -32,7 +34,7 @@ Choose **Preview image** for a larger view. Previous and Next buttons, or the le
 
 Choose **Skip existing** to process only images with no text or just the trigger word. **Append** adds generated text to existing annotations. **Overwrite** replaces them. During processing, the dialog shows progress and a Stop control. Stopping prevents subsequent images from starting; an in-flight provider request can still finish.
 
-TagPilot supports local Qwen3-VL, Gemini, Grok, OpenAI, Claude, and OpenAI-compatible vLLM endpoints for tags and captions. DeepDanbooru and WD1.4 provide additional tagging options. WD1.4 uses a Replicate API key, while DeepDanbooru does not require a key.
+TagPilot supports local Qwen3-VL, Gemini, Grok, OpenAI, Claude, and OpenAI-compatible vLLM endpoints for tags and captions. DeepDanbooru and WD1.4 provide additional tagging options. WD1.4 uses a Replicate API key. DeepDanbooru is the default for tagging unless you already chose a model. It needs no key and sends images to a public Hugging Face Space. TagPilot asks before the first upload and remembers your consent in this browser. Cancel to keep the images local.
 
 For offline captions or tags, install `dataset-local-captioner` in **Models**, then select **Local Qwen3-VL (CPU, no API key)**. It uses the core environment, keeps images on this machine, and never falls back to a cloud provider. CPU inference may take minutes per image. The worker loads and releases the model per request and serializes access with the dataset builder's consistency checks to avoid overlapping model allocations. Missing weights and failed requests are reported; batch errors are not reported as successful completion.
 
@@ -52,11 +54,13 @@ The **Dataset name** determines the ZIP filename and workspace save destination.
 
 Changing the name before saving creates or updates that destination. It does not rename or remove a previously saved folder. Use the Datasets page when you need to manage the saved folder itself.
 
-On plain HTTP outside localhost, you can start captioning right away. Browser drafts are off. Choose **Save to workspace** or **Export ZIP** before leaving the page.
+On plain HTTP outside localhost, browser drafts are off. The **Captions** step still saves captions to the workspace. In the full editor, choose **Save to workspace** or **Export ZIP** before leaving.
 
-On HTTPS or localhost, TagPilot keeps one recovery draft in this browser, including images, edits and unfinished batch work. Wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch; fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
+On HTTPS or localhost, the full editor and the embedded **Captions** step keep separate browser drafts. The full editor keeps your images and edits. The embedded editor keeps unfinished batches and captions that failed to save. After a reload, choose **Restore draft** to retry failed saves. TagPilot skips missing images and checks for newer workspace captions. If it finds a conflict, **OK** keeps the workspace text and discards the conflicting edits. **Cancel** leaves the draft intact.
 
-Recovery is local to this browser and ControlPilot address. Captioning stops when you close the page. Only one TagPilot tab can own the draft. Storage failures are shown and stop a batch before another image starts. **Continue without recovery** explicitly switches to a page-only session if storage is unavailable; keep that page open until you save or export. Clearing site data, private browsing, or moving to a different pod address can lose the draft. **Save to workspace** or **Export ZIP** remains the durable handoff; browser drafts never replace saved dataset files automatically.
+For a batch, wait for **Browser draft saved** before leaving. After a refresh, choose **Restore draft**, then **Resume unfinished images**. Completed images are not processed again, including in Append mode. A failed request pauses the batch. Fix the provider problem and resume. The interrupted image may need another request, so a cloud provider could charge for that retry. Re-enter any page-only API key after reloading.
+
+Recovery is local to this browser and ControlPilot address. Captioning stops when you close the page. Only one tab can own each draft at a time. Storage failures are shown and stop a batch before another image starts. **Continue without recovery** explicitly switches to a page-only session if storage is unavailable; keep that page open until you save or export. Clearing site data, private browsing, or moving to a different pod address can lose the draft. **Save to workspace** or **Export ZIP** remains the durable handoff; browser drafts never replace saved dataset files automatically.
 
 Inside ControlPilot, **Save & open guided training** saves first and opens the same dataset in training only after success. Every image must have a caption or tags beyond the trigger word. Generated datasets retain `generation.json`, including the original generation record and preparation metadata for the edited trigger and annotation modes, in both the workspace and ZIP. Returning through the builder reopens these saved edits; it does not regenerate captions.
 

@@ -5,6 +5,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTAL_APP = ROOT / "apps" / "Portal" / "app.py"
+DATASETS_API = ROOT / "apps" / "Portal" / "services" / "datasets_api.py"
+TAGPILOT_API = ROOT / "apps" / "Portal" / "services" / "tagpilot_api.py"
+LEGACY_TRAINPILOT = ROOT / "apps" / "Portal" / "services" / "legacy_trainpilot.py"
 COPILOT_SIDECAR_APP = ROOT / "apps" / "CopilotSidecar" / "app.py"
 
 
@@ -53,11 +56,11 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertIn("os.chmod", helper_text)
 
     def test_dataset_file_iterator_resolves_existing_dataset_before_walk(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = DATASETS_API.read_text(encoding="utf-8")
         match = re.search(r"def _iter_dataset_files\(.*?^def _write_dataset_zip", text, re.S | re.M)
         self.assertIsNotNone(match)
         iterator = match.group(0)
-        resolver = re.search(r"def _resolve_existing_dataset_dir\(.*?^def _iter_tensorboard_events", text, re.S | re.M)
+        resolver = re.search(r"def _resolve_existing_dataset_dir\(.*?^def _iter_dataset_files", text, re.S | re.M)
         self.assertIsNotNone(resolver)
 
         self.assertIn("entries = sorted(os.listdir(dataset_root))", resolver.group(0))
@@ -68,12 +71,12 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertNotIn("os.scandir", iterator)
 
     def test_tagpilot_save_checks_canonical_dataset_root_at_file_sinks(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = TAGPILOT_API.read_text(encoding="utf-8")
         route = re.search(r"def tagpilot_save\(.*?^def tagpilot_save_item", text, re.S | re.M)
         self.assertIsNotNone(route)
         route_text = route.group(0)
 
-        self.assertIn("dataset_root_resolved = os.path.realpath(str(_DATASET_ROOT))", route_text)
+        self.assertIn("dataset_root_resolved = os.path.realpath(str(datasets_api._DATASET_ROOT))", route_text)
         self.assertIn("target_resolved = os.path.realpath(str(target))", route_text)
         self.assertIn('target_resolved.startswith(os.path.join(dataset_root_resolved, ""))', route_text)
         self.assertIn("target.parent != dataset_root", route_text)
@@ -85,7 +88,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertNotIn("target.mkdir", route_text)
 
     def test_trainpilot_artifact_paths_come_from_output_directory_entries(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = LEGACY_TRAINPILOT.read_text(encoding="utf-8")
         helper = re.search(r"def _tp_output_artifacts\(.*?^def _tp_lora_artifacts", text, re.S | re.M)
         self.assertIsNotNone(helper)
         helper_text = helper.group(0)
@@ -95,7 +98,7 @@ class PortalSecurityStaticTests(unittest.TestCase):
         self.assertIn("Path(artifact_entry.path)", helper_text)
 
     def test_supervisor_commands_use_literal_allowlists(self):
-        text = PORTAL_APP.read_text(encoding="utf-8")
+        text = (ROOT / "apps" / "Portal" / "services" / "supervisor.py").read_text(encoding="utf-8")
         helper = re.search(r"def _run_supervisorctl\(.*?^def _default_service_updates_config", text, re.S | re.M)
         self.assertIsNotNone(helper)
         helper_text = helper.group(0)

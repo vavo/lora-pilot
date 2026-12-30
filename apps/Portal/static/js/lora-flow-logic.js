@@ -445,7 +445,7 @@
     if (runActive(item)) out.push("A run is active.");
     const base = (baseModels || []).find(m => m.id === item.base_model);
     if (item.base_model && base && !base.installed) out.push("The base model is not installed.");
-    else if (preflight?.missing?.length) out.push(`${plural(preflight.missing.length, "model file is", "model files are")} missing. Download it in Models.`);
+    else if (preflight?.missing?.length) out.push(`${plural(preflight.missing.length, "model file is", "model files are")} missing.`);
     return out;
   }
   // The small check cards above Start. Each one: {id, tone: ok|warn|wait, title, text}.
@@ -466,7 +466,7 @@
         : mine && mine.state === "error"
         ? {id: "base", tone: "warn", title: "The base model did not download", text: `${base.label}. ${mine.error || mine.last_line || "The download stopped."} Get it in Models.`}
         : missing.length || (base && !base.installed)
-        ? {id: "base", tone: "warn", title: "A model file is missing", text: `${names.length ? names.join(", ") : base?.label || "A required file"}. Download it in Models.`}
+        ? {id: "base", tone: "warn", title: "A model file is missing", text: `${names.length ? names.join(", ") : base?.label || "A required file"}.`}
         : {id: "base", tone: "ok", title: "Base model is downloaded", text: base?.label || "Required model files found"});
     }
     const i = info(item);

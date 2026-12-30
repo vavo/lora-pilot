@@ -1,0 +1,1 @@
+- ControlPilot: the server adds a content hash (`?v=<hash>`) to each local script and stylesheet URL when it serves `index.html`. A changed file gets a new URL, so the browser loads the new code after an upgrade. Do not write `?v=` tokens in `index.html` by hand; `tests/test_asset_versions.py` fails when one is there.

@@ -49,7 +49,7 @@ const byKey = (root, key) => find(root, n => n.dataset.key === key);
 const textOf = node => [node.textContent || '', ...node.children.map(textOf)].join(' ');
 
 const item = (id, extra = {}) => ({id, name: `img_${id}.png`, kind: 'image', source: 'comfy', readable: true, liked: false, prompt: `prompt ${id}`, tags: [], collections: [], loras: [], mtime_ns: id * 1e9,
-  file_url: `/api/gallery/files/${id}/file`, thumb_url: `/api/gallery/files/${id}/thumb?v=${id}`, ...extra});
+  file_url: `/api/gallery/files/${id}/file?v=${id}-1`, thumb_url: `/api/gallery/files/${id}/thumb?v=${id}-1`, ...extra});
 const ITEMS = [1, 2, 3, 4, 5].map(i => item(i));
 const COUNTS = {total: 5, sources: {generate: 2, lora_test: 0, upscaled: 0, comfy: 3, invoke: 0}, favourites: 0, not_liked: 5, videos: 0, collections: [{id: 7, name: 'Cabins', count: 2}], tags: [{name: 'robot', count: 2}], loras: [{name: 'a.safetensors', count: 3}],
   status: {scanning: false, mediapilot_import: null}};
@@ -77,7 +77,7 @@ async function mount(overrides = {}, {hash = '#gallery', clipboard = false} = {}
     addEventListener() {}, removeEventListener() {}, loadSection: name => { context.loaded = name; }});
   context.window = context;
   if (clipboard) context.navigator = {clipboard: {writeText: async text => { context.copied = text; }}};
-  vm.runInContext(read('utils') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
   context.fetchJson = fetchJson;
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};
@@ -391,4 +391,190 @@ test('a late Generate again answer for one image leaves the pending request for 
   held[2]();
   await second;
   assert.equal(t.page.state().lb.busy, false);
+});
+
+const sample = n => Array.from({length: n}, (_, i) => ({id: `c${i}#1`, name: `x-${i}.png`, file_url: `/f/${i}.png`, label: `E${i} · prompt 1`, prompt: i % 2 ? undefined : 'p'}));
+async function mountViewer() {
+  const t = await mount();
+  t.screen.dispose(); t.context.stopGallery();
+  return t;
+}
+
+test('the viewer over a given list: arrows move, Delete, Space and Up/Down do nothing, Esc closes and gives focus back once', async () => {
+  const t = await mountViewer(); const before = t.calls.length;
+  const screen = t.context.createScreenLifecycle();
+  let focused = 0;
+  assert.equal(t.page.openViewer(sample(30), {screen, index: 5, back: () => ({focus() { focused++; }})}), true);
+  assert.equal(t.page.state().lb.id, 'c5#1');
+  for (const k of ['Delete', ' ', 'ArrowUp', 'ArrowDown']) t.page.handleKey(key(k));
+  assert.equal(t.calls.length, before);
+  assert.equal(t.confirms.length, 0);
+  t.page.handleKey(key('ArrowRight')); assert.equal(t.page.state().lb.id, 'c6#1');
+  t.page.handleKey(key('ArrowLeft')); assert.equal(t.page.state().lb.id, 'c5#1');
+  t.page.handleKey(key('Escape'));
+  assert.equal(t.page.state(), null);
+  assert.equal(focused, 1);
+  assert.equal(t.doc.listeners.keydown?.length || 0, 0);
+});
+
+test('the viewer: a disposed screen closes it, and a screen already gone is refused', async () => {
+  const t = await mountViewer();
+  const screen = t.context.createScreenLifecycle();
+  t.context.Image = function () { this.complete = false; };
+  t.page.openViewer(sample(3), {screen, index: 0});
+  const pending = [...t.page.state().lb.pre.values()];
+  assert.equal(pending.length, 2);
+  screen.dispose();
+  assert.ok(pending.every(img => img.src === ''), 'leaving the viewer stops pending downloads');
+  assert.equal(t.page.state(), null);
+  assert.equal(t.doc.listeners.keydown?.length || 0, 0);
+  assert.equal(t.page.openViewer(sample(3), {screen}), false);
+  const next = t.context.createScreenLifecycle(); next.poll = () => {};
+  await t.context.initGallery(next);
+  assert.equal(t.page.state().viewer, undefined);
+  assert.equal(t.page.state().items.length, 5);
+});
+
+test('the viewer: closing it unlinks its cleanup, an empty list and an open Gallery refuse, a missing file shows a note', async () => {
+  const t = await mountViewer();
+  assert.equal(t.page.openViewer([], {}), false);
+  const screen = t.context.createScreenLifecycle();
+  t.page.openViewer(sample(1), {screen, index: 99});
+  const lb = t.page.state().lb;
+  lb.media.fire('error');
+  assert.match(textOf(lb.stage), /not on disk/);
+  assert.equal(lb.prev.disabled, true);
+  assert.equal(lb.next.disabled, true);
+  assert.equal(t.page.handleKey(key(' ', {tagName: 'BUTTON'})), false, 'a focused button keeps Space');
+  t.page.handleKey(key('Escape'));
+  assert.equal(t.page.state(), null);
+  screen.dispose();  // the cleanup was unlinked: nothing runs twice
+  const gallery = await mount();
+  assert.equal(gallery.page.openViewer(sample(2), {screen: gallery.screen}), false);
+});
+
+test('the lightbox preloads 4 images before and after the open one, and stops the ones that leave the range', async () => {
+  const many = Array.from({length: 20}, (_, i) => item(i + 1));
+  const t = await mount({list: () => ({items: many, next_cursor: null, total: 20})});
+  const made = [];
+  t.context.Image = function () { this.complete = false; this._src = ''; made.push(this);
+    Object.defineProperty(this, 'src', {get: () => this._src, set: v => { this._src = v; }}); };
+  const live = () => made.filter(i => i._src).map(i => Number(i._src.split('/')[4])).sort((a, b) => a - b);
+  t.page.openLightbox(10);
+  assert.deepEqual(live(), [6, 7, 8, 9, 11, 12, 13, 14]);
+  // Next keeps the preload of the image it opens (11) loading, adds one at the far end and stops the one that fell out (6).
+  const before = made.length;
+  assert.equal(t.page.handleKey(key('ArrowRight')), true);
+  assert.deepEqual(live(), [7, 8, 9, 10, 11, 12, 13, 14, 15]);
+  assert.equal(made.length - before, 2);
+  const six = made.find(i => i._src === '' && i !== undefined);
+  assert.ok(six, 'the preload that left the range is stopped');
+  // Ten quick Nexts never leave more than 9 downloads running (8 around the image, and the image).
+  for (let n = 0; n < 10; n++) t.page.handleKey(key('ArrowRight'));
+  assert.ok(live().length <= 9, String(live()));
+  // The image that was on screen stops when the viewer moves on.
+  const shown = t.page.state().lb.media;
+  shown.complete = false;  // Still downloading.
+  t.page.handleKey(key('ArrowLeft'));
+  assert.equal(shown.src, '', 'the outgoing image download is stopped');
+  // Close stops what is still loading.
+  t.page.handleKey(key('Escape'));
+  assert.deepEqual(live(), []);
+});
+
+test('the bulk bar has one Like toggle and icon buttons for ZIP and Delete (review pins zKZKxvXO, XZ7kXqMG, lumaXqCJ)', async () => {
+  const t = await mount({'/api/gallery/like:POST': () => ({ok: true})});
+  const bar = t.doc.getElementById('gal-bar');
+  assert.equal(byKey(bar, 'bar:unlike'), null, 'no separate Unlike button');
+  const like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  assert.equal(like.attrs['aria-pressed'], 'false');
+  await t.page.bulkLike(true);
+  assert.equal(like.textContent, 'Unlike', 'all selected files are liked now');
+  assert.equal(like.attrs['aria-pressed'], 'true');
+  like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(t.calls.filter(c => c.url === '/api/gallery/like').at(-1).body, {ids: [1, 2], liked: false}, 'the toggle unlikes');
+  // A mixed selection offers Like.
+  await t.page.bulkLike(true);
+  t.page.select(3, 'toggle');
+  assert.equal(like.textContent, 'Like');
+  for (const [key, label] of [['bar:zip', 'Download ZIP'], ['bar:del', 'Delete']]) {
+    const b = byKey(bar, key);
+    assert.equal(b.textContent, '', `${label} shows only an icon`);
+    assert.equal(b.attrs['aria-label'], label);
+    assert.equal(b.title, label);
+  }
+  assert.ok(!/Favourite/.test(textOf(t.doc.body)), 'no Favourite text left');
+});
+
+test('the Download ZIP icon says why it is off past the limit and marks the preparing state', async () => {
+  const t = await mount();
+  const bar = t.doc.getElementById('gal-bar');
+  const zip = byKey(bar, 'bar:zip');
+  t.page.select(1, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'false');
+  const state = t.page.state();
+  state.busy = 'zip'; t.page.select(2, 'toggle');
+  assert.equal(zip.attrs['aria-busy'], 'true');
+  assert.equal(zip.attrs['aria-label'], 'Preparing ZIP…');
+  state.busy = null;
+  for (let i = 100; i < 600; i++) state.sel.add(i);
+  t.page.select(3, 'toggle');
+  assert.equal(zip.attrs['aria-disabled'], 'true');
+  assert.match(zip.title, /A ZIP takes at most \d+ files\./);
+});
+
+test('Unlike keeps keyboard focus until it can move to the remaining card or Gallery search', async () => {
+  const liked = [1, 2, 3].map(i => item(i, {liked: true}));
+  const t = await mount({list: () => ({items: liked, next_cursor: null, total: 3}), '/api/gallery/like:POST': () => ({ok: true})}, {hash: '#gallery?source=favourites'});
+  const bar = t.doc.getElementById('gal-bar'), like = byKey(bar, 'bar:like');
+  t.page.select(1, 'toggle'); t.page.select(2, 'toggle');
+  assert.equal(like.textContent, 'Unlike');
+  like.focus(); like.click(); like.click();
+  assert.ok(!like.disabled, 'native disabling drops focus before the response arrives');
+  assert.equal(like.attrs['aria-disabled'], 'true');
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.calls.filter(c => c.url === '/api/gallery/like').length, 1);
+  assert.deepEqual(t.page.state().items.map(i => i.id), [3]);
+  assert.equal(bar.hidden, true);
+  assert.equal(t.doc.activeElement, byKey(t.doc.body, 'open:3'));
+  t.page.select(3, 'toggle');
+  assert.equal(like.attrs['aria-disabled'], 'false');
+  like.focus(); like.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.doc.activeElement, t.doc.getElementById('gal-search'));
+});
+
+test('the viewer panel has icon buttons for Download and Delete, and Delete still deletes (review pins XZ7kXqMG, lumaXqCJ)', async () => {
+  const t = await mount({'/api/gallery/delete:POST': () => ({ok: true})});
+  t.page.openLightbox(1);
+  const panel = t.doc.body;
+  const dl = byKey(panel, 'act:dl'), del = byKey(panel, 'act:del');
+  for (const [b, label] of [[dl, 'Download'], [del, 'Delete']]) {
+    assert.ok(b, label);
+    assert.equal(b.textContent, '', `${label} shows only an icon`);
+    assert.equal(b.attrs['aria-label'], label);
+    assert.equal(b.title, label);
+  }
+  assert.match(del.className, /danger/);
+  del.click();
+  await new Promise(r => setTimeout(r, 0));
+  assert.equal(t.confirms.length, 1, 'Delete asks first');
+});
+
+test('the load error text keeps its fixed fallback and shows the API detail', async () => {
+  const FALLBACK = 'ControlPilot did not answer. Check the connection and try again.';
+  const t = await mount({list: () => ({items: [], next_cursor: null, total: 0})});
+  const shown = async error => { t.answers.list = () => { throw error; }; await t.page.load(false); return t.page.state(); };
+  for (const error of [new Error('<html>Bad Gateway</html>'), new Error(''), new TypeError('Failed to fetch')]) {
+    const s = await shown(error);
+    assert.equal(s.phase, 'error');
+    assert.equal(s.errorMsg, FALLBACK, error.message);
+  }
+  assert.equal((await shown(new Error('{"detail":"Disk is full."}'))).errorMsg, 'Disk is full.');
+  assert.equal((await shown(new Error('{"detail":[{"msg":"too long"},{"msg":"bad"}]}'))).errorMsg, 'too long bad');
+  assert.equal((await shown(new Error('{"detail":"The Gallery index is starting."}'))).phase, 'building');
+  t.screen.dispose();
 });

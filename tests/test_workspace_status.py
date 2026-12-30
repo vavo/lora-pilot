@@ -40,6 +40,34 @@ class DiagnosticsTests(unittest.TestCase):
             self.assertIsNone(diagnostics.installed_version({'kind': 'pip', 'python_bin': '/python', 'package': 'test'}))
             self.assertFalse(any('index' in str(call) or 'fetch' in str(call) for call in cmd.call_args_list))
 
+    def test_git_release_uses_the_nearest_tag_else_the_short_commit(self):
+        sha = 'ab12cd3' + 'e' * 33
+        replies = {'rev-parse': sha, 'describe': 'v0.26.1'}
+        run = lambda args: replies[args[3]]
+        with patch.object(diagnostics, 'command', side_effect=run):
+            self.assertEqual(diagnostics.git_release('/repo'), ('v0.26.1', sha))
+        replies['describe'] = ''  # no tags: git fails, command() answers ''
+        with patch.object(diagnostics, 'command', side_effect=run):
+            self.assertEqual(diagnostics.git_release('/repo'), ('ab12cd3', sha))
+        replies['describe'] = 'bad tag; rm'
+        with patch.object(diagnostics, 'command', side_effect=run):
+            self.assertEqual(diagnostics.git_release('/repo')[0], 'ab12cd3')
+
+    def test_git_release_with_failing_git_gives_nothing(self):
+        with patch('subprocess.run', side_effect=OSError):
+            self.assertEqual(diagnostics.git_release('/repo'), (None, None))
+
+    def test_git_release_against_a_real_repo_without_tags(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as repo:
+            git = ['git', '-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t']
+            subprocess.run(git + ['init', '-q'], check=True)
+            subprocess.run(git + ['commit', '-q', '--allow-empty', '-m', 'x'], check=True)
+            label, commit = diagnostics.git_release(repo)
+            self.assertEqual(label, commit[:7])
+            subprocess.run(git + ['tag', '-a', 'v1.2.3', '-m', 'v'], check=True)
+            self.assertEqual(diagnostics.git_release(repo)[0], 'v1.2.3')
+
     def test_stopped_service_status_is_read_even_when_supervisor_returns_nonzero(self):
         with patch('subprocess.run', return_value=Mock(returncode=3, stdout='comfy STOPPED\n')):
             self.assertEqual(diagnostics.command(['supervisorctl', 'status'], status=True), 'comfy STOPPED')

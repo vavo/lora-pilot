@@ -9,6 +9,7 @@ window.initServices = async function (screen = window.createScreenLifecycle()) {
   serviceActions.clear();
   serviceAutostartPending.clear();
   serviceLogOpen.clear();
+  pendingServiceFocus = null;
   screen.onCleanup(() => {
     for (const name of Object.keys(serviceUpdatePollers)) stopServiceUpdatePolling(name);
   });
@@ -20,18 +21,32 @@ const serviceUpdateStatuses = {};
 const serviceActions = new Set();
 const serviceAutostartPending = new Set();
 const serviceLogOpen = new Map();
+let pendingServiceFocus = null;
 
 const SERVICE_GROUPS = [
   { key: "training", cls: "cat-train", title: "Training", text: "Tools that teach a model your subject from your images.", icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>' },
   { key: "inference", cls: "cat-infer", title: "Inference", text: "Tools that make images from a prompt.", icon: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>' },
   { key: "tools", cls: "cat-tool", title: "Tools", text: "Helpers for your files and code.", icon: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>' },
+  { key: "optional", cls: "cat-tool", title: "Optional", text: "Extra tools you can leave alone. VS Code installs on demand into your workspace.", icon: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>' },
 ];
+const OPTIONAL_SERVICES = new Set(["code-server", "copilot", "invoke"]);
+const serviceGroupOf = svc => SERVICE_GROUPS.find(group => group.key === (OPTIONAL_SERVICES.has(svc.name) ? "optional" : svc.definition?.category));
+const SERVICE_ICONS = {
+  start: '<polygon points="5 3 19 12 5 21 5 3"/>',
+  restart: '<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
+  stop: '<rect x="4" y="4" width="16" height="16" rx="2"/>',
+  open: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
+  tensorboard: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+};
+function serviceIconButton(kind, label, attrs = "") {
+  return `<button class="btn icon" type="button" aria-label="${label}" title="${label}" ${attrs}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SERVICE_ICONS[kind]}</svg></button>`;
+}
 const SERVICE_TIPS = {
   controlpilot: "This panel itself. It is always on, because stopping it would lock you out.",
   kohya: "A LoRA trainer with all its settings visible. Guided training in LoRA Pilot uses it for you, so you only open this to tune things by hand.",
   "ai-toolkit": "A second trainer. Pick it when you want to train a Flux or other newer model that Kohya handles less well.",
   diffpipe: "A trainer for very large models, including video. You rarely need it for a first LoRA.",
-  comfy: "The engine behind Generate and LoRA tests. Open it to build your own node graphs. While it is on, it holds part of the GPU.",
+  comfy: "The engine behind Generate and LoRA tests. Open it to build your own node graphs.",
   invoke: "A different image generator with a canvas for painting over and fixing parts of a picture.",
   jupyter: "A file browser, terminal and notebooks on your box. Useful for moving files or running a script.",
   "code-server": "VS Code in your browser, to edit captions, configs and scripts right on the box.",
@@ -77,16 +92,16 @@ function serviceRowHTML(svc, group) {
   const desc = missing ? "Optional download, about 235 MB. It stays in your workspace. Installing does not start the editor." : info.description;
   const buttons = [];
   if (missing && info.capabilities?.install) buttons.push(`<button class="btn primary" type="button" id="svc-install-${domId}" data-install ${installing ? "disabled" : ""}>${installing ? "Installing…" : "Install VS Code"}</button>`);
-  if (!missing && !running && !starting && !stopping && !error) buttons.push(`<button class="btn primary" type="button" data-action="start" ${busy ? "disabled" : ""}>Start</button>`);
-  if (running || error) buttons.push(`<button class="btn" type="button" data-action="restart" ${busy ? "disabled" : ""}>Restart</button>`);
-  if (running || starting) buttons.push(`<button class="btn" type="button" data-action="stop" ${busy ? "disabled" : ""}>Stop</button>`);
-  if (url) buttons.push(`<a class="btn" href="${serviceEscape(url)}" target="_blank" rel="noopener noreferrer">Open full tool</a>`);
-  if (tbSource) buttons.push(`<button class="btn" type="button" data-tensorboard>Open TensorBoard</button>`);
+  if (!missing && !running && !starting && !stopping && !error) buttons.push(serviceIconButton("start", "Start", `data-action="start" ${busy ? "disabled" : ""}`));
+  if (running || error) buttons.push(serviceIconButton("restart", "Restart", `data-action="restart" ${busy ? "disabled" : ""}`));
+  if (running || starting) buttons.push(serviceIconButton("stop", "Stop", `data-action="stop" ${busy ? "disabled" : ""}`));
+  if (url) buttons.push(`<a class="btn icon" href="${serviceEscape(url)}" target="_blank" rel="noopener noreferrer" aria-label="Open full tool" title="Open full tool"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SERVICE_ICONS.open}</svg></a>`);
+  if (tbSource) buttons.push(serviceIconButton("tensorboard", "Open TensorBoard", "data-tensorboard"));
   const autoOff = missing || typeof svc.autostart !== "boolean" || serviceAutostartPending.has(svc.name);
-  const gpu = svc.name === "comfy" && running ? `<p class="svc-desc">Holds part of the GPU while it runs.</p>` : "";
+  const name = url ? `<a class="svc-open" href="${serviceEscape(url)}" target="_blank" rel="noopener"><strong>${serviceEscape(info.label)}</strong></a>` : `<strong>${serviceEscape(info.label)}</strong>`;
   return `<div class="svc ${group.cls}${error ? " is-err" : ""}" data-service="${serviceEscape(svc.name)}">
-    <div><div class="svc-name"><span class="cico" title="${group.title}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg></span><strong>${serviceEscape(info.label)}</strong>${tip}${state}</div>
-      <p class="svc-desc">${serviceEscape(desc)}</p>${gpu}${error ? '<p class="svc-err">Stopped with an error. Restart usually fixes it. The log says why.</p>' : ""}
+    <div><div class="svc-name"><span class="cico" title="${group.title}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg></span>${name}${tip}${state}</div>
+      <p class="svc-desc">${serviceEscape(desc)}</p>${error ? '<p class="svc-err">Stopped with an error. Restart usually fixes it. The log says why.</p>' : ""}
       ${tbSource ? `<span class="svc-tb-status" id="svc-tensorboard-status-${domId}"></span>` : ""}</div>
     <div class="svc-actions">${buttons.join("")}</div>
     ${missing ? "" : `<div class="svc-meta"><div class="svc-ver"><span class="svc-vl">Version${serviceTip(`tip-ver-${domId}`, "Version", SERVICE_VERSION_TIP)}</span><span id="svc-version-${domId}">Checking…</span><span class="svc-desc" id="svc-detail-${domId}"></span><span class="svc-pill is-hidden" id="svc-available-${domId}"></span><button class="btn is-hidden" id="svc-update-${domId}" type="button" data-update>Update</button></div>
@@ -107,15 +122,15 @@ function updateServiceCount() {
 function renderServices() {
   const root = document.getElementById("svc-groups");
   if (!root) return;
-  // Only another training process blocks a guided run; a running ComfyUI shares the GPU (gpu_guard warnings).
-  const comfyRunning = servicesData.some(svc => svc.name === "comfy" && stateBadge(svc).raw === "RUNNING");
+  const focused = document.activeElement?.closest?.("[data-service]") && document.activeElement.closest("button[data-action], button[data-tensorboard]");
+  if (focused) pendingServiceFocus = [focused.closest("[data-service]").dataset.service, focused.dataset.action ? `[data-action="${focused.dataset.action}"]` : "[data-tensorboard]"];
   const panel = servicesData.find(svc => !svc.definition?.category);
   const sections = SERVICE_GROUPS.map(group => {
-    const rows = servicesData.filter(svc => svc.definition?.category === group.key);
+    const rows = servicesData.filter(svc => serviceGroupOf(svc) === group);
     if (!rows.length) return "";
-    return `<div class="svc-sec ${group.cls}"><h2><span class="cico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg></span>${group.title}</h2><p>${group.text}</p></div><div class="svc-card">${rows.map(svc => serviceRowHTML(svc, group)).join("")}</div>`;
+    return `<div class="svc-sec ${group.cls}"><h2><span class="cico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg></span>${group.title}${serviceTip(`tip-group-${group.key}`, group.title, group.text)}</h2></div><div class="svc-card">${rows.map(svc => serviceRowHTML(svc, group)).join("")}</div>`;
   }).join("");
-  root.innerHTML = `${comfyRunning ? '<div class="svc-note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/></svg><div><b>ComfyUI is running and holds part of the GPU.</b> Training still starts and shares the GPU with it. If a run stops for lack of GPU memory, stop ComfyUI and repeat the run.</div></div>' : ""}${panel ? `<div class="svc-card">${serviceRowHTML(panel, null)}</div>` : ""}${sections}`;
+  root.innerHTML = `${panel ? `<div class="svc-card">${serviceRowHTML(panel, null)}</div>` : ""}${sections}`;
   root.querySelectorAll("[data-service]").forEach(row => {
     const name = row.dataset.service;
     row.querySelectorAll("[data-action]").forEach(button => button.onclick = () => serviceAction(name, button.dataset.action));
@@ -126,7 +141,7 @@ function renderServices() {
     const toggle = row.querySelector(".svc-switch");
     if (toggle) toggle.onchange = event => toggleServiceAutostart(name, event.target);
     const tb = row.querySelector("[data-tensorboard]");
-    if (tb) { tb.onclick = () => openServiceTensorBoard(name); refreshServiceTensorBoardStatus(name).catch(() => {}); }
+    if (tb) { tb.onclick = () => openServiceTensorBoard(name) }
     const full = row.querySelector("[data-fulllog]");
     if (full) full.onclick = () => viewServiceLog(name);
     const log = row.querySelector("details[data-log]");
@@ -143,6 +158,13 @@ function renderServices() {
     if (serviceUpdateStatuses[svc.name]) renderServiceUpdateStatus(svc.name, serviceUpdateStatuses[svc.name]);
   });
   updateServiceCount();
+  if (pendingServiceFocus) {
+    // The busy render disables the button, so keep the key until the action ends and the button is enabled again.
+    const [name, selector] = pendingServiceFocus;
+    const target = root.querySelector?.(`[data-service="${CSS.escape(name)}"] ${selector}`);
+    if (target && !target.disabled) { target.focus(); pendingServiceFocus = null; }
+    else if (!serviceActions.has(name)) pendingServiceFocus = null;
+  }
 }
 
 async function loadServiceLogPreview(name, scope) {
@@ -184,6 +206,7 @@ function renderServiceVersion(name, info) {
   updateServiceCount();
   if (!versionEl || info === undefined) return;
   versionEl.textContent = info?.installed || "Version unknown";
+  if (info?.commit) versionEl.title = `Commit ${info.commit}`; else versionEl.removeAttribute?.("title");
   versionEl.classList.toggle("mono", !!info?.installed);
   if (detailEl) detailEl.textContent = !canUpdate && info?.detail ? `· ${info.detail}` : "";
   if (pillEl) {
@@ -463,27 +486,6 @@ window.openServiceTensorBoard = async function (name) {
   } catch (e) {
     if (!screen.active) return;
     setStatus(`TensorBoard: ${e.message || e}`);
-  }
-};
-
-window.refreshServiceTensorBoardStatus = async function (name) {
-  const screen = servicesScreen;
-  if (!screen?.active) return;
-  const source = serviceTensorBoardSource(name);
-  if (!source) return;
-  const domId = serviceDomId(name);
-  const statusEl = document.getElementById(`svc-tensorboard-status-${domId}`);
-  if (!statusEl) return;
-  try {
-    const tb = await window.getTensorBoardSourceStatus(source, { force: false, screen });
-    if (tb && tb.ready) {
-      statusEl.textContent = `TensorBoard: ${tb.reason}`;
-      return;
-    }
-    statusEl.textContent = `TensorBoard: ${tb && tb.reason ? tb.reason : "No data yet"}`;
-  } catch (e) {
-    if (!screen.active) return;
-    statusEl.textContent = "TensorBoard: unavailable";
   }
 };
 

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const H = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = H.useTestClock(test);
 const {settle, pending, answer, item} = H;
 const A = 'a'.repeat(32), B_ = 'b'.repeat(32), JOB = 'c'.repeat(32), JOB2 = 'd'.repeat(32);
 const booted = [];
@@ -112,13 +113,13 @@ test('a late job answer for another job or LoRA is dropped', async () => {
   B.screen.dispose();
   const B2 = boot();
   await open(B2, job('generating', {made: 2, approved: true, busy: 2}));
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   const poll = pending(B2.calls, `/api/dataset-builder/jobs/${JOB}`)[0];
   assert.ok(poll);
   answer(poll, job('generating', {made: 5, approved: true, busy: 5, id: JOB2}));
   await settle();
   assert.match(text(B2), /2 made/); assert.doesNotMatch(text(B2), /5 made/);
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B2.calls, `/api/dataset-builder/jobs/${JOB}`)[0], job('generating', {made: 5, approved: true, busy: 5, lora: B_}));
   await settle();
   assert.doesNotMatch(text(B2), /5 made/);
@@ -127,7 +128,7 @@ test('a late job answer for another job or LoRA is dropped', async () => {
 test('an answer for LoRA A that arrives after LoRA B opens writes nothing into B', async () => {
   const B = boot();
   await open(B, job('generating', {made: 2, approved: true, busy: 2}));
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   const late = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0];
   await open(B, job('trial_review', {made: 3, approved: false, count: 6, id: JOB2, lora: B_}), B_);
   answer(late, job('generating', {made: 5, approved: true, busy: 5}));
@@ -141,7 +142,7 @@ test('focus stays on Pause or Resume and on the same tile after a re-render', as
   await open(B, job('generating', {made: 2, approved: true, busy: 2}));
   const pause = byFocus(B, 'pause-resume');
   assert.ok(pause); pause.focus();
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0], job('generating', {made: 3, approved: true, busy: 3}));
   await settle();
   const again = byFocus(B, 'pause-resume');
@@ -149,7 +150,7 @@ test('focus stays on Pause or Resume and on the same tile after a re-render', as
   assert.equal(B.ctx.document.activeElement, again);
   // Same tile control after a re-render.
   const keep = byFocus(B, 'keep:1'); keep.focus();
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0], job('generating', {made: 4, approved: true, busy: 4}));
   await settle();
   assert.equal(B.ctx.document.activeElement, byFocus(B, 'keep:1'));
@@ -160,14 +161,14 @@ test('after failed polls the old progress is marked as old', async () => {
   await open(B, job('generating', {made: 2, approved: true, busy: 2}));
   assert.doesNotMatch(text(B), /may be old/);
   for (let i = 0; i < 3; i++) {
-    await new Promise(r => setTimeout(r, i ? 3100 : 3100)); await settle();
+    clock.tick(3100); await settle();
     const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0];
     if (c) { c.done = true; c.reject(new Error('offline')); }
     await settle();
     if (i == 0) assert.doesNotMatch(text(B), /Making 12/);
   }
   const was = Date.now; Date.now = () => was() + 20000;
-  try { await new Promise(r => setTimeout(r, 3100)); await settle(); const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0]; if (c) { c.done = true; c.reject(new Error('offline')); } await settle(); } finally { Date.now = was; }
+  try { clock.tick(3100); await settle(); const c = pending(B.calls, `/api/dataset-builder/jobs/${JOB}`)[0]; if (c) { c.done = true; c.reject(new Error('offline')); } await settle(); } finally { Date.now = was; }
   assert.match(text(B), /may be old/);
   assert.match(text(B), /Trying again/);
 });

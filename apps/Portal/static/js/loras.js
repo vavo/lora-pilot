@@ -1,4 +1,5 @@
 (() => {
+  const {h, errorText} = window.dom;
   // LoRAs section (v6): the list of trained and downloaded LoRAs, and the router for #loras/new and #loras/<id>/<stage>.
   // The LoRA page and New LoRA live in lora-page.js; this file shares its helpers, rename, download and delete with it.
   let L = null;
@@ -7,7 +8,7 @@
 
   // ---- Pure helpers (exported for tests as window.lorasLogic) ----
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const FAMILY_LABELS = {sdxl: "SDXL", sd15: "SD 1.5", flux1: "FLUX.1", sd35_medium: "SD 3.5 Medium", sd35_large: "SD 3.5 Large", anima: "Anima", lumina2: "Lumina-Image 2.0", hunyuan_image21: "HunyuanImage 2.1"};
+  const FAMILY_LABELS = {sdxl: "SDXL", sd15: "SD 1.5", flux1: "FLUX.1", flux2: "FLUX.2", sd35_medium: "SD 3.5 Medium", sd35_large: "SD 3.5 Large", anima: "Anima", lumina2: "Lumina-Image 2.0", hunyuan_image21: "HunyuanImage 2.1"};
   const familyLabel = lora => lora.family ? FAMILY_LABELS[lora.family] || lora.family : "";
   function metaParts(lora) {
     const parts = [];
@@ -41,27 +42,9 @@
       canDelete: !!usage && !blockers.length && !unchecked,
     };
   }
-  function errorText(error) {
-    const text = String(error?.message || error);
-    try { const d = JSON.parse(text).detail; if (typeof d === "string") return d; if (Array.isArray(d)) return d.map(x => x.msg || x).join(" "); } catch (e) { /* plain text */ }
-    return text;
-  }
   window.lorasLogic = {metaParts, groupLoras, deletePlan, canGenerate, hasFile, familyLabel, errorText};
 
   // ---- DOM helpers ----
-  function h(tag, props = {}, ...kids) {
-    const el = document.createElement(tag);
-    for (const [name, value] of Object.entries(props)) {
-      if (value == null || value === false) continue;
-      if (name === "class") el.className = value;
-      else if (name === "text") el.textContent = value;
-      else if (name === "on") for (const [event, fn] of Object.entries(value)) el.addEventListener(event, fn);
-      else if (["type", "href", "disabled", "hidden", "title", "value", "id", "download"].includes(name)) el[name] = value;
-      else el.setAttribute(name, value === true ? "" : String(value));
-    }
-    for (const kid of kids.flat()) if (kid != null) el.append(kid);
-    return el;
-  }
   const svg = path => { const s = h("span", {class: "lp-ico", "aria-hidden": "true"}); s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`; return s; };
   const ICON = {
     more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',

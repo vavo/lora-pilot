@@ -6,10 +6,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
-from test_dataset_builder import DatasetBuilderTests as Base, photo_bytes  # noqa: E402
+from test_dataset_builder import DatasetBuilderFixture, photo_bytes  # noqa: E402
 
 
-class Vavo3(Base):
+class Vavo3(DatasetBuilderFixture):
     def post_job(self, name='character'):
         return self.client.post('/api/dataset-builder/jobs', data={'spec': json.dumps(dict(name=name, trigger='ohwx', source='photo', count=4))},
                                 files={'photo': ('p.jpg', photo_bytes(), 'image/jpeg')})
@@ -71,7 +71,5 @@ class Vavo3(Base):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertNotEqual(self.builder.read(job['id'])['status'], 'failed')
 
-
-del Base
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,1 @@
+- ControlPilot: the Services code (Supervisor control, autostart, service updates and versions) and the 8 `/api/services` routes moved from `app.py` to `services/supervisor.py`. The Services page works as before.

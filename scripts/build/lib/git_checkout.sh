@@ -32,6 +32,12 @@ if [[ ! -d "${dest_dir}/.git" ]]; then
   git clone "${clone_args[@]}" "${repo_url}" "${dest_dir}"
 fi
 
+# A shallow clone keeps no tag refs, so fetch the tag itself. The UI shows the nearest tag as the version.
+if [[ ! "${ref}" =~ ^[0-9a-f]{7,40}$ ]] \
+  && ! git -C "${dest_dir}" rev-parse -q --verify "refs/tags/${ref}" >/dev/null 2>&1; then
+  git -C "${dest_dir}" fetch --depth 1 origin "refs/tags/${ref}:refs/tags/${ref}" >/dev/null 2>&1 || true
+fi
+
 if git -C "${dest_dir}" rev-parse -q --verify "${ref}^{commit}" >/dev/null 2>&1; then
   git -C "${dest_dir}" checkout "${ref}"
 else

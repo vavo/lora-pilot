@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
-from . import gpu_guard
+from . import gpu_guard, tagpilot_local
 from .comfy_queue import queue_jobs
 from .training_timing import timing
 from .guided_training import GuidedTraining, TrainingRequest, FAMILY_NOTES
@@ -165,6 +165,27 @@ def create_router(workspace, models, resolve_dataset, resolve_config, model_name
             raise HTTPException(400, 'Unknown training model family')
         return {'models': [{key: value for key, value in item.items() if key != 'path'}
                            for item in recipe.base_models(family)]}
+
+    @router.get('/model-requirements')
+    def model_requirements(family: str = 'sdxl', base_model: str = ''):
+        if family not in FAMILY_NOTES:
+            raise HTTPException(400, 'Unknown training model family')
+        checks = recipe.requirements(dict(family=family, base_model=base_model, profile='regular'))
+        catalog = {entry.name: entry for entry in model_entries()}
+        rows = []
+        seen = set()
+        for item in checks['items']:
+            if item['value'] and item['value'] in seen:
+                continue
+            seen.add(item['value'])
+            entry = catalog.get(item['model_name'])
+            rows.append(dict(key=item['key'], id=item['model_name'], installed=item['exists'],
+                             size_bytes=entry.expected_size_bytes if entry else None))
+        captioner = catalog.get('dataset-local-captioner')
+        rows.append(dict(key='captioner', id='dataset-local-captioner',
+                         installed=tagpilot_local.model_ready(recipe.models / 'text_encoders' / tagpilot_local.MODEL_NAME),
+                         size_bytes=captioner.expected_size_bytes if captioner else None))
+        return {'items': rows}
 
     @router.post('/preflight')
     def preflight(req: TrainingRequest):

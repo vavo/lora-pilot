@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from tests.test_dataset_images_api import DatasetImagesApiTests as Base, png_bytes, portal_app
+from tests.test_dataset_images_api import DatasetImagesFixture, png_bytes, portal_app
 
 
 def fmt(format, **kw):
@@ -21,7 +21,7 @@ def mpo():
     return buf.getvalue()
 
 
-class Round2(Base):
+class Round2(DatasetImagesFixture):
     def test_mpo_named_jpg_is_accepted(self):
         data = mpo()
         with Image.open(io.BytesIO(data)) as im:
@@ -74,7 +74,5 @@ class Round2(Base):
         saved = (self.ds / 'n.png').exists()
         self.assertFalse(saved and res.status_code == 500, 'the file is saved but the answer is 500')
 
-
-del Base
 if __name__ == '__main__':
     unittest.main()

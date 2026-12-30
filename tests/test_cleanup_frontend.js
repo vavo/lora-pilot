@@ -15,7 +15,7 @@ function setup(answer) {
     loadSection: name => { calls.push(['section', name]); return Promise.resolve(true); }};
   const location = {hash: '#datasets'};
   vm.runInNewContext(file('js/lora-flow-logic.js'), {window});
-  vm.runInNewContext(file('js/loras.js'), {window, document: {}, setTimeout, CSS: {escape: s => s}, location, history: {replaceState() {}}, formatBytes: window.formatBytes});
+  vm.runInNewContext(file('js/dom.js') + '\n' + file('js/loras.js'), {window, document: {}, setTimeout, CSS: {escape: s => s}, location, history: {replaceState() {}}, formatBytes: window.formatBytes});
   return {window, calls, location};
 }
 const lora = extra => ({id: A, name: 'Red robot', source: 'trained', status: 'ready', dataset: '1_red', runs: [RUN], ...extra});
@@ -95,7 +95,7 @@ test('a failed read while the LoRAs page is open shows the error on that list, a
     addEventListener() {}, removeEventListener() {}, loadSection: () => assert.fail('the open section must not reload'),
     createScreenLifecycle: () => ({active: true, onCleanup() {}, poll() {}, json: async () => window.fetchJson()})};
   vm.runInNewContext(file('js/lora-flow-logic.js'), {window});
-  vm.runInNewContext(file('js/loras.js'), {window, document, setTimeout, CSS: {escape: s => s}, location, history: {replaceState() {}}, formatBytes: window.formatBytes});
+  vm.runInNewContext(file('js/dom.js') + '\n' + file('js/loras.js'), {window, document, setTimeout, CSS: {escape: s => s}, location, history: {replaceState() {}}, formatBytes: window.formatBytes});
   await window.initLoras(window.createScreenLifecycle());
   answer = new Error('Records are locked');
   await window.lorasTrain({runId: RUN});

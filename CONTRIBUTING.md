@@ -53,6 +53,8 @@ For UI changes, inspect the rendered page at desktop and mobile widths when poss
 
 ## Pull requests
 
+Add a changelog entry for a user-visible change as a new file in `changelog.d/`, named after your branch (`fix/x` becomes `changelog.d/fix-x.md`). Do not edit `CHANGELOG` itself: CI fails a pull request that adds a line under Unreleased there. The release step folds the files into `CHANGELOG`. See [`changelog.d/README.md`](changelog.d/README.md).
+
 Keep each pull request narrow enough to review. Include:
 
 - the user-visible result and affected files;

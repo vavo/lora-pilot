@@ -40,7 +40,9 @@ def _new_id():
 
 
 def _is_str(value, maximum, minimum=0):
-    return isinstance(value, str) and minimum <= len(value) <= maximum
+    # A lone surrogate (half an emoji) can't be saved as UTF-8: refuse it here, not with a 500 on write.
+    return (isinstance(value, str) and minimum <= len(value) <= maximum
+            and not re.search('[\ud800-\udfff]', value))
 
 
 def _is_num(value):

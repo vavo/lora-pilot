@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const {document} = require(path.resolve(__dirname, 'runs_stage_fake_dom.js'));
-const {settle, pending, answer} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const {settle, pending, answer, useTestClock} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+useTestClock(test);
 const src = p => fs.readFileSync(path.resolve(__dirname, '..', 'apps/Portal/static', p), 'utf8');
 const JOB = 'c'.repeat(32);
 const booted = [];
@@ -21,7 +22,7 @@ function boot() {
     const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body || null;
     calls.push({url, method: opts.method || 'GET', body, resolve, reject, signal: opts.signal});
   });
-  ctx.mountTagpilot = (screen, o) => tp.push(o);
+  ctx.mountTagpilot = (screen, o) => { tp.push(o); return {embed: true, unsaved: () => 0}; };
   ctx.lorasOpen = hash => opened.push([hash, ctx.pendingNewLoraDataset]);
   ctx.lorasTrain = o => opened.push(['train', o.dataset]);
   vm.createContext(ctx);
@@ -155,9 +156,9 @@ test('rename failing then Save again sends a second PATCH (busy flag is released
   find(B, n => n.id === 'dp-more').click(); await settle();
   find(B, n => n.getAttribute?.('role') === 'menuitem' && /Rename/.test(n.textContent)).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; p.done = true; p.reject(new Error('exists')); await settle();
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 1);
 });
 
@@ -166,7 +167,7 @@ test('rename to a name the page cannot open (new_path "/x/a b/") shows an error 
   find(B, n => n.id === 'dp-more').click(); await settle();
   find(B, n => n.getAttribute?.('role') === 'menuitem' && /Rename/.test(n.textContent)).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   answer(pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0], {new_path: '/w/datasets/..'}); await settle();
   assert.deepEqual(B.went, []); assert.match(text(B), /new name was not sent back/);
 });

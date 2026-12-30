@@ -4,6 +4,8 @@
 .jobs-tray h4 { display:flex; align-items:center; margin:0; padding:8px 10px 4px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); font-weight:600; }
 .jobs-tray h4 button, .jobs-tray-foot button { margin-left:auto; padding:0 2px; border:0; background:none; color:var(--muted); font-size:12px; font-weight:500; letter-spacing:0; text-transform:none; cursor:pointer; }
 .jobs-tray h4 button:hover, .jobs-tray-foot button:hover { color:var(--text); }
+.jobs-tray-foot .jobs-tray-link { display:inline-flex; align-items:center; gap:6px; flex:none; padding:4px 10px; border:1px solid var(--line); border-radius:var(--r); background:var(--card); color:var(--text); font-weight:600; }
+.jobs-tray-foot .jobs-tray-link:hover { background:var(--hover); }
 .jobs-tray-message { margin:4px 6px; padding:8px 10px; border-radius:var(--r); background:var(--warn-bg); color:var(--warn-ink); font-size:12px; }
 .jobs-tray-empty { margin:0; padding:14px 10px; color:var(--muted); text-align:center; }
 .job { position:relative; border-radius:var(--r); }

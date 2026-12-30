@@ -651,7 +651,7 @@ protection:
 - [ ] All tests pass
 - [ ] Documentation updated
 - [ ] Version bumped
-- [ ] Changelog updated
+- [ ] `changelog.d/` folded into CHANGELOG (`python3 apps/Portal/services/changelog.py release "<version> (<date>)"`)
 - [ ] Release notes written
 - [ ] Tag created
 - [ ] Release published

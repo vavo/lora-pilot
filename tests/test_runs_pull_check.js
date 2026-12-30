@@ -1,8 +1,9 @@
-// The Runs stage check of the base model download (lora-page.js trainStage, lora-flow-logic.js checkCards).
+// The Runs stage check of the base model download (lora-train-stage.js trainStage, lora-flow-logic.js checkCards).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const H = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = H.useTestClock(test);
 const {settle, pending, answer, item} = H;
 const A = 'a'.repeat(32);
 const booted = [];
@@ -32,11 +33,11 @@ test('the Runs check draws at once, then shows the pull and its percent; when th
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'running', progress_pct: 30}]}); await settle();
   assert.match(text(B), /Downloading the base model/); assert.match(text(B), /30%/);
   // The poll shows the new percent.
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'running', progress_pct: 60}]}); await settle();
   assert.match(text(B), /60%/);
   // The pull ends: bases and the checks are read again.
-  await new Promise(r => setTimeout(r, 3100)); await settle();
+  clock.tick(3100); await settle();
   answer(pending(B.calls, '/api/models/pulls')[0], {jobs: [{name: 'base-a', state: 'done', progress_pct: 100}]}); await settle();
   answer(pending(B.calls, '/api/training/base-models')[0], {models: on}); await settle();
   answer(pending(B.calls, '/api/training/preflight', 'POST')[0], pf); await settle();
@@ -65,4 +66,19 @@ test('a pull answer for an old base model, or after a preflight error, shows not
   pending(C.calls, '/api/training/preflight', 'POST')[0].reject(new Error('gpu down')); await settle();
   assert.doesNotMatch(text(C), /Downloading/);
   assert.equal(pending(C.calls, '/api/models/pulls').length, 0, 'no pulls read after a preflight error');
+});
+
+test('Runs downloads the missing VAE and rechecks before unlocking Start', async () => {
+  const B = await open();
+  const id = 'sdxl-base-0.9vae';
+  answer(pending(B.calls, '/api/training/preflight')[0], {missing: [{model_name: id, key: 'vae'}]});
+  await settle();
+  assert.equal(H.startButton(B).disabled, true);
+  B.root.find(n => n.textContent === 'Download ' + id).click(); await settle();
+  answer(pending(B.calls, '/api/models/' + id + '/pull/start', 'POST')[0], {state: 'done'});
+  await settle();
+  answer(pending(B.calls, '/api/training/base-models')[0], {models: on}); await settle();
+  answer(pending(B.calls, '/api/training/preflight')[0], pf); await settle();
+  assert.equal(H.startButton(B).disabled, false);
+  assert.doesNotMatch(text(B), /Download sdxl-base-0.9vae/);
 });

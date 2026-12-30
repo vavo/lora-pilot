@@ -57,7 +57,7 @@ class Element {
       AbortController, URL, Option: class { constructor(text, value) { this.text = text; this.value = value; } }, location: { origin: 'http://localhost', hash: '#settings/access' },
       fetchJson: async (url, options) => {
         if (!options?.method) return url === '/api/tagpilot/providers' ? {providers: [{id: 'openai', configured: true}, {id: 'gemini', configured: false}]}
-          : url === '/api/settings' ? {theme: 'light', comfy_access: {}, starting_base_model: 'gone-model'}
+          : url === '/api/settings' ? {theme: 'light', comfy_access: {}, starting_base_model: 'gone-model', jupyter_token_set: true}
           : url === '/api/generate/options' ? (failure ? {} : {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL v5', installed: true}]}]}) : {set: true};
         requests.push([url, JSON.parse(options.body)]);
         if (url === failure) throw new Error('{"detail":"Service unavailable"}');
@@ -80,7 +80,33 @@ class Element {
     assert.equal(get('settings-hf-token').value, '');
     assert.equal(get('settings-notifications-bubble').checked, true);
     assert.equal(get('settings-copilot-bubble').checked, true);
-    assert.match(get('settings-hf-status').textContent, /saved/i);
+    assert.equal(get('settings-hf-saved').textContent, 'Token saved');
+    assert.equal(get('settings-hf-token').placeholder, '**********');
+    assert.equal(get('settings-prov-openai-input').placeholder, '**********');
+    // Saving the mask itself sends nothing, so it cannot overwrite the saved token.
+    const before = requests.length;
+    get('settings-hf-token').value = '**********';
+    await get('settings-hf-save').events.click();
+    assert.equal(requests.length, before);
+    assert.equal(get('settings-hf-token').value, '');
+    // Save with an empty field while the mask shows sends nothing.
+    get('settings-hf-token').value = '';
+    await get('settings-hf-save').events.click();
+    assert.equal(requests.length, before);
+    // The confirmation survives the refresh that follows a save.
+    get('settings-hf-token').value = 'new-token';
+    await get('settings-hf-save').events.click();
+    assert.equal(get('settings-hf-status').textContent, 'HF_TOKEN saved.');
+    // Jupyter: the mask placeholder shows; an empty field or the mask sends no token; Clear sends an empty one.
+    assert.equal(get('settings-jupyter-token').placeholder, '**********');
+    await get('settings-jupyter-save').events.click();
+    assert.equal('token' in requests.at(-1)[1], false);
+    get('settings-jupyter-token').value = '**********';
+    await get('settings-jupyter-save').events.click();
+    assert.equal('token' in requests.at(-1)[1], false);
+    assert.match(get('settings-jupyter-status').textContent, /saved/);
+    await get('settings-jupyter-clear').events.click();
+    assert.equal(requests.at(-1)[1].token, '');
     // Captioning key rows show Set / Not set from the providers endpoint.
     assert.equal(get('settings-prov-openai-state').textContent, 'Set');
     assert.equal(get('settings-prov-gemini-state').textContent, 'Not set');
@@ -149,6 +175,17 @@ class Element {
 })().catch(error => { console.error(error); process.exitCode = 1; });
 '''
         subprocess.run(['node', '-e', script], cwd=ROOT, check=True)
+
+    def test_notes_do_not_repeat_their_tooltips(self):
+        html = (ROOT / 'apps/Portal/static/views/settings.html').read_text()
+        self.assertNotIn('Auto uses the deployment override when set. Otherwise, a RunPod network volume', html)
+        self.assertNotIn('Set a ControlPilot password first. Applying a change restarts ComfyUI', html)
+        shutdown = html.split('id="tip-shutdown-mode"', 1)[1].split('</span>', 1)[0]
+        self.assertIn('deployment override', shutdown)
+        self.assertIn('RUNPOD_API_KEY', shutdown)
+        comfy = html.split('id="tip-comfy"', 1)[1].split('</span>', 1)[0]
+        self.assertIn('Set a ControlPilot password first', comfy)
+        self.assertIn('direct ComfyUI port', comfy)
 
     @unittest.skipUnless(shutil.which('node'), 'Node.js is required')
     def test_spending_tab_retries_after_a_failed_request(self):

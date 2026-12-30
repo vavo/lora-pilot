@@ -119,11 +119,10 @@ function dashboardHub({models, lastModels = null, runs, gallery, jobs = [], imag
     : `${total} run${total > 1 ? "s" : ""}${runs.active_id ? " · 1 training" : ""}${succeeded ? ` · ${succeeded} succeeded` : ""}`;
 
   return {
-    intro: fresh ? "Welcome. Nothing works without a base model, so start by getting one." : "Your GPU box at a glance, and where to go next.",
     start,
     order: fresh ? ["models", "generate", "train", "gallery"] : ["generate", "train", "gallery", "models"],
     generate: {state: generateState, cta: "Open Generate", primary: primary === "generate"},
-    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open LoRAs", primary: primary === "train"},
+    train: {state: trainState, cta: total === 0 ? "Train a LoRA" : "Open Training", primary: primary === "train"},
     gallery: {state: Number.isFinite(gallery?.total) ? (gallery.total ? `${gallery.total.toLocaleString("en-US")} file${gallery.total === 1 ? "" : "s"}` : "No images yet") : "Status unavailable", cta: "Open gallery", primary: false},
     models: {state: modelState, cta: fresh ? "Get a base model" : "Open models", primary: primary === "models"},
   };
@@ -150,8 +149,6 @@ function renderDashboardHardware() {
 
 function renderDashboardHub() {
   const hub = dashboardHub(dashboardData);
-  const intro = document.getElementById("dash-intro");
-  if (intro) intro.textContent = hub.intro;
   hub.order.forEach((name, index) => {
     const card = document.getElementById(`dash-card-${name}`);
     if (!card) return;
@@ -184,7 +181,7 @@ function renderDashboardRunning() {
   else {
     const empty = document.createElement("p");
     empty.className = "dash-empty";
-    empty.textContent = "Downloads, dataset creation and training show up here and in the bar above.";
+    empty.textContent = "Downloads, datasets and training show up here.";
     list.replaceChildren(empty);
   }
   renderDashboardHub();

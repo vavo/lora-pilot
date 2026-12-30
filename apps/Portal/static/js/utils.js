@@ -116,7 +116,7 @@ window.openTensorBoard = async function (source, opts = {}) {
   function selected() {
     const run = runs.find(r => r.name === select.value);
     open.disabled = !payload?.server?.reachable || !run?.loaded;
-    detail.textContent = run ? `${run.recent ? "Recent log writes" : "Last log write"}: ${new Date(run.latest_mtime * 1000).toLocaleString()} · ${run.path}${run.loaded ? "" : " · Waiting for TensorBoard to load this run"}` : "No runs found. Enable TensorBoard logging in this trainer, then start a training run.";
+    detail.textContent = run ? `${run.recent ? "Recent log writes" : "Last log write"}: ${new Date(run.latest_mtime * 1000).toLocaleString()} · ${run.path}${run.loaded ? "" : " · Waiting for TensorBoard to load this run"}` : "No runs yet.";
   }
   const open = button("Open selected run", () => {
     const run = runs.find(r => r.name === select.value);
