@@ -1,0 +1,2 @@
+- InvokeAI now stops before moving models if names overlap with shared storage. Files left behind after a failed move are preserved for retry.
+- ControlPilot Docs tabs wrap on narrow screens. The Markdown viewer now uses Marked 18.4.1.

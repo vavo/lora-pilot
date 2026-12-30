@@ -4,6 +4,7 @@
 <h1>Documentation sanitizer regression checks</h1>
 <p>Serve the repository with python3 -m http.server --bind 127.0.0.1 and open /tests/docs_sanitizer.html.</p>
 <pre id="results">Running...</pre>
+<script src="../apps/Portal/static/vendor/marked.umd.js"></script>
 <script src="../apps/Portal/static/js/docs.js"></script>
 <script>
 // Use the browser's real HTML parser, attribute serialization and reparsing.
@@ -24,6 +25,12 @@ function render(html) {
   output.innerHTML = sanitizeAndDecorateHtml(html, 'docs/components/test.md');
   return output;
 }
+check('Render comparison arrows through the bundled Markdown parser and sanitizer', () => {
+  const output = document.createElement('div');
+  output.innerHTML = renderMarkdown('Use the **<** and **>** arrows.', 'docs/user-guide/dataset-preparation.md');
+  assert(output.textContent.trim() === 'Use the < and > arrows.', 'Arrow text changed');
+  assert(output.querySelectorAll('strong').length === 2, 'Expected two emphasized arrows');
+});
 for (const src of [
   'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'java&#x73;cript:alert(1)',
   '&#106;avascript:alert(1)', 'java&#9;script:alert(1)', 'java&#10;script:alert(1)',

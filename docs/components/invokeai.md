@@ -1,6 +1,6 @@
 # InvokeAI
 
-_Last updated: 2026-09-10_
+_Last updated: 2026-12-14_
 
 A useful image session often begins with one scene and a series of variations. You keep the subject, change the light, reconsider the framing, and compare the results. InvokeAI gives you an image-generation environment for that work inside LoRA Pilot, alongside ComfyUI and the training tools you may use later.
 
@@ -17,6 +17,8 @@ Start with a scene you can describe and assess, such as a product photograph of 
 ## Keep the project in the shared workspace
 
 InvokeAI's application root is `/workspace/apps/invoke`. LoRA Pilot's launcher creates that root and connects model storage to `/workspace/models`. It also configures the output location as `/workspace/outputs/invoke`, with filesystem links for the default model and output directories where needed.
+
+If the launcher finds the same file or folder name in both `/workspace/apps/invoke/models` and `/workspace/models`, it stops before moving anything. Check `/workspace/logs/invoke.err.log` for the two paths. Back up both copies, resolve the conflict by renaming or merging the entries, then restart Invoke AI from **Services**. If a move fails partway through, files already moved stay in shared storage and the next start retries the remaining files.
 
 You can inspect generated files from JupyterLab or VS Code, and the Gallery lists the Invoke output location in the bundled setup. This makes it possible to compare images from both generation tools in the same gallery. If an image appears in InvokeAI but not in the Gallery, confirm its saved location before assuming generation failed.
 

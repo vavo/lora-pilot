@@ -23,9 +23,23 @@ if invokeai-config --help >/dev/null 2>&1; then
 fi
 # Fallback: ensure Invoke's default models path points at the shared workspace tree
 if [ -d "$ROOT/models" ] && [ ! -L "$ROOT/models" ]; then
-  # Move any existing files into shared models then replace with symlink
-  find "$ROOT/models" -mindepth 1 -maxdepth 1 -exec mv -n {} "$MODELS_ROOT"/ \; 2>/dev/null || true
-  rm -rf "$ROOT/models"
+  (
+    # Check all names, including hidden files and dangling links, before moving anything.
+    shopt -s dotglob nullglob
+    set -- "$ROOT/models"/*
+    for entry in "$@"; do
+      target="$MODELS_ROOT/${entry##*/}"
+      if [ -e "$target" ] || [ -L "$target" ]; then
+        printf 'InvokeAI model conflict: %s and %s. Resolve both paths before restarting.\n' "$entry" "$target" >&2
+        exit 1
+      fi
+    done
+    for entry in "$@"; do
+      mv -n "$entry" "$MODELS_ROOT/"
+    done
+    # A no-clobber move can skip a file and still return success.
+    rmdir "$ROOT/models"
+  )
 fi
 if [ ! -e "$ROOT/models" ]; then
   ln -s "$MODELS_ROOT" "$ROOT/models"
