@@ -73,6 +73,7 @@ class Runtime:
     def __init__(self, facade, origin):
         self.facade, self.store = facade, facade.store
         self.failure = None
+        self.execution_blockers = []
         self.runpod_proxy = None
         self.discover_peers = 'MCP_RUNPOD_PROXY_PEERS' not in os.environ
         self.verified_peers = {}

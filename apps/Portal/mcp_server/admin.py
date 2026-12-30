@@ -28,6 +28,10 @@ class Enable(OwnerChange):
     enabled: bool
 
 
+class Budget(OwnerChange):
+    budget_bytes: int = Field(gt=0)
+
+
 class Client(OwnerChange):
     label: str = Field(min_length=1, max_length=80)
     scopes: list[str] = Field(max_length=20)
@@ -123,8 +127,10 @@ def create_app(runtime, enabled, authenticated, session_value, verify_password):
         except FileNotFoundError:
             data = dict(enabled=False, clients={}, plans={})
         return dict(password_required=False, enabled=data['enabled'], csrf=csrf, url=(runtime.origin + '/mcp') if runtime.origin else '',
+            execution_blockers=runtime.execution_blockers,
+            limits=runtime.facade.execution.limits(data) if runtime.facade.execution else None,
             execution_enabled=runtime.facade.writes, available=runtime.failure is None and runtime.http is not None,
-            scopes=sorted(SCOPES if runtime.facade.writes else READ_SCOPES),
+            read_scopes=sorted(READ_SCOPES), scopes=sorted(SCOPES if runtime.facade.writes else READ_SCOPES),
             clients=[dict({key: client[key] for key in ('id', 'label', 'scopes', 'datasets', 'runs', 'expires_at', 'revoked')}, policy=client.get('policy', {}))
                      for client in data['clients'].values()],
             approvals=[{key: plan[key] for key in ('id', 'kind', 'principal', 'disclosure', 'expires_at', 'state')}
@@ -144,9 +150,20 @@ def create_app(runtime, enabled, authenticated, session_value, verify_password):
             store.set_enabled(payload.enabled)
         return dict(enabled=payload.enabled)
 
+    @app.post('/api/settings/mcp/budget')
+    def budget(request: Request, payload: Budget):
+        check(request, payload)
+        if not runtime.facade.writes or runtime.failure or not runtime.facade.execution:
+            raise Rejected('MCP_UNAVAILABLE')
+        store.initialize()
+        store.claim()
+        runtime.facade.execution.set_budget(payload.budget_bytes)
+        return dict(updated=True)
+
     def check_objects(payload):
         available = options()
-        if (not set(payload.datasets) <= set(available['datasets'])
+        if (payload.policy.enabled and not runtime.facade.writes
+                or not set(payload.datasets) <= set(available['datasets'])
                 or not set(payload.runs) <= {run['id'] for run in available['runs']}
                 or not set(payload.scopes) <= (SCOPES if runtime.facade.writes else READ_SCOPES)):
             raise Rejected('INVALID_INPUT')

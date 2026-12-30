@@ -109,6 +109,9 @@
 #storage-review-dialog h2 { margin:0 0 8px; font-size:17px; }
 
 /* MCP tab */
+#settings-panel-mcp .settings-card { overflow-wrap:anywhere; }
+#settings-panel-mcp fieldset { min-width:0; }
+#settings-mcp-feedback:empty, #settings-mcp-budget-status:empty { display:none; }
 .settings-mcp-examples { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .settings-mcp-examples .btn { height:auto; padding:10px 12px; text-align:left; white-space:normal; line-height:1.5; font-weight:500; }
 #settings-mcp-instructions { box-sizing:border-box; width:100%; min-height:190px; resize:vertical; }

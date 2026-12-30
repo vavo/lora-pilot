@@ -16,7 +16,7 @@ class Element {
       .filter(child => child.tag === selector || (selector.startsWith('input') && child.tag === 'input' && (!selector.includes(':checked') || child.checked)));
   }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || new Element(selector); }
-  focus() {} scrollIntoView() {} select() { this.selected = true; }
+  focus() { this.focused = true; } scrollIntoView() {} select() { this.selected = true; }
 }
 const ready = () => ({password_required: false, available: true, enabled: false, url: '', csrf: 'csrf-fixture',
   scopes: ['datasets:inspect', 'models:read', 'operations:read', 'runs:read', 'workspace:read'],
@@ -61,6 +61,8 @@ test('first connection defaults to reads and only explicitly selected objects, w
   assert.equal(p.mcp('datasets').querySelectorAll('input:checked').length, 0);
   await p.mcp('create').onclick();
   assert.equal(p.requests.length, 0);
+  assert.equal(p.mcp('password').focused, true);
+  assert.match(p.mcp('feedback').textContent, /password/);
   p.mcp('datasets').querySelectorAll('input')[0].checked = true;
   await p.mcp('refresh').onclick();
   p.mcp('password').value = 'owner-fixture';
@@ -192,8 +194,64 @@ test('dataset creation and generated previews require an explicit grant', async 
   const p = await page(state);
   const create = p.mcp('scopes').querySelectorAll('input').find(el => el.value === 'datasets:create');
   assert.equal(create.checked, false);
+  assert.equal(create.disabled, true);
+  p.mcp('mode').value = 'assisted'; p.mcp('mode').onchange();
+  assert.equal(create.disabled, false);
   create.checked = true;
   p.mcp('password').value = 'owner-fixture';
   await p.mcp('create').onclick();
   assert.ok(p.requests[0].body.scopes.includes('datasets:create'));
+});
+
+test('access mode changes never opt into new grants and downgrade clears writes', async () => {
+  const state = {...ready(), execution_enabled: true};
+  state.scopes.push('training:submit');
+  const {mcp, requests} = await page(state);
+  const training = mcp('scopes').querySelectorAll('input').at(-1);
+  assert.equal(mcp('mode').value, 'read');
+  mcp('mode').value = 'autonomous'; mcp('mode').onchange();
+  assert.equal(mcp('policy').hidden, false);
+  assert.equal(training.checked, false);
+  training.checked = true;
+  mcp('steps').value = '42';
+  mcp('password').value = 'fixture';
+  await mcp('create').onclick();
+  assert.equal(requests[0].body.policy.enabled, true);
+  assert.equal(requests[0].body.policy.max_steps, 42);
+  assert.equal(mcp('mode').value, 'read');
+  assert.equal(mcp('policy').hidden, true);
+  mcp('mode').value = 'assisted'; mcp('mode').onchange();
+  const grant = mcp('scopes').querySelectorAll('input').at(-1);
+  grant.checked = true;
+  mcp('mode').value = 'read'; mcp('mode').onchange();
+  assert.equal(grant.checked, false);
+  assert.equal(grant.disabled, true);
+});
+
+test('read-only blockers, owner storage budget and failed refresh after token issuance', async () => {
+  const state = {...ready(), execution_blockers: ['Verify GPU']};
+  const {mcp, requests} = await page(state, async url => {
+    if (url.endsWith('/budget')) return {updated: true};
+    state.loadError = 'NOT_AUTHORIZED';
+    return {token: 'lp_fixture_only'};
+  });
+  assert.equal(mcp('assisted').disabled, true);
+  assert.match(mcp('reasons').textContent, /Verify GPU/);
+  state.execution_enabled = true;
+  state.limits = {budget: 8 * 2 ** 30, ceiling: 16 * 2 ** 30, reserved: 2 ** 30};
+  await mcp('refresh').onclick();
+  assert.equal(mcp('budget').max, 16);
+  mcp('budget').checkValidity = () => true;
+  mcp('budget').value = '6';
+  mcp('password').value = 'fixture';
+  await mcp('apply-budget').onclick();
+  assert.equal(requests[0].body.budget_bytes, 6 * 2 ** 30);
+  mcp('password').value = 'fixture';
+  await mcp('create').onclick();
+  assert.equal(mcp('test').disabled, true);
+  assert.match(mcp('test-result').textContent, /Refresh/);
+  delete state.loadError;
+  await mcp('refresh').onclick();
+  assert.equal(mcp('test').disabled, false);
+  assert.equal(mcp('token').value, 'lp_fixture_only');
 });

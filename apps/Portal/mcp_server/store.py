@@ -74,6 +74,8 @@ class Store:
                                 generation=0, clients={}, plans={}, operations={}, audit=[], last_clock=self.clock())
 
     def _validate(self, data):
+        if 'budget_bytes' in data and (type(data['budget_bytes']) is not int or data['budget_bytes'] <= 0):
+            raise Rejected('STORAGE_UNAVAILABLE')
         if (data.get('version') != 1 or type(data.get('enabled')) is not bool
                 or not isinstance(data.get('workspace_id'), str)
                 or type(data.get('generation')) is not int
