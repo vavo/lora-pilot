@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(`apps/Portal/static/${name}`, 'utf8');
-const src = read('js/models.js');
+const src = ['js/models-delete.js', 'js/models-install.js', 'js/models.js'].map(read).join('\n');  // the Models page, in index.html order
 const document = { getElementById: () => null, querySelectorAll: () => [] };
 const context = vm.createContext({ document, console });
 context.window = context;

@@ -25,7 +25,7 @@ test('pinned LoRAs: a running run or a running build; none for a bad answer', ()
 });
 
 const modelsWindow = {formatBytes: n => `${n}`};
-vm.runInNewContext(read('dom') + '\n' + read('model-catalog') + '\n' + read('models'), {window: modelsWindow, document: {getElementById: () => null, querySelectorAll: () => []}, console});
+vm.runInNewContext(read('dom') + '\n' + read('model-catalog') + '\n' + read('models-delete') + '\n' + read('models-install') + '\n' + read('models'), {window: modelsWindow, document: {getElementById: () => null, querySelectorAll: () => []}, console});
 const G = 1024 ** 3;
 test('disk card numbers; a missing field or failed read is "not checked", never 0 or NaN', () => {
   const {diskView} = modelsWindow.modelsLogic;

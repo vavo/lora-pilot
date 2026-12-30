@@ -20,7 +20,6 @@ BASELINE = {
     "tests/test_gallery.py": 1246,
     "apps/Portal/static/js/gallery.js": 1191,
     "tests/test_dataset_builder.py": 1067,
-    "apps/Portal/static/js/models.js": 1014,
 }
 
 

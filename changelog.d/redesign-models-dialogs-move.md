@@ -1,0 +1,1 @@
+- ControlPilot: the delete dialog and the workflow install dialog of the Models page moved from `models.js` to `models-delete.js` and `models-install.js`. The dialogs work as before.

@@ -3,10 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const read = name => fs.readFileSync(`apps/Portal/static/${name}`, 'utf8');
+// The Models page: the two dialog files load before models.js, as in index.html.
+const page = () => ['js/models-delete.js', 'js/models-install.js', 'js/models.js'].map(read).join('\n');
 const document = { getElementById: () => null, querySelectorAll: () => [] };
 const context = vm.createContext({ document, console });
 context.window = context;
-vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + read('js/models.js'), context);
+vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + page(), context);
 const js = v => JSON.parse(JSON.stringify(v));  // the vm realm has its own Array prototype
 const logic = context.modelsLogic;
 const m = (name, type, extra = {}) => ({ name, type, subdir: type, source: 'x/' + name, installed: false, expected_size_bytes: 1000, category: 'OTHERS', ...extra });
@@ -164,10 +166,10 @@ test('Add rows show names, say GB, and no model has a primary Get or a Recommend
   assert.equal(logic.shown({ name: 'realvisxl-v5', label: 'RealVisXL v5' }), 'RealVisXL v5');
   assert.equal(logic.shown({ name: 'my-own' }), 'my-own');
   assert.equal(logic.addGetClass, undefined);
-  assert.doesNotMatch(read('js/models.js'), /pill\("Recommended"|text: "Recommended"/);
+  assert.doesNotMatch(page(), /pill\("Recommended"|text: "Recommended"/);
   assert.equal(logic.modelBytes(6.9 * 1024 ** 3), '6.9 GB');
   assert.equal(logic.modelBytes(3 * 1024 ** 2), '3.0 MB');
-  assert.doesNotMatch(read('js/models.js'), /GiB|MiB|KiB/);
+  assert.doesNotMatch(page(), /GiB|MiB|KiB/);
 });
 test('a catalog name is searchable and the id still matches', () => {
   const cap = m('dataset-local-captioner', 'text_encoder', { label: 'Qwen3-VL captioner' });
@@ -287,7 +289,7 @@ test('focusAction looks in the drawer first when focus came from it, and in the 
   const scopes = { 'models-detail': { querySelectorAll: () => [button('drawer', log)] }, 'models-content': { querySelectorAll: () => [button('list', log)] } };
   const ctx = vm.createContext({ document: { getElementById: id => scopes[id] || null, querySelectorAll: () => [] }, console });
   ctx.window = ctx;
-  vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + read('js/models.js'), ctx);
+  vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + page(), ctx);
   const want = { action: 'delete', value: 'x' };
   ctx.modelsLogic.focusAction(want, true); ctx.modelsLogic.focusAction(want, false);
   assert.deepEqual(log, ['drawer', 'list']);
@@ -326,4 +328,13 @@ test('errorText returns a string and falls back to the raw text', () => {
   assert.equal(logic.errorText(new TypeError('Failed to fetch')), 'Failed to fetch');
   assert.equal(logic.errorText(new Error('{"detail":"x"}')), 'x');
   assert.equal(logic.errorText(new Error('{"detail":[{"msg":"a"},{"msg":"b"}]}')), 'a b');
+});
+
+test('the delete and install dialogs load from their own files before models.js', () => {
+  const html = read('index.html'), at = name => html.indexOf(`<script src="/js/${name}"></script>`);
+  assert.ok(at('model-catalog.js') >= 0 && at('model-catalog.js') < at('models-delete.js') && at('models-delete.js') < at('models-install.js') && at('models-install.js') < at('models.js'));
+  const src = read('js/models.js');
+  assert.doesNotMatch(src, /function (deletePlan|renderDelete|openDelete|closeDelete|afterDeleteClosed|confirmDelete|reviewInstallation|installWorkflow)\b/);
+  assert.match(read('js/models-delete.js'), /^window\.modelsDelete = function \(core\) \{$/m);
+  assert.match(read('js/models-install.js'), /^window\.modelsInstall = function \(core\) \{$/m);
 });

@@ -3,10 +3,9 @@
   const PAGE = 30;
   let models = [], jobs = [], workflows = [], usage, loaded = false;  // usage: undefined while loading, null when it could not be read
   const selectedWorkflows = new Map();
-  let reviewPlan = null, reviewOptional = [], installing = false;
   let tab = "installed", task = "all", query = "", familyFilter = "all", typeFilter = "all", sort = "rec", familyId = null, selectedKey = null, visible = PAGE;
   let storage;  // undefined while loading, null when it could not be read
-  let detailsOpener = null, modelScreen = null, statusUnavailable = false, deleting = null;
+  let detailsOpener = null, modelScreen = null, statusUnavailable = false;
   let requires = {};  // base model name -> required file names; a name that is missing means unknown
   const basePick = new Map(), gettingMissing = new Set(), missingErrors = new Map();
   const starting = new Set();
@@ -126,33 +125,6 @@
     const parts = [...(shown.length ? [`Used by ${andList(shown)}`] : []), ...(needed.length ? [`Needed by ${andList(needed)}`] : []), ...extra];
     return parts.join(". ") || "Not used by anything we know of";
   }
-  const ADVICE = { active_run: "Cancel it or wait.", comfy_job: "Wait for it to finish or cancel it in ComfyUI.", download: "Wait for the download to finish." };
-  // What the delete dialog says: one object, so a test can read it without a page.
-  function deletePlan(target, ctx) {
-    const model = target.kind === "model" ? ctx.models.find(m => m.name === target.value) : null;
-    const file = target.kind === "file" ? (ctx.usage?.files || []).find(f => f.path === target.value) || null : null;
-    const item = ctx.usage ? (model ? ctx.usage.models?.[model.name] : file) || { users: [], blockers: [] } : null;
-    const name = model ? shown(model) : file ? file.name : target.value;
-    const size = model ? model.size_bytes : file?.size_bytes || 0;
-    const users = [], notes = [];
-    if (item) {
-      const family = item.users.filter(u => u.kind === "family").map(u => u.label);
-      if (family.length) users.push(`Required by ${andList(family)}`);
-      const needed = item.users.filter(u => u.kind === "base_model").map(u => u.label);
-      if (needed.length) users.push(`Needed by ${andList(needed)}`);
-      item.users.filter(u => u.kind !== "family" && u.kind !== "base_model").forEach(u => users.push(
-        u.kind === "feature" ? `Used for ${lower(u.label)}` :
-        u.kind === "shared_file" ? `Another catalog entry uses the same file: ${u.label.replace(/^Same file as /, "")}` : u.label));
-      if (!users.length && !item.blockers.length) notes.push("Nothing we know of uses this file.");
-    } else notes.push("We could not check what uses this file. Delete it only if you are sure.");
-    const bases = ctx.models.filter(m => m.installed && typeKey(m) === "base").length +
-      (ctx.usage?.files || []).filter(isBaseFile).length;
-    if ((model && typeKey(model) === "base" && model.installed || file && isBaseFile(file)) && bases === 1) notes.push("It is your only base model, so Generate will ask for one again.");
-    const blockers = (item?.blockers || []).map(b => `${b.label} ${ADVICE[b.kind] || "Wait, then delete."}`);
-    // The server refuses the delete when it cannot read the ComfyUI queue, so this is a blocker.
-    if (ctx.usage && !ctx.usage.comfy_checked) blockers.push("ComfyUI queue could not be checked, so a running image job may use this file. Try again, or stop ComfyUI in Services, then delete.");
-    return { title: `Delete "${name}"?`, name, size, users, blockers, notes, canDelete: !!(model || file) && !blockers.length };
-  }
   // A path with one part is a file in the models root: it has no folder, so its type is "Other" on purpose.
   const fileDir = file => file.path.includes("/") ? file.path.split("/")[0] : "";
   const fileType = file => DIR_TYPE[fileDir(file)] || "Other";
@@ -215,6 +187,11 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
+  // models-delete.js and models-install.js hold the two dialogs. They read the state below through these getters, never a copy.
+  const deletion = window.modelsDelete({$, shown, andList, lower, typeKey, isBaseFile, element, button, modelBytes, errorText, fetchUsage, focusAction, message, refresh, get models() { return models; }, get modelScreen() { return modelScreen; }});
+  const {deletePlan, openDelete, closeDelete, afterDeleteClosed, confirmDelete} = deletion;
+  const install = window.modelsInstall({$, element, button, badge, link, modelBytes, families, setTab, message, get modelScreen() { return modelScreen; }, get workflows() { return workflows; }, get jobs() { return jobs; }, set jobs(value) { jobs = value; }});
+  const {reviewInstallation, installWorkflow} = install;
   window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
@@ -543,89 +520,6 @@
       focusAction(focus, focus.inDrawer);
     }
   }
-  // ---- Delete dialog ----
-  function renderDelete() {
-    const dialog = $("models-delete-dialog"), body = $("models-delete-body");
-    if (!deleting) return;
-    const plan = deletePlan({ kind: deleting.kind, value: deleting.value }, { models, usage: deleting.usage });
-    const again = dialog.contains(document.activeElement) ? document.activeElement.dataset?.modelAction : null;
-    $("models-delete-title").textContent = plan.title;
-    const parts = [];
-    if (deleting.checking) parts.push(element("p", "models-note", "Checking what uses this file…"));
-    else {
-      parts.push(element("p", "", deleting.kind === "model"
-        ? `This frees ${modelBytes(plan.size)}. You can download it again later.`
-        : `This frees ${modelBytes(plan.size)}. No catalog entry owns this file, so you cannot download it again from here.`));
-      if (plan.blockers.length) {
-        const warn = element("div", "models-warn");
-        warn.setAttribute("role", "alert");
-        warn.append(element("strong", "", "You cannot delete this yet"));
-        plan.blockers.forEach(text => warn.append(element("p", "", text)));
-        parts.push(warn);
-      }
-      if (plan.users.length) {
-        const users = element("ul", "models-users");
-        plan.users.forEach(text => users.append(element("li", "", text)));
-        parts.push(element("h4", "", "What uses it"), users);
-      }
-      plan.notes.forEach(text => parts.push(element("p", "models-note", text)));
-    }
-    if (deleting.error) { const err = element("p", "models-error", deleting.error); err.setAttribute("role", "alert"); parts.push(err); }
-    const actions = element("div", "models-dialog-actions");
-    const cancel = button("Cancel", "close-delete", "", "btn");
-    const go = button(deleting.busy ? "Deleting…" : deleting.kind === "model" ? "Delete model" : "Delete file", "confirm-delete", "", "btn danger");
-    go.disabled = deleting.checking || deleting.busy || !plan.canDelete;
-    actions.append(cancel, go);
-    body.replaceChildren(...parts, actions);
-    if (!dialog.open) dialog.showModal();
-    // The body was rebuilt: put focus back on the same action, or on Cancel.
-    (again && !go.disabled || again === "close-delete" ? Array.from(actions.children).find(b => b.dataset.modelAction === again) : null)?.focus();
-  }
-  async function openDelete(kind, value, from) {
-    const screen = modelScreen;
-    // The dialog reads usage on its own, so a page refresh cannot hand it old or empty usage.
-    const current = deleting = { kind, value, checking: true, busy: false, error: "", usage: undefined, opener: { action: kind === "model" ? "delete" : "delete-file", value, inDrawer: !!from?.closest("#models-detail") } };
-    renderDelete();
-    const next = await fetchUsage(screen, "delete-usage");
-    if (!screen.active || deleting !== current) return;
-    current.usage = next === undefined ? null : next;
-    current.checking = false;
-    renderDelete();
-    $("models-delete-body").querySelector("[data-model-action=close-delete]")?.focus();
-  }
-  function closeDelete() {
-    const dialog = $("models-delete-dialog");
-    if (dialog?.open) dialog.close();
-  }
-  function afterDeleteClosed() {
-    const opener = deleting?.opener;
-    deleting = null;
-    if (!$("models-page")) return;
-    if (!opener) { $("models-title").focus({ preventScroll: true }); return; }
-    if (!focusAction(opener, opener.inDrawer)) $("models-title").focus({ preventScroll: true });
-  }
-  async function confirmDelete() {
-    const screen = modelScreen, current = deleting;
-    if (!current || current.busy || current.checking) return;
-    current.busy = true; current.error = ""; renderDelete();
-    const plan = deletePlan({ kind: current.kind, value: current.value }, { models, usage: current.usage });
-    try {
-      if (current.kind === "model") await screen.json(`/api/models/${encodeURIComponent(current.value)}/delete`, { method: "POST" });
-      else await screen.json("/api/models/files/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: current.value }) });
-    } catch (error) {
-      if (!screen.active || deleting !== current) return;
-      current.busy = false; current.error = errorText(error);
-      renderDelete();
-      const next = await fetchUsage(screen, "delete-usage");
-      if (screen.active && deleting === current && next !== undefined) { current.usage = next; renderDelete(); }
-      return;
-    }
-    if (!screen.active) return;
-    current.opener = null;  // the row is gone: focus goes to the page title
-    closeDelete();
-    message(`Deleted ${plan.name}.`);
-    await refresh();
-  }
   // Resolves to the usage, null when it could not be read (the API is missing or failed), or undefined when a newer read replaced this one.
   async function fetchUsage(screen, key) {
     const read = screen.latest(key);
@@ -778,74 +672,6 @@
     row.append(info, link("Get from source", ref.url));
     return row;
   }
-  async function reviewInstallation(workflowId) {
-    if (installing) return;
-    const screen = modelScreen.latest("review");
-    reviewPlan = null;
-    const dialog = $("models-install-dialog"), body = $("models-install-body");
-    if (!dialog.open) dialog.showModal();
-    body.replaceChildren(element("p", "models-note", "Checking source access, file sizes and available storage…"));
-    try {
-      const plan = await screen.json(`/api/models/workflows/${encodeURIComponent(workflowId)}/plan`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ optional: reviewOptional }),
-      });
-      if (!screen.active || !dialog.open) return;
-      reviewPlan = plan;
-      const workflow = workflows.find(w => w.id === workflowId);
-      body.replaceChildren(element("h4", "", `${families().find(f => f.id === workflow.family).title} · ${plan.title}`));
-      workflow.files.filter(f => f.optional).forEach(file => {
-        const label = element("label", "models-optional-choice");
-        const input = element("input"); input.type = "checkbox"; input.checked = reviewOptional.includes(file.name);
-        input.onchange = () => { reviewOptional = input.checked ? [file.name] : []; reviewInstallation(workflowId); };
-        label.append(input, document.createTextNode("Include optional prompt enhancer")); body.append(label);
-      });
-      body.append(element("p", "models-note", `${plan.installed_count} installed files reused · Up to ${modelBytes(plan.download_bytes)} to download`));
-      plan.disks.forEach(d => body.append(element("p", "models-note", `${modelBytes(d.free_bytes)} free · ${modelBytes(d.required_bytes)} additional space required on ${d.path}`)));
-      plan.files.forEach(file => {
-        const row = element("div", "models-plan-file");
-        row.append(element("strong", "", file.name), badge(file.state === "installed" ? "Installed · reuse" : file.error ? "Check failed" : "Download", file.state === "installed" ? "installed" : "missing"));
-        row.append(element("p", "models-note", `${file.optional ? "Optional" : "Required"} · ${modelBytes(file.size_bytes || 0)} · ${file.state === "installed" ? "Local file found" : file.access || "Access unverified"}`));
-        row.append(element("code", "models-path", file.path), link("View source / license", file.url.replace("/resolve/main/", "/blob/main/")));
-        if (file.legacy_path) row.append(element("p", "models-note", "An older local copy will be verified and reused if it matches. It will be preserved."));
-        if (file.error) row.append(element("p", "models-error", file.error));
-        body.append(row);
-      });
-      plan.errors.filter(error => error.startsWith("Insufficient")).forEach(error => body.append(element("p", "models-error", error)));
-      body.append(element("p", "models-note", `Hugging Face token: ${plan.token_configured ? "configured" : "not configured"}. Each missing file must pass source access checks.`), button("Access settings", "settings", "", "models-text-button"));
-      const start = button(plan.download_bytes ? "Download missing files" : plan.can_install ? "All files installed" : "Resolve installation checks", "install-workflow", workflowId, "btn primary models-review");
-      start.disabled = !plan.can_install || !plan.download_bytes;
-      body.append(start, button("Recheck installation", "recheck-workflow", workflowId, "models-text-button"));
-    } catch (error) {
-      if (!screen.active) return;
-      if (!screen.active || !dialog.open) return;
-      body.replaceChildren(element("p", "models-error", `Could not review installation: ${error.message || error}`), button("Retry checks", "recheck-workflow", workflowId));
-    }
-  }
-  async function installWorkflow(control) {
-    if (!reviewPlan?.can_install || installing) return;
-    installing = true;
-    const screen = modelScreen;
-    const plan = reviewPlan, optional = [...reviewOptional];
-    $("models-install-body").querySelectorAll("button,input").forEach(node => { node.disabled = true; });
-    control.disabled = true; control.textContent = "Checking and starting…";
-    try {
-      const result = await screen.json(`/api/models/workflows/${encodeURIComponent(plan.workflow_id)}/install`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ optional, plan_id: plan.plan_id }),
-      });
-      if (!screen.active) return;
-      jobs = jobs.filter(j => !result.jobs.some(next => next.name === j.name)).concat(result.jobs);
-      $("models-install-dialog").close();
-      setTab("installed"); message(result.jobs.length ? "Missing files queued. Existing downloads are reused." : "All workflow files are already installed.");
-    } catch (error) {
-      if (!screen.active) return;
-      if (!screen.active) return;
-      $("models-install-body").querySelectorAll("button,input").forEach(node => { node.disabled = false; });
-      control.disabled = true;
-      control.textContent = "Review required";
-      $("models-install-body").append(element("p", "models-error", `Could not start: ${error.message || error}. Recheck installation to retry.`));
-    } finally { if (screen.active) installing = false; }
-  }
   async function refresh() {
     const screen = modelScreen.latest("catalog");
     try {
@@ -920,7 +746,7 @@
       case "clear": query = ""; typeFilter = "all"; task = "all"; familyFilter = "all"; visible = PAGE; syncControls(); render(); break;
       case "more": visible += PAGE; render(); break;
       case "review":
-        reviewOptional = [];
+        install.reviewOptional = [];
         await reviewInstallation(workflowFor(families().find(f => f.id === value)).id);
         break;
       case "install-workflow": await installWorkflow(control); break;
@@ -972,7 +798,7 @@
   window.stopModels = function () { modelScreen?.dispose(); $("models-install-dialog")?.close(); closeDelete(); };
   window.initModels = async function (screen = window.createScreenLifecycle()) {
     modelScreen = screen;
-    installing = false; starting.clear(); deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
+    install.installing = false; starting.clear(); deletion.deleting = null; requires = {}; basePick.clear(); gettingMissing.clear(); missingErrors.clear(); loaded = false; usage = undefined; storage = undefined; statusUnavailable = false;
     const start = startState(window.returningToModels, { tab, familyId, selectedKey }, location.hash, window.pendingModelDownloads);
     window.pendingModelDownloads = false; window.returningToModels = false;
     if (!start.keep) detailsOpener = null;
