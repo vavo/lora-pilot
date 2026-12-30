@@ -1,6 +1,6 @@
 # Connect an assistant with MCP
 
-_Documentation updated: 2026-12-18._
+_Documentation updated: 2026-12-30._
 
 LoRA Pilot provides Streamable HTTP at `/mcp`, using the official Python SDK `mcp==2.3.0`. It starts disabled. Each connection has its own expiring bearer token, permissions, and selected datasets/runs. A ControlPilot browser cookie, Comfy token or Hugging Face token cannot authenticate MCP.
 
@@ -24,6 +24,22 @@ The **Try one of these** buttons copy four prompts:
 - Summarize the training runs I shared and their saved checkpoints.
 
 Keep the copied credential out of shared conversations, URLs, committed configuration and logs. The setup instruction asks the agent to store it privately and avoid echoing it; your agent's handling and retention still matter. Settings does not save tokens in browser storage and clears displayed credentials on changes or navigation. Read permission authorizes disclosure to the connected client; revocation cannot erase data it already received.
+
+### Choose access for a connection
+
+In **Settings → MCP**, enter your ControlPilot password. For an existing connection, select **Connections → Edit grants**. Choose an access mode, open **Permissions**, and select just the operations and data the agent needs. Use **Save connection** or **Create connection**. Changing modes never selects a new operation for you.
+
+| Mode | What the agent can do |
+| --- | --- |
+| Read-only (default) | Inspect the selected data and workspace information. Switching back clears write and download grants. |
+| Assisted | Propose training, comparisons, exports or dataset builds. Review each plan under **Pending approvals**. |
+| Autonomous | Automatically approve selected training, comparison and export plans within the configured limits. Larger requests go to **Pending approvals**. |
+
+Dataset Builder always requires approval for each build. Downloads and cancellation take effect immediately when granted. Cancellation can lose work since the last checkpoint.
+
+If the other modes are disabled, expand **Why is execution unavailable?** and review the [deployment checks](#execution-release-gates-and-limits). A password alone cannot enable execution on a read-only deployment.
+
+If you see setup instructions followed by a refresh error, keep the page open and use **Refresh** on the MCP panel. This recovers the session check for **Test public connection** without creating another token. Reloading the browser clears the one-time instructions.
 
 ### LoRA Pilot agent skill
 
@@ -81,11 +97,11 @@ After approval, call `training_start`, `comparison_start` or `export_create` wit
 
 A plan consumes its approval once. On a timeout, retry the same request; never invent a new ID to bypass an uncertain outcome. States are `accepted`, `dispatching`, `running`, `succeeded`, `failed`, `cancelled`, and `unknown`. A successful tool response can describe queued or failed work: inspect `state` and `error`. Errors expose safe codes, not provider responses or stack traces.
 
-An owner can enable **Unattended operations** for a connection's selected write scopes and objects. Each plan is auto-approved only within its step, wall-time and byte limits; larger plans return to explicit approval. This policy permits repeated operations within the total deployment storage budget. It is not a monetary or daily spending cap. Cancellation is controlled by its separate scope and can lose progress since the last checkpoint.
+An owner can choose **Autonomous** for a connection's selected write scopes and objects. Each plan is auto-approved only within its step, wall-time and byte limits; larger plans return to explicit approval. This policy permits repeated operations within the total deployment storage budget. It is not a monetary or daily spending cap. Cancellation is controlled by its separate scope and can lose progress since the last checkpoint.
 
 ### Create a dataset with MCP
 
-Enable **Create approved datasets and review their generated images** under **Settings → MCP → Connections → Edit grants**. Keep **Inspect selected datasets** and **Operation status** enabled. No existing dataset needs to be shared. This permission is off by default and subject to the [execution gates](#execution-release-gates-and-limits). Even with unattended operations enabled, the owner approves each build, including disclosure of the generated previews to the connection.
+Choose **Assisted** or **Autonomous**, then enable **Create approved datasets and review their generated images** under **Settings → MCP → Connections → Edit grants**. Keep **Inspect selected datasets** and **Operation status** enabled. No existing dataset needs to be shared. This permission is off by default and subject to the [execution gates](#execution-release-gates-and-limits). Even in Autonomous mode, the owner approves each build, including disclosure of the generated previews to the connection.
 
 Start ComfyUI and install the [Dataset Builder models](../user-guide/dataset-preparation.md#models-and-runtime-requirements) first. A missing model returns `MODELS_MISSING` during planning. The MCP recipe accepts a description and a new name. It cannot upload a photo, fill an existing folder, target a LoRA record, download weights or start training.
 
@@ -122,7 +138,9 @@ The result's `artifact_id` identifies `GET /mcp-artifacts/{artifact_id}` on the 
 | `MCP_GPU_VERIFIED` | `0` | Operator has completed the disposable target-image training/comparison/cancellation checks |
 | `MCP_WRITE_BUDGET_BYTES` | `0` | Explicit total budget for MCP allocations; zero refuses allocations |
 
-All three enablement flags must equal `1`. They are operator attestations, not automatic verification. Do not change them merely to reveal buttons. Live GPU, complete CUDA images and the target network volume remain unverified for this source change; keep writes disabled for normal users until the release gates pass.
+Set the three flags to `1` only after verifying your deployment. Set a positive storage ceiling in bytes, for example `21474836480` for 20 GiB. Restart ControlPilot. With these prerequisites in place, startup checks a temporary directory beside the ledger for private access, hard links, atomic replacement, file and directory sync, and conflicting locks. A separate process checks that PyTorch in the training environment can see a CUDA device with memory. A failure keeps execution disabled. These probes cannot certify cross-host locking, durability after a crash or a successful training run.
+
+Under **Workspace storage budget**, enter a positive total in GiB, enter the owner password and select **Save budget**. The budget applies across connections and persists in the ledger. It cannot exceed the deployment ceiling or drop below existing reservations. The smaller of the saved budget and the current deployment ceiling applies. Autonomous limits default to 100 training steps, 1,800 seconds and 8 GiB per operation. They govern automatic approval and cannot override the shared budget.
 
 The process reserves estimated bytes before acceptance, also checks reported filesystem space, and leaves a 1 GiB reserve. Reservations include private copies and persist even after failed/finished operations. They cannot guarantee provider quota or account for unrelated writers. A running training watchdog checks elapsed time, output growth and free space, and signals only a verified process group. A Portal crash or storage failure can prevent that watchdog from stopping work. The fixed comparison has bounded images/steps but no guaranteed wall-time cancellation.
 

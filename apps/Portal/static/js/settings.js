@@ -607,6 +607,11 @@ List the tools, then call workspace_status if that permission is enabled. Report
         row.append(title, document.createTextNode(item.message));
         mcp('diagnostics').append(row);
       }
+      if (!mcpCsrf && value.execution_blockers?.length) {
+        const row = document.createElement('p');
+        row.textContent = 'Execution unavailable. ' + value.execution_blockers.join(' ');
+        mcp('diagnostics').append(row);
+      }
       if (value.build?.revision) {
         const build = document.createElement('p'); build.className = 'settings-note';
         build.textContent = `Running build ${value.build.revision.slice(0, 8)}`;
@@ -644,6 +649,7 @@ List the tools, then call workspace_status if that permission is enabled. Report
     mcp('usage').textContent = (limits.reserved / gib).toFixed(2) + ' GiB reserved. Deployment limit ' + input.max + ' GiB.';
   }
   function resetMcpForm() {
+    mcp('feedback').textContent = '';
     mcpEditing = null; mcp('form-title').textContent = 'New connection';
     mcp('create').textContent = 'Create connection'; mcp('cancel-edit').hidden = true;
     mcp('label').value = 'My agent'; accessMode('read');
@@ -680,7 +686,9 @@ List the tools, then call workspace_status if that permission is enabled. Report
     const request = screen.latest('mcp-settings');
     try {
       const value = await request.json('/api/settings/mcp');
-      request.check(); mcpCsrf = value.csrf || ''; mcpAvailable = !!value.available;
+      request.check();
+      const recovered = !mcpCsrf && value.csrf && mcp('token').value;
+      mcpCsrf = value.csrf || ''; mcpAvailable = !!value.available;
       mcp('password-setup').hidden = !value.password_required;
       mcp('ready').hidden = !!value.password_required;
       mcp('connection-form').hidden = !!value.password_required;
@@ -697,7 +705,10 @@ List the tools, then call workspace_status if that permission is enabled. Report
         mcp('status').textContent = 'Set a ControlPilot password to protect your MCP connections.';
         return;
       }
-      if (mcp('token').value && mcp('test-result').textContent.startsWith('Saved.')) mcp('test-result').textContent = '';
+      if (recovered) {
+        mcp('test-result').textContent = '';
+        mcp('feedback').textContent = 'Connection ready. Copy the setup instructions below.';
+      }
       readScopes = value.read_scopes || ['workspace:read', 'models:read', 'datasets:inspect', 'operations:read', 'runs:read'];
       mcp('assisted').disabled = mcp('autonomous').disabled = !value.execution_enabled;
       mcp('blocked').hidden = !!value.execution_enabled;
@@ -717,6 +728,7 @@ List the tools, then call workspace_status if that permission is enabled. Report
         if (!client.revoked) row.append(
           mcpButton('Edit grants', () => {
             if (mcpBusy) return;
+            mcp('feedback').textContent = 'Saving renews expiry and invalidates pending approvals and queued work.';
             mcpEditing = client.id;
             mcp('form-title').textContent = `Edit ${client.label}`;
             mcp('create').textContent = 'Save connection'; mcp('cancel-edit').hidden = false;
@@ -789,7 +801,7 @@ List the tools, then call workspace_status if that permission is enabled. Report
       }
     } catch (error) {
       if (screen.active && view === mcpView) {
-        const reason = settingsError(error);
+        const reason = String(settingsError(error));
         if (reason.includes('NOT_AUTHORIZED')) mcpError('NOT_AUTHORIZED. Check your password and connection diagnostics.', 'password', feedback);
         else mcpError(reason, null, feedback);
       }
@@ -812,6 +824,10 @@ List the tools, then call workspace_status if that permission is enabled. Report
       return mcpError(mode === 'read' ? 'Select a permission.' : 'Choose an operation or switch to Read-only.', 'mode');
     }
     const autonomous = mode === 'autonomous';
+    if (autonomous && !scopes.some(scope => ['training:submit', 'comparison:submit', 'artifacts:export'].includes(scope))) {
+      mcp('permissions').open = true;
+      return mcpError('Select training, comparisons or exports for automatic approval, or choose Assisted.', 'mode');
+    }
     for (const name of autonomous ? ['days', 'steps', 'seconds', 'bytes'] : ['days']) {
       const input = mcp(name);
       if (!input.value || input.validity?.valid === false) return mcpError('Enter a value within the allowed range.', name);

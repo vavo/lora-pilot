@@ -57,7 +57,7 @@ async def diagnostics(runtime, request):
           'MCP connection records cannot be read. Preserve config/mcp and inspect the ControlPilot log.')
     ready = all(item['state'] == 'pass' for item in checks)
     return dict(ready=ready, enabled=enabled, endpoint=runtime.origin + '/mcp' if runtime.origin else '',
-                build=build_identity(), checks=checks)
+                build=build_identity(), checks=checks, execution_blockers=runtime.execution_blockers)
 
 
 async def test_connection(runtime, token):

@@ -90,8 +90,9 @@ class Execution:
         self.closed = True
         self.pool.shutdown(wait=True, cancel_futures=True)
 
-    def limits(self, data):
-        reserved = sum(op['payload'].get('allocation_bytes', 0) for op in data.get('operations', {}).values())
+    def limits(self, data, own_id=None):
+        reserved = sum(op['payload'].get('allocation_bytes', 0) for op in data.get('operations', {}).values()
+                       if op['id'] != own_id)
         return dict(ceiling=self.budget, budget=min(self.budget, data.get('budget_bytes', self.budget)), reserved=reserved)
 
     def set_budget(self, budget):
@@ -104,9 +105,8 @@ class Execution:
     def capacity(self, requested, own_id=None):
         if not self.budget or requested < 0:
             raise Rejected('CAPACITY_UNKNOWN')
-        data = self.store.read()
-        reserved = sum(op['payload'].get('allocation_bytes', 0) for op in data['operations'].values() if op['id'] != own_id)
-        if reserved + requested > min(self.budget, data.get('budget_bytes', self.budget)) or shutil.disk_usage(self.files.root).free < requested + GIB:
+        limits = self.limits(self.store.read(), own_id)
+        if limits['reserved'] + requested > limits['budget'] or shutil.disk_usage(self.files.root).free < requested + GIB:
             raise Rejected('LIMIT_EXCEEDED')
 
     def call(self, principal, name, request):

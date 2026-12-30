@@ -1,6 +1,7 @@
 """Execution checks and owner limits use the real workspace and owner routes."""
 import os
 from unittest.mock import patch
+import subprocess
 
 from starlette.testclient import TestClient
 
@@ -26,6 +27,13 @@ class ReadinessTests(Workspace):
                 self.assertIn('private', readiness.readiness(self.store.files)[1][0])
         self.assertEqual(self.store.read(), before)
         self.assertFalse(list((self.root / 'config').glob('.mcp-check-*')))
+
+    def test_gpu_probe_has_a_timeout_and_fails_closed(self):
+        with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('python', 15)) as run:
+            self.assertFalse(readiness.gpu_ready())
+            self.assertEqual(run.call_args.kwargs['timeout'], 15)
+        with patch.object(subprocess, 'run', side_effect=FileNotFoundError):
+            self.assertFalse(readiness.gpu_ready())
 
     def test_owner_budget_cannot_exceed_deployment_or_undercut_reservations(self):
         self.runtime.setup_sdk()

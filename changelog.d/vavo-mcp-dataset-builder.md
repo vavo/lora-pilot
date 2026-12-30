@@ -1,0 +1,3 @@
+- ControlPilot can verify rotating RunPod HTTPS proxy peers. Settings → MCP now focuses missing fields and keeps the one-time setup instructions available if a refresh fails.
+- Choose Read-only, Assisted or Autonomous access for each MCP connection. Settings shows which execution checks failed and lets owners limit storage across connections.
+- Agents with the Dataset Builder permission can propose a dataset, review generated previews and publish the approved selection. Each build requires owner approval.

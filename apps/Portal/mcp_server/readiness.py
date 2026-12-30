@@ -12,7 +12,7 @@ def storage_ready(files):
     name = '.mcp-check-' + uuid.uuid4().hex
     path = 'config/' + name + '/probe'
     try:
-        with files.directory('config') as parent:
+        with files.directory('config', create=True) as parent:
             os.mkdir(name, 0o700, dir_fd=parent)
             try:
                 files.write(path, b'old')
