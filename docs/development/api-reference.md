@@ -51,8 +51,9 @@ The Settings routes below also live outside Portal OpenAPI. They require an enab
 
 | Method | Path | Input/result |
 |---|---|---|
-| `GET` | `/api/settings/mcp` | `password_required`, enabled/available/execution flags, endpoint, CSRF token, eligible objects/scopes, connections without token digests, pending approval disclosures |
+| `GET` | `/api/settings/mcp` | `password_required`, enabled/available/execution flags, endpoint, CSRF token, eligible objects/scopes, `read_scopes`, `execution_blockers`, `limits` (ceiling, budget and reserved bytes when available), connections without token digests, pending approval disclosures |
 | `POST` | `/api/settings/mcp` | `password`, `enabled`; claim ledger ownership and change global access |
+| `POST` | `/api/settings/mcp/budget` | `password` and positive integer `budget_bytes` between existing reservations and the deployment ceiling. Requires execution. |
 | `POST` | `/api/settings/mcp/clients` | `password`, `label`, `scopes`, optional `datasets`, `runs`, `days` (1–30), `policy`, `enable` (default false); returns `id`, one-time `token` and `url`. `enable: true` enables MCP atomically with credential creation |
 | `PATCH` | `/api/settings/mcp/clients/{client_id}` | Same grant fields; preserves identity/token, renews expiry and invalidates plans/queued authorization |
 | `DELETE` | `/api/settings/mcp/clients/{client_id}` | `password`; permanently revoke connection |
@@ -61,7 +62,7 @@ The Settings routes below also live outside Portal OpenAPI. They require an enab
 
 The first authorized enable or client creation pins the current HTTPS origin when none is configured and activates MCP without a restart. An explicit `MCP_PUBLIC_URL` or detected RunPod origin cannot be overridden by the request. Creation defaults to leaving global enablement unchanged for API compatibility; the Settings UI sends `enable: true`. This field is not accepted on grant edits.
 
-`policy` is `{ "enabled": false, "max_steps": 100, "max_seconds": 1800, "max_bytes": 8589934592 }` by default. Enabled policies auto-approve plans only within the connection's selected scopes, objects and bounds. Steps are 1–600, seconds 60–3600, bytes 1–34359738368. Grant changes require all fields that should remain selected. Disabling the ControlPilot password while MCP is enabled returns 409. Running work is preserved when MCP access is disabled or revoked.
+`policy` is `{ "enabled": false, "max_steps": 100, "max_seconds": 1800, "max_bytes": 8589934592 }` by default. Dataset builds always require owner approval. Enabled policies auto-approve training, comparison and export plans only within the connection's selected scopes, objects and bounds. Steps are 1–600, seconds 60–3600, bytes 1–34359738368. Grant changes require all fields that should remain selected. Disabling the ControlPilot password while MCP is enabled returns 409. Running work is preserved when MCP access is disabled or revoked.
 
 ## Workspace status API
 

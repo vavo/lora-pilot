@@ -109,11 +109,13 @@
 #storage-review-dialog h2 { margin:0 0 8px; font-size:17px; }
 
 /* MCP tab */
+#settings-panel-mcp .settings-card { overflow-wrap:anywhere; }
+#settings-mcp-feedback:empty, #settings-mcp-budget-status:empty { display:none; }
 .settings-mcp-examples { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .settings-mcp-examples .btn { height:auto; padding:10px 12px; text-align:left; white-space:normal; line-height:1.5; font-weight:500; }
 #settings-mcp-instructions { box-sizing:border-box; width:100%; min-height:190px; resize:vertical; }
 #settings-mcp-password-setup, #settings-mcp-ready, #settings-mcp-token-result { display:flex; flex-direction:column; gap:14px; }
-#settings-panel-mcp fieldset { border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; margin:0; }
+#settings-panel-mcp fieldset { min-width:0; border:1px solid var(--line); border-radius:var(--r); padding:10px 12px; margin:0; }
 #settings-panel-mcp legend { font-size:12.5px; font-weight:600; color:var(--muted); padding:0 4px; }
 #settings-panel-mcp .btn { align-self:flex-start; }
 #settings-panel-mcp .settings-row .btn { align-self:auto; }

@@ -573,7 +573,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     mcp('create').disabled = mcpBusy || !mcpAvailable || !mcpSecure;
     mcp('save').disabled = mcpBusy || !mcpSecure || !mcpCsrf || (!mcpAvailable && !mcp('enabled').checked);
     mcp('set-password').disabled = mcpBusy || !mcpSecure;
-    mcp('test').disabled = mcpBusy || mcpTesting || !mcp('token').value;
+    mcp('apply-budget').disabled = mcp('create').disabled;
+    mcp('test').disabled = mcpBusy || !mcpCsrf || mcpTesting || !mcp('token').value;
   }
   function mcpSetupText(token) {
     const common = `Add an MCP server named "lora-pilot" to this agent.
@@ -606,6 +607,11 @@ List the tools, then call workspace_status if that permission is enabled. Report
         row.append(title, document.createTextNode(item.message));
         mcp('diagnostics').append(row);
       }
+      if (!mcpCsrf && value.execution_blockers?.length) {
+        const row = document.createElement('p');
+        row.textContent = 'Execution unavailable. ' + value.execution_blockers.join(' ');
+        mcp('diagnostics').append(row);
+      }
       if (value.build?.revision) {
         const build = document.createElement('p'); build.className = 'settings-note';
         build.textContent = `Running build ${value.build.revision.slice(0, 8)}`;
@@ -615,17 +621,47 @@ List the tools, then call workspace_status if that permission is enabled. Report
       if (request.active) mcp('diagnostics').textContent = `Could not check setup: ${settingsError(error)}`;
     }
   }
+  const gib = 1024 ** 3;
+  let readScopes = [];
+  function accessMode(mode) {
+    const read = mode === 'read';
+    mcp('mode').value = mode;
+    mcp('policy').hidden = mode !== 'autonomous';
+    mcp('mode-note').textContent = read ? 'Inspect only the data you select.' :
+      (mode === 'assisted' ? 'Review each plan before it runs.' : 'Automatically approve training, comparisons and exports within the limits below.') +
+      ' Choose permissions below. Dataset builds always require approval. Cancellation and downloads take effect immediately if granted.';
+    for (const input of mcp('scopes').querySelectorAll('input')) {
+      input.disabled = read && !readScopes.includes(input.value);
+      if (input.disabled) input.checked = false;
+    }
+  }
+  mcp('mode').onchange = () => {
+    accessMode(mcp('mode').value);
+    mcp('permissions').open = true;
+  };
+  function showLimits(limits) {
+    mcp('budget-panel').hidden = !limits;
+    if (!limits) return;
+    const input = mcp('budget');
+    input.min = Math.max(1, limits.reserved) / gib;
+    input.max = limits.ceiling / gib;
+    input.value = limits.budget / gib;
+    mcp('usage').textContent = (limits.reserved / gib).toFixed(2) + ' GiB reserved. Deployment limit ' + input.max + ' GiB.';
+  }
   function resetMcpForm() {
+    mcp('feedback').textContent = '';
     mcpEditing = null; mcp('form-title').textContent = 'New connection';
     mcp('create').textContent = 'Create connection'; mcp('cancel-edit').hidden = true;
-    mcp('label').value = 'My agent'; mcp('unattended').checked = false;
+    mcp('label').value = 'My agent'; accessMode('read');
+    mcp('steps').value = '100'; mcp('seconds').value = '1800'; mcp('bytes').value = '8';
     for (const group of ['scopes', 'datasets', 'runs']) mcp(group).querySelectorAll('input').forEach(input => {
-      input.checked = group === 'scopes' && !['training:submit', 'training:cancel', 'comparison:submit', 'artifacts:export', 'artifacts:read'].includes(input.value);
+      input.checked = group === 'scopes' && readScopes.includes(input.value);
     });
   }
   const permissionLabels = {
     'workspace:read': 'Workspace status', 'datasets:inspect': 'Inspect selected datasets',
     'models:read': 'Model catalog', 'runs:read': 'Read selected runs', 'operations:read': 'Operation status',
+    'datasets:create': 'Create approved datasets and review their generated images',
     'training:submit': 'Start approved training', 'training:cancel': 'Cancel selected runs',
     'comparison:submit': 'Generate approved comparisons', 'artifacts:export': 'Create approved exports',
     'artifacts:read': 'Download selected artifacts',
@@ -650,12 +686,15 @@ List the tools, then call workspace_status if that permission is enabled. Report
     const request = screen.latest('mcp-settings');
     try {
       const value = await request.json('/api/settings/mcp');
-      request.check(); mcpCsrf = value.csrf || ''; mcpAvailable = !!value.available;
+      request.check();
+      const recovered = !mcpCsrf && value.csrf && mcp('token').value;
+      mcpCsrf = value.csrf || ''; mcpAvailable = !!value.available;
       mcp('password-setup').hidden = !value.password_required;
       mcp('ready').hidden = !!value.password_required;
       mcp('connection-form').hidden = !!value.password_required;
       mcp('enabled').checked = value.enabled; mcp('url').value = value.url || new URL('/mcp', location.origin).href;
       mcpControls();
+      mcp('budget-panel').hidden = true;
       if (!mcpSecure) {
         mcp('password-setup').hidden = true; mcp('ready').hidden = true; mcp('connection-form').hidden = true;
         clearMcpSecrets(); mcp('status').textContent = 'Open ControlPilot over HTTPS to set up MCP securely.'; return;
@@ -666,12 +705,21 @@ List the tools, then call workspace_status if that permission is enabled. Report
         mcp('status').textContent = 'Set a ControlPilot password to protect your MCP connections.';
         return;
       }
-      mcp('policy').hidden = !value.execution_enabled;
+      if (recovered) {
+        mcp('test-result').textContent = '';
+        mcp('feedback').textContent = 'Connection ready. Copy the setup instructions below.';
+      }
+      readScopes = value.read_scopes || ['workspace:read', 'models:read', 'datasets:inspect', 'operations:read', 'runs:read'];
+      mcp('assisted').disabled = mcp('autonomous').disabled = !value.execution_enabled;
+      mcp('blocked').hidden = !!value.execution_enabled;
+      mcp('reasons').textContent = (value.execution_blockers || []).join(' ');
+      showLimits(value.limits);
       mcp('status').textContent = !value.available ? 'MCP is unavailable in this installation. Check the server configuration and logs.' : value.enabled ? `MCP enabled. ${value.execution_enabled ? 'Approved operations available.' : 'Read-only access.'}` : 'Ready to create a connection. MCP will be enabled when you create it.';
       mcpChoices('scopes', value.scopes.map(scope => [scope, permissionLabels[scope] || scope]));
       mcpChoices('datasets', value.datasets.map(name => [name, name]));
       mcpChoices('runs', value.runs.map(run => [run.id, run.name]));
       if (!mcpLoaded) { resetMcpForm(); mcpLoaded = true; }
+      accessMode(value.execution_enabled ? mcp('mode').value : 'read');
       mcp('clients').replaceChildren();
       for (const client of value.clients) {
         const row = document.createElement('div'), description = document.createElement('p');
@@ -680,6 +728,7 @@ List the tools, then call workspace_status if that permission is enabled. Report
         if (!client.revoked) row.append(
           mcpButton('Edit grants', () => {
             if (mcpBusy) return;
+            mcp('feedback').textContent = 'Saving renews expiry and invalidates pending approvals and queued work.';
             mcpEditing = client.id;
             mcp('form-title').textContent = `Edit ${client.label}`;
             mcp('create').textContent = 'Save connection'; mcp('cancel-edit').hidden = false;
@@ -687,7 +736,9 @@ List the tools, then call workspace_status if that permission is enabled. Report
             for (const [group, selected] of [['scopes', client.scopes], ['datasets', Object.values(client.datasets)], ['runs', client.runs]]) {
               mcp(group).querySelectorAll('input').forEach(input => { input.checked = selected.includes(input.value); });
             }
-            mcp('unattended').checked = !!client.policy.enabled;
+            const elevated = value.execution_enabled && client.scopes.some(scope => !readScopes.includes(scope));
+            accessMode(elevated ? (client.policy.enabled ? 'autonomous' : 'assisted') : 'read');
+            mcp('permissions').open = true;
             mcp('steps').value = client.policy.max_steps || 100;
             mcp('seconds').value = client.policy.max_seconds || 1800;
             mcp('bytes').value = (client.policy.max_bytes || 8 * 1024 ** 3) / 1024 ** 3;
@@ -717,32 +768,76 @@ List the tools, then call workspace_status if that permission is enabled. Report
     }
     if (screen.active) await refreshMcpDiagnostics();
   }
+  function mcpError(message, field, feedback = 'feedback') {
+    mcp('status').textContent = mcp(feedback).textContent = message;
+    if (field) {
+      mcp(field).focus();
+      mcp(field).scrollIntoView({block: 'center'});
+    } else mcp(feedback).scrollIntoView({block: 'nearest'});
+  }
   async function updateMcp(path, method, body) {
     if (mcpBusy || !mcpSecure) return;
     const password = mcp('password').value, view = mcpView;
+    const feedback = path === '/budget' ? 'budget-status' : 'feedback';
+    mcp(feedback).textContent = '';
+    if (!password) return mcpError('Enter your current ControlPilot password to authorize this change.', 'password', feedback);
+    if (!mcpCsrf) return mcpError('Refresh MCP settings before saving.', 'refresh', feedback);
     clearMcpSecrets();
-    if (!password) { mcp('status').textContent = 'Enter your current ControlPilot password to authorize this change.'; return; }
     mcpBusy = true; mcpControls();
     try {
       const result = await screen.json('/api/settings/mcp' + path, { method,
         headers: { 'Content-Type': 'application/json', 'X-MCP-CSRF': mcpCsrf }, body: JSON.stringify({ ...body, password }) });
       await refreshMcp(); screen.check();
-      resetMcpForm();
+      if (body.scopes) resetMcpForm();
+      mcp(feedback).textContent = !mcpCsrf ? 'Saved. Refresh MCP settings before testing or making more changes.' :
+        path === '/budget' ? 'Budget saved.' : result.token ? 'Connection ready. Copy the setup instructions below.' : 'Saved.';
       if (result.token && view === mcpView) {
         if (result.url) mcp('url').value = result.url;
         mcp('token').value = result.token;
         mcp('instructions').value = mcpSetupText('[included when copied]');
         mcp('token-result').hidden = false;
+        if (!mcpCsrf) mcp('test-result').textContent = mcp(feedback).textContent;
         mcp('token-result').scrollIntoView({block: 'nearest'});
       }
-    } catch (error) { if (screen.active) mcp('status').textContent = settingsError(error); }
+    } catch (error) {
+      if (screen.active && view === mcpView) {
+        const reason = String(settingsError(error));
+        if (reason.includes('NOT_AUTHORIZED')) mcpError('NOT_AUTHORIZED. Check your password and connection diagnostics.', 'password', feedback);
+        else mcpError(reason, null, feedback);
+      }
+    }
     finally { mcpBusy = false; if (screen.active) mcpControls(); }
   }
   mcpControls();
   mcp('save').onclick = () => updateMcp('', 'POST', { enabled: mcp('enabled').checked });
-  mcp('create').onclick = () => updateMcp(mcpEditing ? `/clients/${mcpEditing}` : '/clients', mcpEditing ? 'PATCH' : 'POST', {
-    ...(mcpEditing ? {} : {enable: true}), label: mcp('label').value, scopes: mcpSelected('scopes'), datasets: mcpSelected('datasets'), runs: mcpSelected('runs'), days: Number(mcp('days').value),
-    policy: { enabled: mcp('unattended').checked, max_steps: Number(mcp('steps').value), max_seconds: Number(mcp('seconds').value), max_bytes: Number(mcp('bytes').value) * 1024 ** 3 } });
+  mcp('apply-budget').onclick = () => {
+    const input = mcp('budget');
+    if (!input.checkValidity()) return mcpError('Enter a positive budget between the reserved amount and the deployment limit.', 'budget', 'budget-status');
+    return updateMcp('/budget', 'POST', {budget_bytes: Math.round(Number(input.value) * gib)});
+  };
+  mcp('create').onclick = () => {
+    const mode = mcp('mode').value;
+    const scopes = mcpSelected('scopes').filter(scope => mode !== 'read' || readScopes.includes(scope));
+    if (!mcp('label').value.trim()) return mcpError('Enter a connection name.', 'label');
+    if (!scopes.length || (mode !== 'read' && scopes.every(scope => readScopes.includes(scope)))) {
+      mcp('permissions').open = true;
+      return mcpError(mode === 'read' ? 'Select a permission.' : 'Choose an operation or switch to Read-only.', 'mode');
+    }
+    const autonomous = mode === 'autonomous';
+    if (autonomous && !scopes.some(scope => ['training:submit', 'comparison:submit', 'artifacts:export'].includes(scope))) {
+      mcp('permissions').open = true;
+      return mcpError('Select training, comparisons or exports for automatic approval, or choose Assisted.', 'mode');
+    }
+    for (const name of autonomous ? ['days', 'steps', 'seconds', 'bytes'] : ['days']) {
+      const input = mcp(name);
+      if (!input.value || input.validity?.valid === false) return mcpError('Enter a value within the allowed range.', name);
+    }
+    return updateMcp(mcpEditing ? '/clients/' + mcpEditing : '/clients', mcpEditing ? 'PATCH' : 'POST', {
+      ...(mcpEditing ? {} : {enable: true}), label: mcp('label').value.trim(), scopes, datasets: mcpSelected('datasets'),
+      runs: mcpSelected('runs'), days: Number(mcp('days').value),
+      policy: autonomous ? {enabled: true, max_steps: Number(mcp('steps').value), max_seconds: Number(mcp('seconds').value),
+        max_bytes: Number(mcp('bytes').value) * gib} : {enabled: false}});
+  };
   mcp('cancel-edit').onclick = () => { if (!mcpBusy) resetMcpForm(); };
   mcp('refresh').onclick = refreshMcp;
   mcp('check').onclick = refreshMcpDiagnostics;

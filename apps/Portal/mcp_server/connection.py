@@ -20,7 +20,7 @@ def owner(request, enabled, authenticated):
             raise HTTPException(403, 'Invalid request origin')
 
 
-def diagnostics(runtime, request):
+async def diagnostics(runtime, request):
     try:
         from ..services.diagnostics import build_identity
     except ImportError:
@@ -28,7 +28,7 @@ def diagnostics(runtime, request):
 
     headers = {key.lower(): value for key, value in request.headers.items()}
     normalized = {key.encode(): value for key, value in headers.items()}
-    scope = runtime.proxy_scope(request.scope, normalized)
+    scope = await runtime.verified_scope(request.scope, normalized)
     checks = []
 
     def check(name, label, passed, success, failure):
@@ -57,7 +57,7 @@ def diagnostics(runtime, request):
           'MCP connection records cannot be read. Preserve config/mcp and inspect the ControlPilot log.')
     ready = all(item['state'] == 'pass' for item in checks)
     return dict(ready=ready, enabled=enabled, endpoint=runtime.origin + '/mcp' if runtime.origin else '',
-                build=build_identity(), checks=checks)
+                build=build_identity(), checks=checks, execution_blockers=runtime.execution_blockers)
 
 
 async def test_connection(runtime, token):

@@ -1,6 +1,6 @@
 ---
 name: lora-pilot
-description: "Operate a connected LoRA Pilot workspace through MCP: review datasets, check models, prepare and monitor LoRA training, compare checkpoints, and advise on model-specific prompts and inference settings. Use for LoRA Pilot workflows; discover the connected server's capabilities before attempting execution."
+description: "Operate a connected LoRA Pilot workspace through MCP: create and review datasets, check models, prepare and monitor LoRA training, compare checkpoints, and advise on model-specific prompts and inference settings. Use for LoRA Pilot workflows; discover the connected server's capabilities before attempting execution."
 ---
 
 # Lora Pilot
@@ -17,7 +17,7 @@ Read only the reference needed for the task:
 
 | Task | Local reference | MCP resource on builds containing this skill |
 |---|---|---|
-| Dataset review, model checks, training, comparisons and monitoring | [MCP workflows](references/mcp-workflows.md) | `lorapilot://skills/lora-pilot/mcp-workflows` |
+| Dataset creation and review, model checks, training, comparisons and monitoring | [MCP workflows](references/mcp-workflows.md) | `lorapilot://skills/lora-pilot/mcp-workflows` |
 | Image-model prompts and variant-specific starting points, including Qwen 2.1, Ming, FLUX.3, MOSS, Fibo, Iris and image H3 | [Image models](references/image-models.md) | `lorapilot://skills/lora-pilot/image-models` |
 | Video/audio prompts, reference frames and temporal settings, including FastH3 and YuE2 | [Video models](references/video-models.md) | `lorapilot://skills/lora-pilot/video-models` |
 | Diagnosing results and tuning inference | [Inference tuning](references/inference.md) | `lorapilot://skills/lora-pilot/inference` |
@@ -26,7 +26,7 @@ Agents without a local skill loader can read `lorapilot://skills/lora-pilot` as 
 
 ## Work within the exposed interface
 
-The current interface inspects granted data and can execute approved, fixed SDXL quick-test training and baseline/LoRA comparisons when deployment gates permit. It does not provide general inference, arbitrary samplers/CFG/resolution, image uploads, caption editing, model installation, service control or shell access. The wider ControlPilot UI supports more families and comparison workflows than MCP does.
+With execution enabled, the interface supports owner-approved Dataset Builder jobs, fixed SDXL quick-test training and baseline/LoRA comparisons. For creation, follow the Dataset Builder steps in the MCP workflows reference. Preview access covers only generated candidates in the current approved build. It does not provide general inference, arbitrary samplers/CFG/resolution, image uploads, caption editing, model installation, service control or shell access. The wider ControlPilot UI supports more families and comparison workflows than MCP does.
 
 For an unsupported action, provide a concrete prompt/settings recipe and the matching ControlPilot or ComfyUI handoff. Label it **recommended**, not applied. Do not route around grants using REST, shell, another MCP server or a paid generation provider unless the user separately authorizes that route. Tool availability and schema on the connected server take precedence over this versioned guide.
 

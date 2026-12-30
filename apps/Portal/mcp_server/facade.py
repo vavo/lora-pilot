@@ -29,6 +29,8 @@ class Facade:
     def allowed(self, principal, name):
         if name not in TOOLS:
             return False
+        if name.startswith('dataset_build_') and (not self.writes or not getattr(self.execution, 'builder', None)):
+            return False
         if name in MUTATIONS or name.endswith('_plan'):
             if not self.writes:
                 return False
@@ -41,6 +43,8 @@ class Facade:
             if not self.allowed(principal, name):
                 raise Rejected('NOT_AUTHORIZED')
             payload = TOOLS[name][0].model_validate(arguments).model_dump()
+            if name == 'dataset_build_preview':
+                return self.execution.preview(principal, payload)
             if name in MUTATIONS or name.endswith('_plan'):
                 return self.execution.call(principal, name, payload)
             return getattr(self, name)(principal, **payload)

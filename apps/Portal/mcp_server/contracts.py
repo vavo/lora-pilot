@@ -1,9 +1,14 @@
 """The allowlist is the public API; no generic REST, path or shell tool."""
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SCOPES = frozenset({'workspace:read', 'datasets:inspect', 'models:read', 'runs:read',
+try:
+    from ..services.dataset_builder import BuildOptions
+except ImportError:
+    from services.dataset_builder import BuildOptions
+
+SCOPES = frozenset({'workspace:read', 'datasets:inspect', 'datasets:create', 'models:read', 'runs:read',
                     'operations:read', 'training:submit', 'training:cancel',
                     'comparison:submit', 'artifacts:export', 'artifacts:read'})
 READ_SCOPES = frozenset({'workspace:read', 'datasets:inspect', 'models:read', 'runs:read', 'operations:read'})
@@ -45,13 +50,34 @@ class Training(Dataset):
     max_seconds: int = Field(default=1800, ge=60, le=3600)
 
 
+RequestId = Annotated[str, Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')]
+
+
 class Execute(Input):
     plan_id: str = Field(pattern=r'^[a-f0-9]{32}$')
-    request_id: str = Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+    request_id: RequestId
+
+
+class DatasetBuild(Input, BuildOptions):
+    prompt: str = Field(min_length=1, max_length=2000)
+
+
+class BuildReview(Operation):
+    revision: str = Field(pattern=r'^[0-9a-f]{64}$')
+
+
+class BuildPreview(BuildReview):
+    index: int = Field(ge=0, le=99)
+
+
+class BuildAdvance(BuildReview):
+    request_id: RequestId
+    action: Literal['choose_reference', 'approve_trial', 'save']
+    indices: list[int] = Field(min_length=1, max_length=100)
 
 
 class Cancel(Run):
-    request_id: str = Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+    request_id: RequestId
 
 
 class Comparison(Run):
@@ -75,6 +101,10 @@ TOOLS = {
     'models_list': (Page, {'models:read'}, 'List the bundled model catalog and installed state without downloading or seeding files.'),
     'runs_list': (Page, {'runs:read'}, 'List granted training runs without starting the queue.'),
     'run_get': (Run, {'runs:read'}, 'Read structured run status and checkpoint handles. Excludes logs and raw configuration.'),
+    'dataset_build_plan': (DatasetBuild, {'datasets:create'}, 'Plan a new prompt-based Dataset Builder job. Requires owner approval and installed models.'),
+    'dataset_build_start': (Execute, {'datasets:create'}, 'Start the approved job. Poll operation_get with the returned operation_id throughout the build.'),
+    'dataset_build_preview': (BuildPreview, {'datasets:create'}, 'Inspect one generated image for the current review revision by zero-based index.'),
+    'dataset_build_advance': (BuildAdvance, {'datasets:create'}, 'Use the original build operation_id and current revision. Choose one reference, approve trials [0,1,2], or save reviewed indices. Poll the original build.'),
     'training_plan': (Training, {'datasets:inspect', 'models:read', 'workspace:read'}, 'Prepare an SDXL quick test for owner approval. Does not submit training.'),
     'training_start': (Execute, {'training:submit'}, 'Submit an owner-approved training plan. Retry with the same request_id.'),
     'run_cancel': (Cancel, {'training:cancel'}, 'Cancel a granted managed run. Progress since the last checkpoint can be lost; files are preserved.'),
@@ -84,4 +114,4 @@ TOOLS = {
     'export_create': (Execute, {'artifacts:export'}, 'Create the approved private archive once. Retry using the same request_id.'),
     'operation_get': (Operation, {'operations:read'}, 'Observe an owned operation. Polling never resubmits it.'),
 }
-MUTATIONS = frozenset({'training_start', 'run_cancel', 'comparison_start', 'export_create'})
+MUTATIONS = frozenset({'dataset_build_start', 'dataset_build_advance', 'training_start', 'run_cancel', 'comparison_start', 'export_create'})

@@ -272,21 +272,43 @@
         <h2 id="settings-mcp-form-title">New connection</h2>
         <p>Start with read-only access. Select the datasets and runs this agent may inspect. Creating a connection also enables MCP.</p>
         <div class="field"><label for="settings-mcp-label">Connection name</label><input id="settings-mcp-label" class="input" maxlength="80" value="My agent" /></div>
-        <details class="settings-details"><summary>Permissions</summary>
+        <div class="field"><label for="settings-mcp-mode">Access mode</label>
+          <select id="settings-mcp-mode" class="select" aria-describedby="settings-mcp-mode-note">
+            <option value="read">Read-only</option>
+            <option value="assisted" id="settings-mcp-assisted" disabled>Assisted</option>
+            <option value="autonomous" id="settings-mcp-autonomous" disabled>Autonomous</option>
+          </select>
+        </div>
+        <p id="settings-mcp-mode-note" class="settings-note"></p>
+        <details id="settings-mcp-blocked" class="settings-details" hidden><summary>Why is execution unavailable?</summary>
+          <p id="settings-mcp-reasons" class="settings-note"></p>
+          <p>Restart ControlPilot after correcting the deployment settings to run the checks again.</p>
+        </details>
+        <details id="settings-mcp-permissions" class="settings-details"><summary>Permissions</summary>
         <fieldset id="settings-mcp-scopes"><legend>Permissions</legend></fieldset>
         </details>
         <fieldset id="settings-mcp-datasets"><legend>Datasets</legend></fieldset>
         <fieldset id="settings-mcp-runs"><legend>Existing runs</legend></fieldset>
         <div class="field"><label for="settings-mcp-days">Expires after (days)</label><input id="settings-mcp-days" class="input" type="number" min="1" max="30" value="30" /></div>
-        <fieldset id="settings-mcp-policy" hidden><legend>Unattended operations</legend>
-          <label><input id="settings-mcp-unattended" type="checkbox" /> Allow selected operations within these limits without asking again</label>
-          <p class="settings-note">Only selected datasets and runs are included. Training needs all five read permissions. Comparisons generate two images; only one operation of each kind can be active per connection. Requests above these limits need a separate approval.</p>
+        <fieldset id="settings-mcp-policy" hidden><legend>Automatic approval limits</legend>
+          <p class="settings-note">Only selected datasets and runs are included. Training needs all five read permissions. Comparisons generate two images. Dataset creation needs dataset inspection, operation status and approval for each build. Requests above these limits need a separate approval.</p>
           <div class="field"><label for="settings-mcp-steps">Maximum training steps</label><input id="settings-mcp-steps" class="input" type="number" min="1" max="600" value="100" /></div>
           <div class="field"><label for="settings-mcp-seconds">Maximum training seconds</label><input id="settings-mcp-seconds" class="input" type="number" min="60" max="3600" value="1800" /></div>
           <div class="field"><label for="settings-mcp-bytes">Storage allowance per operation (GiB)</label><input id="settings-mcp-bytes" class="input" type="number" min="1" max="32" value="8" /></div>
         </fieldset>
+        <div id="settings-mcp-feedback" class="settings-status" role="alert"></div>
         <button id="settings-mcp-create" type="button" class="btn primary">Create connection</button>
         <button id="settings-mcp-cancel-edit" type="button" class="btn secondary" hidden>Cancel edit</button>
+      </section>
+      <section id="settings-mcp-budget-panel" class="settings-section settings-card" hidden>
+        <h2>Workspace storage budget</h2>
+        <p id="settings-mcp-usage" class="settings-note"></p>
+        <div class="field"><label for="settings-mcp-budget">Total across all MCP connections (GiB)</label>
+          <input id="settings-mcp-budget" class="input" type="number" step="any" required />
+        </div>
+        <p>Finished and failed jobs still count toward this limit. MCP also keeps 1 GiB free on disk.</p>
+        <button id="settings-mcp-apply-budget" class="btn secondary" type="button">Save budget</button>
+        <div id="settings-mcp-budget-status" class="settings-status" role="status"></div>
       </section>
       <section id="settings-mcp-token-result" class="settings-section settings-card" hidden>
         <h2>Copy this into your agent to set up the connection</h2>
