@@ -227,7 +227,7 @@ html:not(.host) [data-host-only], html:not(.embed) .embed-only { display: none; 
 html.embed body { background: transparent; font-size: 14px; }
 html.embed .workspace, html.embed .settings-page { max-width: none; padding: 0; }
 html.embed .settings-page { padding-bottom: 24px; }
-html.embed .page-header, html.embed .preparation-steps, html.embed .dataset-details, html.embed .toolbar, html.embed .import-hint,
+html.embed .workspace .page-header, html.embed .preparation-steps, html.embed .dataset-details, html.embed .toolbar, html.embed .import-hint,
 html.embed #tag-viewer-section, html.embed .workspace-footer .hint { display: none; }
 html.embed .embed-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 16px; margin: 0 0 14px; }
 html.embed .embed-head > div:last-child { display: flex; gap: 10px; }
@@ -258,6 +258,8 @@ html.embed .embed-note .icon { width: 18px; height: 18px; flex-basis: 18px; colo
 html.embed .embed-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 10px; font-size: 13px; }
 html.embed .embed-tools .sp { flex: 1; }
 html.embed .embed-muted { color: var(--muted); }
+html.embed .embed-save { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+html.embed .embed-save.bad { color: var(--warn, currentColor); font-weight: 600; }
 html.embed .embed-chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 html.embed .embed-chips button { min-height: 30px; height: 30px; padding: 0 12px; border-radius: 99px; font-size: 12.5px; color: var(--muted); border-color: var(--line2); background: var(--card); }
 html.embed .embed-chips button[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
@@ -346,7 +348,8 @@ html.embed .draft-recovery.quiet { display: none; }
     <main id="workspace" class="workspace" inert>
         <section class="embed-only" aria-label="Captions">
             <div class="embed-head">
-                <div class="embed-head-left"><h2>Captions</h2><span id="embed-count" class="embed-pill" hidden></span></div>
+                <div class="embed-head-left"><h2>Captions</h2><span id="embed-count" class="embed-pill" hidden></span>
+                    <span id="embed-save-status" class="embed-save" role="status" hidden><span id="embed-save-text"></span><button type="button" id="embed-save-retry" class="sm" hidden>Retry</button></span></div>
                 <div id="embed-head-actions">
                     <button type="button" id="embed-caption-button" class="primary">
                         <span class="icon" aria-hidden="true" style="--icon:var(--i-tag)"></span>
@@ -578,8 +581,9 @@ html.embed .draft-recovery.quiet { display: none; }
                     Defaults for tagging, captioning and cropping.
                 </p>
             </div>
-            <button type="button" id="closeSettings" class="">
-                Close
+            <button type="button" id="closeSettings" class="icon-button" aria-label="Close settings" title="Close (Esc)">
+                <span class="icon" aria-hidden="true" style="--icon:var(--i-x)">
+                </span>
             </button>
         </header>
         <div class="settings-columns">
@@ -1169,7 +1173,7 @@ html.embed .draft-recovery.quiet { display: none; }
         </div>
     </div>
     <script>
-/* One private browser draft. Workspace files change only when the user saves. */
+/* One private browser draft per mode. */
 function createTagPilotDraftStore() {
     let database, files = new Map(), queue = Promise.resolve();
     const completed = transaction => new Promise((resolve, reject) => {
@@ -1182,16 +1186,17 @@ function createTagPilotDraftStore() {
         request.onerror = () => reject(request.error);
     });
     return {
-        async open() {
+        // The full page and the embed each have their own draft, so one never replaces or clears the other.
+        async open(name = 'tagpilot-draft') {
             if (!navigator.locks) throw new Error('Draft recovery needs a secure browser connection (HTTPS or localhost).');
             await new Promise((resolve, reject) => {
-                navigator.locks.request('tagpilot-draft', {ifAvailable: true}, lock => {
+                navigator.locks.request(name, {ifAvailable: true}, lock => {
                     if (!lock) { reject(new Error('Another TagPilot tab is using draft recovery. Close it, then reload.')); return; }
                     resolve();
                     return new Promise(() => {}); // Released automatically when this page closes.
                 }).catch(reject);
             });
-            const request = indexedDB.open('tagpilot-draft', 1);
+            const request = indexedDB.open(name, 1);
             request.onupgradeneeded = () => {
                 request.result.createObjectStore('draft');
                 request.result.createObjectStore('images');
@@ -1210,7 +1215,7 @@ function createTagPilotDraftStore() {
         },
         save(snapshot) {
             // Capture text now; a queued write must not pick up later edits or batch progress.
-            const items = snapshot.items.map(({id, tags, type, file}) => ({id, tags, type, file}));
+            const items = snapshot.items.map(({id, tags, type, file, savedCaption}) => ({id, tags, type, file, savedCaption}));
             const metadata = structuredClone({...snapshot, items: items.map(({file, ...item}) => item)});
             queue = queue.catch(() => {}).then(async () => {
                 const transaction = database.transaction(['draft', 'images'], 'readwrite');
@@ -1221,6 +1226,17 @@ function createTagPilotDraftStore() {
                 transaction.objectStore('draft').put(metadata, 'current');
                 await done;
                 files = next;
+            });
+            return queue;
+        },
+        clear() {
+            queue = queue.catch(() => {}).then(async () => {
+                const transaction = database.transaction(['draft', 'images'], 'readwrite');
+                const done = completed(transaction);
+                transaction.objectStore('images').clear();
+                transaction.objectStore('draft').delete('current');
+                await done;
+                files = new Map();
             });
             return queue;
         }
@@ -1239,7 +1255,7 @@ function createTagPilotDraftStore() {
         let notificationTimer = null;
         let currentTriggerWord = "";
         let isBatchProcessing = false;
-        let batchDraft = null, savedDraft = null, draftReady = false, draftWrites = 0, draftError = '', batchBusy = false, draftBypass = false;
+        let batchDraft = null, savedDraft = null, draftReady = false, draftWrites = 0, draftError = '', batchBusy = false, draftBypass = false, draftStored = false;
         const draftStore = createTagPilotDraftStore();
         let cropper = null;
         let currentCropItemId = null;
@@ -1389,7 +1405,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
         // Host adapter. Every LoRA Pilot part lives here: dataset load and save, the local captioner,
         // the train handoff and the embed messages. Standalone mode never uses it and never calls /api/*.
-        const DATASET_NAME_MAX = 200, MESSAGE_MAX = 4096, PROGRESS_GAP_MS = 250;
+        const DATASET_NAME_MAX = 200, MESSAGE_MAX = 4096, PROGRESS_GAP_MS = 250, SAVE_DELAY_MS = 600;
         const hostAdapter = {
             active: false,
             embed: false,
@@ -1472,10 +1488,14 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 document.documentElement.classList.add('embed');
                 await this.loadTokens();
                 document.getElementById('embed-trigger-slot').appendChild(document.querySelector('.dataset-field:has(#trigger-word-input)'));
-                const actions = document.getElementById('embed-actions');
-                saveWorkspaceButton.classList.remove('primary');
+                // The embed saves by itself, so it has no "Save to workspace" button.
+                saveWorkspaceButton.remove();
+                // The embed saves captions only, so a crop would be lost on the handoff. The full page keeps Crop.
+                previewCropButton.remove();
+                document.getElementById('embed-actions').remove();
                 saveTrainingButton.classList.add('primary');
-                actions.append(saveWorkspaceButton);
+                document.getElementById('embed-save-retry').onclick = () => hostAdapter.saveAll();
+                window.addEventListener('pagehide', () => hostAdapter.flushOnLeave());
                 document.getElementById('embed-head-actions').append(saveTrainingButton);
                 saveTrainingButton.innerHTML = '<span id="embed-next-label"></span><span class="icon" aria-hidden="true" style="--icon:var(--i-arrow-right)"></span>';
                 wireCaptionEditor();
@@ -1492,6 +1512,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 } catch (error) { /* messages still carry the theme */ }
                 window.addEventListener('message', event => this.onMessage(event));
                 this.send({type: 'tagpilot:ready', version: 1});
+                this.watchHeight();
             },
 
             setCaptioner(model) {
@@ -1518,7 +1539,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const data = this.accept(event);
                 if (!data) return;
                 if (data.type === 'tagpilot:theme') this.setTheme(data.theme);
-                else if (data.type === 'tagpilot:open') return this.open(data);
+                else if (data.type === 'tagpilot:open') return this.saveAll().then(() => this.open(data));
             },
 
             // The trigger, captioner and button name apply only when the dataset loads. A failed load keeps the open dataset as it was.
@@ -1549,6 +1570,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
             // A new dataset starts with all images shown, none selected, no undo, and the switch as its captions are.
             resetEditor() {
+                this.resetSaves();
                 this.filter = 'all';
                 this.selected.clear();
                 this.triggerUndo = null;
@@ -1559,6 +1581,193 @@ Expected outcome is a human-readable continuous text consisting of several sente
 
             send(message) {
                 if (this.embed) window.parent.postMessage(message, window.location.origin);
+            },
+
+            // Autosave, embed only. One entry per dataset and image, kept across dataset switches: its caption goes to the server
+            // on its own, one request at a time, and always with the newest text. A failed save stays dirty until Retry or the next change.
+            // An entry of a closed dataset still sends, but counts as away; when that dataset opens again, its images take the entry back.
+            saves: new Map(),
+            lastDirty: -1,
+
+            saveKey(item) {
+                return `${this.datasetName()}\u0000${item.file.name}`;
+            },
+
+            // Every caption change calls this. The save starts after a short pause in typing.
+            // The entry keeps the dataset and the trigger word of its own dataset, whatever is open when it is sent.
+            changed(item) {
+                if (!this.embed || !item || !this.datasetName()) return;
+                const key = this.saveKey(item);
+                const entry = this.saves.get(key) || {item, running: false, failed: false, dirty: false, timer: null};
+                this.saves.set(key, entry);
+                entry.item = item;
+                entry.dataset = this.datasetName();
+                entry.trigger = currentTriggerWord;
+                entry.dirty = true;
+                entry.failed = false;
+                clearTimeout(entry.timer);
+                entry.timer = setTimeout(() => { entry.timer = null; this.runSave(key); }, SAVE_DELAY_MS);
+                this.saveState();
+            },
+
+            // The text on disk: a blank or trigger-only caption has no .txt file, like in the workspace save.
+            captionText(item, trigger) {
+                return isBlankOrTriggerOnly(item.tags, trigger) ? '' : item.tags;
+            },
+
+            async runSave(key) {
+                const entry = this.saves.get(key);
+                if (!entry || entry.running) return;
+                clearTimeout(entry.timer);
+                entry.timer = null;
+                entry.running = true;
+                this.saveState();
+                try {
+                    // A change during the request sets dirty again; the loop sends it next, so the last text lands last.
+                    while (entry.dirty) {
+                        entry.dirty = false;
+                        let response;
+                        try {
+                            const text = this.captionText(entry.item, entry.trigger);
+                            response = await fetchWithTimeout('/api/tagpilot/caption', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text})}, 30000);
+                            if (!response.ok) throw new Error(await parseResponseError(response));
+                            entry.item.savedCaption = text.trim();
+                        } catch (error) {
+                            entry.dirty = true;
+                            throw error;
+                        }
+                    }
+                    this.saves.delete(key);
+                } catch (error) {
+                    console.error('Caption save failed:', error);
+                    entry.failed = true;
+                    // From now on the browser draft keeps this caption, also through later edits, until a save lands.
+                    entry.keep = true;
+                    entry.error = error?.message || 'unknown error';
+                } finally {
+                    entry.running = false;
+                    this.saveState();
+                    // A failed save goes into the browser draft, so a reload can save it again; a later success clears it.
+                    void saveBrowserDraft();
+                }
+            },
+
+            // Every caption that is not on disk, of any dataset: leaving the page asks while any is not saved.
+            unsaved() {
+                return this.saves.size + draftUnsaved(savedDraft).length;
+            },
+
+            // Every caption not on disk, of any dataset, with the text to send. The browser draft stores them.
+            unsavedRecords() {
+                return [...this.saves.values()].map(entry => ({dataset: entry.dataset, image: entry.item.file.name,
+                    text: this.captionText(entry.item, entry.trigger), base: entry.item.savedCaption}));
+            },
+
+            // A save that failed once, or one requeued from a recovered draft, keeps the browser draft until it lands.
+            keepsDraft() {
+                return [...this.saves.values()].some(entry => entry.keep);
+            },
+
+            // After a reload, the captions that were not on disk go to the workspace again, each to its own dataset.
+            // An image of the open dataset saves its restored text and shares its queue with new edits; one the open
+            // dataset no longer has is dropped, as in resetSaves. A record without text needs its image here.
+            requeue(records) {
+                if (!this.embed) return;
+                const open = this.datasetName();
+                const items = new Map(dataset.map(item => [item.file.name, item]));
+                for (const {dataset: name, image, text, base} of records) {
+                    const key = `${name}\u0000${image}`;
+                    const item = name === open ? items.get(image) : null;
+                    if (item) this.changed(item);
+                    else if (name === open || text === null) continue;
+                    else if (!this.saves.has(key)) this.saves.set(key, {item: {file: {name: image}, tags: text, savedCaption: base}, dataset: name, trigger: '',
+                        running: false, failed: false, dirty: true, timer: null});
+                    this.saves.get(key).keep = true;
+                    this.runSave(key);
+                }
+            },
+
+            // Saves every waiting caption now and answers true when all of them are on disk.
+            async saveAll() {
+                for (const [key, entry] of this.saves) {
+                    if (entry.running) continue;
+                    entry.failed = false;
+                    this.runSave(key);
+                }
+                while ([...this.saves.values()].some(entry => entry.running || entry.timer)) await new Promise(resolve => setTimeout(resolve, 50));
+                this.saveState();
+                return this.unsaved() === 0;
+            },
+
+            // A dataset opens. Captions of the one before send now, without waiting for the pause.
+            // An image of the opened dataset with an entry takes it back: it shows the text that is not saved yet,
+            // and a new edit goes into the same entry, after any request that still runs. So Retry can never send older text.
+            // An entry whose image the opened dataset no longer has is dropped, so it does not stay unsaved forever.
+            resetSaves() {
+                const name = this.datasetName();
+                const items = new Map(dataset.map(item => [item.file.name, item]));
+                for (const [key, entry] of this.saves) {
+                    if (entry.dataset !== name) {
+                        if (entry.timer) this.runSave(key);
+                        continue;
+                    }
+                    const item = items.get(entry.item.file.name);
+                    // The image is gone from the folder it was loaded from: its caption has nowhere to go.
+                    if (!item && !entry.running) {
+                        clearTimeout(entry.timer);
+                        this.saves.delete(key);
+                        continue;
+                    }
+                    if (item && item !== entry.item) {
+                        item.tags = entry.item.tags;
+                        entry.item = item;
+                    }
+                    if (entry.timer) this.runSave(key);
+                }
+                this.saveState();
+            },
+
+            // The page closes: send what is left with keepalive, so the browser finishes the requests.
+            flushOnLeave() {
+                if (!this.embed) return;
+                for (const entry of this.saves.values()) {
+                    clearTimeout(entry.timer);
+                    entry.timer = null;
+                    try {
+                        fetch('/api/tagpilot/caption', {method: 'POST', keepalive: true, headers: {'Content-Type': 'application/json'},
+                            body: JSON.stringify({dataset: entry.dataset, image: entry.item.file.name, text: this.captionText(entry.item, entry.trigger)})});
+                    } catch (error) { /* the unload ends it */ }
+                }
+            },
+
+            // The status in the head, and the count for the host when it changes.
+            saveState() {
+                if (!this.embed) return;
+                const count = this.unsaved();
+                const name = this.datasetName();
+                const here = [...this.saves.values()].filter(entry => entry.dataset === name);
+                const failedEntry = here.find(entry => entry.failed);
+                const failed = Boolean(failedEntry);
+                const away = this.saves.size - here.length;
+                // A recovered draft still holds captions that never reached the workspace.
+                const waiting = draftUnsaved(savedDraft).length;
+                const box = document.getElementById('embed-save-status');
+                const text = document.getElementById('embed-save-text');
+                box.hidden = !dataset.length && !waiting;
+                box.classList.toggle('bad', failed || away > 0 || waiting > 0);
+                // The server's reason shows short; the whole text is in the title.
+                const reason = failedEntry?.error ? String(failedEntry.error) : '';
+                const short = reason.length > 70 ? `${reason.slice(0, 67)}…` : reason;
+                const awayText = away && !here.length ? `Saved · ${plural(away, 'caption')} of another dataset ${away === 1 ? 'is' : 'are'} not saved` : '';
+                text.textContent = waiting ? `Not saved · restore the draft to save ${plural(waiting, 'caption')}`
+                    : failed ? (short ? `Not saved: ${short}` : 'Not saved') : here.length ? 'Saving…' : awayText || 'All changes saved';
+                text.title = failed ? reason : awayText;
+                document.getElementById('embed-save-retry').hidden = !(failed || away > 0);
+                if (count !== this.lastDirty) {
+                    this.lastDirty = count;
+                    this.send({type: 'tagpilot:dirty', count});
+                }
             },
 
             // Progress goes out at most every 250 ms. The last value always follows.
@@ -1647,6 +1856,18 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 $('embed-replace-button').disabled = !$('embed-find').value || batchBusy;
                 $('embed-append-button').disabled = !$('embed-append').value.trim() || batchBusy;
                 $('workspace-footer').hidden = visible.length <= IMAGES_PER_PAGE;
+                this.saveState();
+            },
+
+            // The page height goes to the host, which may size the frame to its content.
+            watchHeight() {
+                let last = 0;
+                const post = () => {
+                    const px = Math.ceil(document.body.getBoundingClientRect().height);
+                    if (px !== last) { last = px; this.send({type: 'tagpilot:height', px}); }
+                };
+                new ResizeObserver(post).observe(document.body);
+                post();
             }
         };
 
@@ -1728,6 +1949,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 if (next === item.tags) return;
                 changes.push({id: item.id, before: item.tags, after: next});
                 item.tags = next;
+                hostAdapter.changed(item);
             });
             hostAdapter.triggerFirst = on;
             hostAdapter.triggerUndo = changes.length ? {on, changes} : null;
@@ -1740,7 +1962,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             let kept = 0;
             undo.changes.forEach(change => {
                 const item = findDatasetItemById(change.id);
-                if (item && item.tags === change.after) item.tags = change.before;
+                if (item && item.tags === change.after) { item.tags = change.before; hostAdapter.changed(item); }
                 else if (item) kept++;
             });
             hostAdapter.triggerFirst = !undo.on;
@@ -1784,6 +2006,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
                 const next = kind === 'replace' ? item.tags.split(find).join(replacement) : `${text.replace(/[\s.,]*$/, '')}, ${extra}`;
                 if (next === item.tags) return;
                 item.tags = next;
+                hostAdapter.changed(item);
                 changed++;
             });
             renderTagUpdates();
@@ -1900,7 +2123,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
         document.getElementById('draft-restore').onclick = restoreBrowserDraft;
         document.getElementById('draft-discard').onclick = () => {
             if (!confirm('Discard the recovered browser draft? Saved workspace files will not change.')) return;
-            savedDraft = null; draftReady = true; void saveBrowserDraft();
+            savedDraft = null; draftReady = true; showDraftStatus(); hostAdapter.saveState(); void saveBrowserDraft();
         };
         document.getElementById('draft-resume').onclick = () => {
             if (batchDraft?.kind === 'tags') { openTagSettings(); void startBatchTagging(batchDraft); }
@@ -1967,7 +2190,7 @@ Expected outcome is a human-readable continuous text consisting of several sente
             if (isTagModel(saved)) return saved;
             const legacy = localStorage.getItem('selectedModel');
             if (isTagModel(legacy)) return legacy;
-            return 'gemini';
+            return 'deepdanbooru';
         }
 
         function getSavedCaptionModel() {
@@ -2369,6 +2592,19 @@ Limit the caption to ${maxWords} words or fewer.`;
             return Math.min(1, Math.max(0, threshold));
         }
 
+        // DeepDanbooru needs no key, so nothing else tells the user that the image leaves the machine.
+        // The first upload asks once and names the public Space; the answer is kept. Cancel sends nothing.
+        // Unreadable storage counts as "not asked yet"; when the answer cannot be kept, it still holds for this page.
+        let deepDanbooruAllowed = false;
+        function allowDeepDanbooruUpload() {
+            if (deepDanbooruAllowed) return true;
+            try { if (localStorage.getItem('deepdanbooruConsent') === 'yes') return true; } catch (error) { /* ask */ }
+            if (!confirm('DeepDanbooru sends each image to a public Hugging Face Space (hysts-deepdanbooru.hf.space), run by a third party. Send your images there?\n\nTo keep images private, cancel and choose another tag model in Settings.')) return false;
+            deepDanbooruAllowed = true;
+            try { localStorage.setItem('deepdanbooruConsent', 'yes'); } catch (error) { /* asks again after a reload */ }
+            return true;
+        }
+
         async function fetchDeepDanbooru(path, options) {
             try {
                 return await fetch(`${DEEPDANBOORU_API_BASE}${path}`, options);
@@ -2415,6 +2651,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         async function requestDeepDanbooru(imageFile, imageMimeType) {
+            if (!allowDeepDanbooruUpload()) throw new Error('DeepDanbooru was not allowed to receive images. Nothing was sent.');
             const threshold = getDeepDanbooruThreshold();
             const filename = getFileUploadName(imageFile);
             const form = new FormData();
@@ -2701,6 +2938,53 @@ Limit the caption to ${maxWords} words or fewer.`;
             }
         }
 
+        async function readWorkspace(dsName) {
+            const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}&limit=0`);
+            if (!response.ok) {
+                throw new Error(await parseResponseError(response));
+            }
+            const data = await response.json();
+            if (!Array.isArray(data?.files) || (data.offset ?? 0) !== 0 ||
+                (data.total ?? data.files.length) !== data.files.length ||
+                (data.returned ?? data.files.length) !== data.files.length) {
+                throw new Error('LoRA Pilot sent an incomplete dataset answer.');
+            }
+            const files = data.files;
+            const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'];
+            const images = new Map();
+            const textFiles = new Map();
+
+            files.forEach(file => {
+                const name = String(file?.name || '').trim();
+                const baseName = name.replace(/\.[^/.]+$/, '');
+                const lower = name.toLowerCase();
+                if (lower.endsWith('.txt')) {
+                    textFiles.set(baseName, base64ToText(file?.b64).trim());
+                    return;
+                }
+                if (lower.endsWith('.caption') && !textFiles.has(baseName)) {
+                    textFiles.set(baseName, base64ToText(file?.b64).trim());
+                    return;
+                }
+                if (imageExtensions.some(ext => lower.endsWith(ext))) {
+                    if (!file.b64) throw new Error(`Missing image data for ${name}`);
+                    images.set(name, file);
+                }
+            });
+            return {images, generation: data.generation || null,
+                caption: name => textFiles.get(name.replace(/\.[^/.]+$/, '')) || ''};
+        }
+
+        function workspaceItems(workspace, trigger) {
+            return Array.from(workspace.images, ([name, image], index) => {
+                const file = base64ToFile(image.b64, name, image.mime || 'application/octet-stream');
+                const savedCaption = workspace.caption(name);
+                const format = workspace.generation?.preparation?.formats?.[name];
+                const type = format === 'tags' ? 'tags' : workspace.generation ? 'caption' : 'tags';
+                return {id: `item-${index + 1}`, file, tags: savedCaption || trigger || '', type, savedCaption};
+            });
+        }
+
         // Returns true when the dataset loaded. onLoaded runs first, once the answer is good.
         async function loadDatasetFromServer(dsName, onLoaded = null) {
             if (!dsName || !hostAdapter.active) return false;
@@ -2710,43 +2994,13 @@ Limit the caption to ${maxWords} words or fewer.`;
             showLoader(`Loading dataset ${dsName}...`);
             const request = ++loadRequest;
             try {
-                const response = await fetchWithTimeout(`/api/tagpilot/load?name=${encodeURIComponent(dsName)}&limit=0`);
-                if (!response.ok) {
-                    throw new Error(await parseResponseError(response));
-                }
-                const data = await response.json();
+                const workspace = await readWorkspace(dsName);
                 if (request !== loadRequest) return false;
-                if (!Array.isArray(data?.files) || (data.offset ?? 0) !== 0 ||
-                    (data.total ?? data.files.length) !== data.files.length ||
-                    (data.returned ?? data.files.length) !== data.files.length) {
-                    throw new Error('LoRA Pilot sent an incomplete dataset answer.');
-                }
-                const files = data.files;
-                const imageExtensions = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif'];
-                const imageFiles = [];
-                const textFiles = new Map();
-
-                files.forEach(file => {
-                    const name = String(file?.name || '').trim();
-                    const baseName = name.replace(/\.[^/.]+$/, '');
-                    const lower = name.toLowerCase();
-                    if (lower.endsWith('.txt')) {
-                        textFiles.set(baseName, base64ToText(file?.b64).trim());
-                        return;
-                    }
-                    if (lower.endsWith('.caption') && !textFiles.has(baseName)) {
-                        textFiles.set(baseName, base64ToText(file?.b64).trim());
-                        return;
-                    }
-                    if (imageExtensions.some(ext => lower.endsWith(ext))) {
-                        if (!file.b64) throw new Error(`Missing image data for ${name}`);
-                        imageFiles.push(base64ToFile(file.b64, name, file.mime || 'application/octet-stream'));
-                    }
-                });
-
+                const items = workspaceItems(workspace, '');
+                hostAdapter.resetSaves();
                 clearFileObjectUrls();
                 onLoaded?.();
-                generationRecord = data.generation || null;
+                generationRecord = workspace.generation;
                 if (generationRecord?.spec?.trigger) {
                     currentTriggerWord = generationRecord.preparation?.trigger ?? generationRecord.spec.trigger;
                     triggerWordInput.value = currentTriggerWord;
@@ -2754,19 +3008,14 @@ Limit the caption to ${maxWords} words or fewer.`;
                     tagDefaultModel.value = captionDefaultModel.value = 'local';
                 }
 
-                nextDatasetItemId = 1;
+                nextDatasetItemId = items.length + 1;
                 batchDraft = null;
-                dataset = imageFiles.map(imageFile => {
-                    const name = imageFile.name;
-                    const baseName = name.replace(/\.[^/.]+$/, '');
-                    const tags = (textFiles.get(baseName) || currentTriggerWord || '').trim();
-                    const format = generationRecord?.preparation?.formats?.[name];
-                    return createDatasetItem(imageFile, tags, format === 'tags' ? 'tags' : generationRecord ? 'caption' : 'tags');
-                });
+                dataset = items;
+                for (const item of dataset) if (!item.tags) item.tags = currentTriggerWord;
 
                 datasetNameInput.value = dsName;
                 render();
-                showNotification(`Loaded dataset ${dsName}`);
+                if (!hostAdapter.embed) showNotification(`Loaded dataset ${dsName}`);
                 return true;
             } catch (error) {
                 if (request !== loadRequest) return false;
@@ -2926,6 +3175,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             if (!confirm("Clear all tags/captions?")) return;
             dataset.forEach(item => {
                 item.tags = currentTriggerWord || "";
+                hostAdapter.changed(item);
                 item.type = 'tags';
             });
             renderTagUpdates();
@@ -2968,6 +3218,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         async function handleSaveToWorkspace(continueTraining = false) {
             if (batchBusy) return showNotification('Wait for the current batch to finish or pause before saving.');
             if (!hostAdapter.active) return; // Standalone mode never calls /api/*.
+            if (hostAdapter.embed) return continueFromEmbed();
             if (dataset.length === 0) return showNotification("No images to save");
             if (continueTraining && dataset.some(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord))) {
                 return showNotification('Add captions or tags to every image before continuing to training.');
@@ -2995,13 +3246,33 @@ Limit the caption to ${maxWords} words or fewer.`;
             }
         }
 
+        // The embed has saved every caption by itself. Continue waits for the last ones and stops if one failed.
+        async function continueFromEmbed() {
+            if (dataset.length === 0) return showNotification('No images to save');
+            if (dataset.some(item => isBlankOrTriggerOnly(item.tags, currentTriggerWord))) {
+                return showNotification('Add captions or tags to every image before continuing to training.');
+            }
+            saveTrainingButton.disabled = true;
+            try {
+                if (!await hostAdapter.saveAll()) return showNotification('Some captions are not saved yet. Press Retry, then continue.', 6000);
+                window.parent.postMessage({type: 'tagpilot:train', dataset: datasetNameInput.value.trim()}, window.location.origin);
+            } finally {
+                saveTrainingButton.disabled = false;
+            }
+        }
+
         function handleTriggerWordChange(e) {
             const newTrigger = e.target.value.trim();
-            dataset.forEach(item => {
-                const text = placeTrigger(item.tags, false);
-                item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(text, newTrigger) : text;
-            });
+            // Strip the old trigger while it is still current, then queue the saves with the new one,
+            // so a caption that is only the new trigger is sent as empty text.
+            const texts = dataset.map(item => placeTrigger(item.tags, false));
             currentTriggerWord = newTrigger;
+            dataset.forEach((item, index) => {
+                const before = item.tags;
+                item.tags = newTrigger && (!hostAdapter.embed || hostAdapter.triggerFirst) ? withTriggerWord(texts[index], newTrigger) : texts[index];
+                // A queued save of this image also takes the new trigger, even when its text stays the same.
+                if (item.tags !== before || hostAdapter.saves.has(hostAdapter.saveKey(item))) hostAdapter.changed(item);
+            });
             hostAdapter.triggerUndo = null;
             renderTagUpdates();
         }
@@ -3093,13 +3364,30 @@ Limit the caption to ${maxWords} words or fewer.`;
                     : 'Browser draft saved. Review your captions, then export or save.');
         }
 
+        // The captions a stored draft still has to save, as {dataset, image, text}. A draft from before v3.2's last fix
+        // holds only image names of its own dataset; anything else that is not a valid record is ignored.
+        function draftUnsaved(draft) {
+            if (!Array.isArray(draft?.unsaved)) return [];
+            return draft.unsaved.map(record => typeof record === 'string' ? {dataset: draft.name, image: record, text: null} : record)
+                .filter(record => record && typeof record === 'object' && isValidDatasetName(record.dataset)
+                    && typeof record.image === 'string' && (typeof record.text === 'string' || record.text === null));
+        }
+
         async function saveBrowserDraft() {
+            // The embed saves every caption to the workspace itself. Its browser draft only keeps an unfinished batch:
+            // once the batch is done or discarded, the draft goes away, so a reload does not offer it again.
             if (draftBypass) return true;
+            // A caption whose save failed also keeps it, until the workspace has it.
+            const clear = hostAdapter.embed && !batchDraft?.pending.length && !hostAdapter.keepsDraft();
+            // A write still in flight may store the draft, so the clear goes after it in the store's queue.
+            if (clear && !draftStored && !draftWrites) return true;
             if (!draftReady) return false;
             draftWrites++; showDraftStatus();
             try {
-                await draftStore.save({items: dataset, name: datasetNameInput.value, trigger: currentTriggerWord,
-                    generation: generationRecord, batch: batchDraft});
+                if (clear) await draftStore.clear();
+                else await draftStore.save({items: dataset, name: datasetNameInput.value, trigger: currentTriggerWord,
+                    generation: generationRecord, batch: batchDraft, unsaved: hostAdapter.embed ? hostAdapter.unsavedRecords() : []});
+                draftStored = !clear;
                 draftError = '';
                 return true;
             } catch (error) {
@@ -3108,19 +3396,93 @@ Limit the caption to ${maxWords} words or fewer.`;
             } finally { draftWrites--; showDraftStatus(); }
         }
 
-        function restoreBrowserDraft() {
-            if (!savedDraft || (dataset.length && !confirm('Replace this browser session with the recovered draft? Workspace files will not change.'))) return;
+        // Reconcile by filename. Draft item IDs are local to the old listing and can now refer to a different image.
+        async function recoverWorkspace(draft, records) {
+            const originals = new Map(draft.items.map(item => [item.file.name, item]));
+            const unsaved = [], conflicts = [];
+            let missing = 0;
+            const datasets = new Map([[draft.name, []]]);
+            for (const record of records) {
+                if (!datasets.has(record.dataset)) datasets.set(record.dataset, []);
+                datasets.get(record.dataset).push(record);
+            }
+            let workspace;
+            for (const [name, edits] of datasets) {
+                const snapshot = await readWorkspace(name);
+                if (name === draft.name) workspace = snapshot;
+                for (const record of edits) {
+                    if (!snapshot.images.has(record.image)) { missing++; continue; }
+                    const original = name === draft.name ? originals.get(record.image) : null;
+                    const text = record.text ?? (original && hostAdapter.captionText(original, draft.trigger));
+                    const current = snapshot.caption(record.image);
+                    if (text == null || current === text.trim()) continue;
+                    // Older drafts lack a baseline. Only fill an empty caption in that case.
+                    if (current !== (record.base ?? original?.savedCaption ?? '')) {
+                        conflicts.push(`${name}/${record.image}`);
+                        continue;
+                    }
+                    unsaved.push({...record, text, base: current});
+                }
+            }
+
+            const items = workspaceItems(workspace, draft.trigger);
+            const pending = new Set(draft.batch?.pending);
+            const byImage = new Map(unsaved.filter(r => r.dataset === draft.name).map(r => [r.image, r.text]));
+            const resume = [];
+            for (const item of items) {
+                const original = originals.get(item.file.name);
+                if (!original) continue;
+                if (byImage.has(item.file.name)) {
+                    item.tags = byImage.get(item.file.name) || draft.trigger;
+                    item.type = original.type;
+                }
+                const base = original.savedCaption ?? hostAdapter.captionText(original, draft.trigger);
+                if (pending.has(original.id) && item.savedCaption === base) resume.push(item.id);
+            }
+            draft = {...draft, items, generation: workspace.generation, batch: resume.length ? {...draft.batch, pending: resume} : null};
+            return {draft, unsaved, conflicts, missing};
+        }
+
+        async function restoreBrowserDraft() {
+            if (!savedDraft) return;
+            let draft = savedDraft, unsaved = draftUnsaved(draft);
+            if (hostAdapter.embed) {
+                const request = ++loadRequest;
+                showLoader('Checking workspace captions...');
+                try {
+                    const recovery = await recoverWorkspace(draft, unsaved);
+                    if (request !== loadRequest || draft !== savedDraft) return;
+                    const {conflicts, missing} = recovery;
+                    let message = `Restore the draft for ${draft.name}?`;
+                    if (recovery.unsaved.length) message += ` This will save ${plural(recovery.unsaved.length, 'caption')} to the workspace.`;
+                    if (missing) message += `\n\nEdits for ${plural(missing, 'missing image')} will be skipped.`;
+                    if (conflicts.length) {
+                        message += `\n\n${plural(conflicts.length, 'caption')} changed in the workspace. OK keeps the workspace text and discards those draft edits. Cancel keeps the draft intact.\n\n`;
+                        message += conflicts.slice(0, 10).join('\n') + (conflicts.length > 10 ? '\n…' : '');
+                    }
+                    if (!confirm(message)) return;
+                    ({draft, unsaved} = recovery);
+                } catch (error) {
+                    if (request === loadRequest) showNotification(`Could not check the workspace. Your draft is still available. ${error.message}`);
+                    return;
+                } finally {
+                    if (request === loadRequest) hideLoader();
+                }
+            } else if (dataset.length && !confirm('Replace this browser session with the recovered draft? Workspace files will not change.')) return;
             clearFileObjectUrls();
-            dataset = savedDraft.items;
-            datasetNameInput.value = savedDraft.name;
-            currentTriggerWord = savedDraft.trigger;
+            dataset = draft.items;
+            datasetNameInput.value = draft.name;
+            currentTriggerWord = draft.trigger;
             triggerWordInput.value = currentTriggerWord;
-            generationRecord = savedDraft.generation;
-            batchDraft = savedDraft.batch;
+            generationRecord = draft.generation;
+            batchDraft = draft.batch;
             nextDatasetItemId = Math.max(0, ...dataset.map(item => Number(item.id.replace('item-', '')) || 0)) + 1;
             currentPage = 0; savedDraft = null; draftReady = true;
             if (generationRecord) sessionTagModel = sessionCaptionModel = 'local';
             hostAdapter.resetEditor();
+            // Captions whose save failed before the reload go to the workspace again. Until they land, the status says
+            // "Not saved", Continue stops, and the draft stays.
+            hostAdapter.requeue(unsaved);
             render(); showDraftStatus();
         }
 
@@ -3195,6 +3557,7 @@ Limit the caption to ${maxWords} words or fewer.`;
             const batch = recovered || newBatchDraft('tags', document.querySelector('input[name="tag-mode"]:checked').value,
                 getTagLimit(), getTagModel(), buildTagPrompt(getTagLimit()));
             const {limit: maxTags, mode} = batch;
+            if (batch.model === 'deepdanbooru' && batch.pending.length && !allowDeepDanbooruUpload()) return;
 
             await runBatchProcessing({
                 batch,
@@ -3220,6 +3583,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                     }
                     if (tags.length > maxTags) tags = tags.slice(0, maxTags);
                     item.tags = formatTags(tags);
+                    hostAdapter.changed(item);
                     item.type = 'tags';
                     const wrapper = document.querySelector(`.tag-area-wrapper[data-id='${item.id}']`);
                     if (wrapper) renderTagsInCard(wrapper, item.id);
@@ -3251,6 +3615,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                         ? item.tags + " " + caption : caption;
                     final = withCaptionTrigger(final);
                     item.tags = final;
+                    hostAdapter.changed(item);
                     item.type = 'caption';
                     const wrapper = document.querySelector(`.tag-area-wrapper[data-id='${item.id}']`);
                     if (wrapper) renderTagsInCard(wrapper, item.id);
@@ -3401,8 +3766,10 @@ Limit the caption to ${maxWords} words or fewer.`;
                 ta.placeholder = 'No caption yet';
                 ta.value = item.tags;
                 ta.setAttribute('aria-label', `Caption for ${item.file.name}`);
+                ta.onblur = () => hostAdapter.saves.has(hostAdapter.saveKey(item)) && hostAdapter.runSave(hostAdapter.saveKey(item));
                 ta.oninput = e => {
                     item.tags = e.target.value;
+                    hostAdapter.changed(item);
                     updateCardState(itemId);
                     renderTagViewer();
                 };
@@ -3474,6 +3841,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         async function autotagSingle(itemId) {
             const item = findDatasetItemById(itemId);
             if (!item) return;
+            if (getTagModel() === 'deepdanbooru' && !allowDeepDanbooruUpload()) return;
             setSingleProcessing(itemId, 'Tagging');
             try {
                 const tags = await generateTags(item.file);
@@ -3499,6 +3867,7 @@ Limit the caption to ${maxWords} words or fewer.`;
                 if (findDatasetItemById(itemId) !== item) return; // Another dataset is open now.
                 if (item.tags !== before) return showNotification('Kept your edit. The new caption was not used.');
                 item.tags = withCaptionTrigger(caption);
+                hostAdapter.changed(item);
                 item.type = 'caption';
                 renderTagsInCard(document.querySelector(`.tag-area-wrapper[data-id='${itemId}']`), itemId);
                 renderTagViewer();
@@ -3522,7 +3891,7 @@ Limit the caption to ${maxWords} words or fewer.`;
 
         function openCrop(itemId) {
             const item = findDatasetItemById(itemId);
-            if (!item) return;
+            if (!item || hostAdapter.embed) return;
             currentCropItemId = itemId;
             cropImage.src = getFileObjectUrl(item.file);
             cropModal.style.display = 'flex';
@@ -3581,7 +3950,7 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         function cropPreviewImage() {
-            if (!currentPreviewItemId || !findDatasetItemById(currentPreviewItemId)) return;
+            if (hostAdapter.embed || !currentPreviewItemId || !findDatasetItemById(currentPreviewItemId)) return;
             const itemId = currentPreviewItemId;
             hidePreview();
             openCrop(itemId);
@@ -3596,13 +3965,15 @@ Limit the caption to ${maxWords} words or fewer.`;
         }
 
         const tagpilotStarted = (async function initFromQuery() {
+            await hostAdapter.start();
             try {
                 draftBypass = window.isSecureContext === false;
-                if (!draftBypass) savedDraft = await draftStore.open();
-                if (!savedDraft?.items.length) savedDraft = null;
+                if (!draftBypass) savedDraft = await draftStore.open(hostAdapter.embed ? 'tagpilot-embed-draft' : 'tagpilot-draft');
+                draftStored = Boolean(savedDraft);
+                if (!savedDraft?.items.length && !(hostAdapter.embed && draftUnsaved(savedDraft).length)) savedDraft = null;
                 draftReady = !savedDraft;
             } catch (error) { draftError = error.message + ' Draft recovery is unavailable; keep this page open.'; }
-            await hostAdapter.start();
+            if (hostAdapter.embed && !savedDraft?.batch?.pending?.length && !draftUnsaved(savedDraft).length) { savedDraft = null; draftReady = true; }
             showDraftStatus();
             document.getElementById('workspace').inert = false;
             const params = new URLSearchParams(window.location.search);

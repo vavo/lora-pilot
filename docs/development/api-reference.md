@@ -160,7 +160,7 @@ These routes use ControlPilot's `/api/*` authentication. Native ComfyUI makes ea
 |---|---|---|
 | `GET` | `/api/generate/options` | Per family (`sdxl`, `sd15`, `flux1`): defaults, base models with `installed`, missing text encoder or VAE IDs. Also the ComfyUI sampler and scheduler lists, or `comfy=false` when ComfyUI does not answer |
 | `GET` | `/api/loras` | Every `.safetensors` file under `models/loras`: `name`, `label`, `size_bytes`, `family` (from the training run record, else the safetensors header, else `null`) and `trigger_words`. Only the header is read |
-| `POST` | `/api/generate/jobs` | `family`, `base_model`, `prompt` (1–2,000 characters), optional `negative`, `loras` (at most 4: `name`, `strength` 0–1.5, `trigger`), `width`/`height` (512–2048, a multiple of 64), `steps` (4–60), `cfg` (1–15), `guidance` (FLUX.1, 1–10), `sampler`, `scheduler`, `seed` (0–2³²−1) and `job_id` (32 hex characters: a retried request with the same `job_id` returns the same job, also a failed one, so each new click needs a new `job_id`). Missing values use the family defaults. Returns the job |
+| `POST` | `/api/generate/jobs` | `family`, `base_model`, `prompt` (1–2,000 characters), optional `negative`, `loras` (at most 4: `name`, `strength` 0–1.5, `trigger`), `width`/`height` (256–2048, a multiple of 64), `steps` (4–60), `cfg` (1–15), `guidance` (FLUX.1, 1–10), `sampler`, `scheduler`, `seed` (0–2³²−1) and `job_id` (32 hex characters: a retried request with the same `job_id` returns the same job, also a failed one, so each new click needs a new `job_id`). Missing values use the family defaults. Returns the job |
 | `POST` | `/api/generate/workflow` | The same input as a job. Returns `workflow` (ComfyUI API format), `final_prompt`, `seed` and `warnings` after the same checks, but sends nothing to ComfyUI and saves no job. "Open in ComfyUI" uses it |
 | `GET` | `/api/generate/jobs` | All kept jobs, newest first |
 | `GET` | `/api/generate/jobs/{id}` | One job. A running job has `step` and `steps_total`. `stale=true` means ComfyUI has not answered for 15 s |
@@ -196,7 +196,7 @@ These routes use ControlPilot's `/api/*` authentication. A MediaPilot password (
 | `POST` | `/api/gallery/download` | `ids` (at most 500). A ZIP; two files with one name get distinct names |
 | `POST`, `GET` | `/api/gallery/upscale` | `ids` (at most 50 images). Sends each image through the upscale workflow in ComfyUI and returns the jobs; `GET` lists the newest 100. The result goes to `outputs/comfy/LoRA-Pilot/Upscaled/` |
 
-Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`.
+Each item has `id`, `root`, `path`, `name`, `folder`, `kind`, `source`, `origin_id` (the Generate job or the LoRA test run), `mtime_ns`, `size`, `readable`, `width`, `height`, `model`, `prompt`, `seed`, `steps`, `cfg`, `sampler`, `scheduler`, `liked`, `loras` (every LoRA of the chain, in order, with `strength`), `tags`, `collections`, `file_url` and `thumb_url`. Both URLs end in `?v=<mtime_ns>-<size>`. With that version, `/file` and `/thumb` answer `Cache-Control: private, max-age=86400`, so the browser keeps them. When a ControlPilot or Gallery password is set, or the URL has no version, they answer `no-store` like the rest of `/api`.
 
 Search keeps MediaPilot's syntax: free words, `prompt:`, `lora:`, `model:`, `sampler:`, `scheduler:`, `tag:` and `name:` with a word, and `steps`, `cfg` or `seed` with `=`, `<`, `>`, `<=` or `>=` (for example `lora:robot steps>20`). Words match from their start, and accents do not count.
 
@@ -247,6 +247,8 @@ The UI requires human contact-sheet confirmation before calling `finish` and sen
 | `DELETE` | `/api/datasets/{name}` | Deletes dataset + best-effort zip cleanup |
 | `PATCH` | `/api/datasets/{name}` | Body: `{"name":"new_name"}` |
 | `GET` | `/api/tagpilot/load` | Query: required `name`, optional `offset` and `limit`; returns base64 files |
+| `POST` | `/api/tagpilot/caption` | Embedded autosave. JSON strings `dataset`, `image` and `text`. Blank text removes the caption. Returns 409 if training is using the dataset. |
+| `GET` | `/api/tagpilot/captioner` | Local captioner status: `installed`, `downloading` and `text`. |
 | `POST` | `/api/tagpilot/save` | Query `name` + multipart `file` |
 | `POST` | `/api/tagpilot/save-item` | Required query `name` plus multipart fields below |
 | `GET` | `/api/tagpilot/providers` | Provider status for local Qwen3-VL/Gemini/Grok/OpenAI; local configured means weights are installed; does not expose secret values |
@@ -312,6 +314,7 @@ The guided interface uses `/api/training`. These routes follow ControlPilot auth
 
 | Method | Path | Behavior |
 |---|---|---|
+| `GET` | `/api/training/model-requirements?family=sdxl&base_model=sdxl-base` | Lists distinct training files and the optional local captioner before dataset creation. Each item includes its role (`key`), catalog ID, installation status and expected size in bytes when known. |
 | `GET` | `/api/training/base-models?family=sdxl` | Lists compatible catalog IDs, labels, installation status and expected sizes for the selected family. |
 | `POST` | `/api/training/preflight` | Checks recipe model files and reports detected GPU conflicts. |
 | `GET` | `/api/training/runs` | Returns filtered, paginated run summaries, total matches, queued count, pause state, conflicts, and active run ID. |

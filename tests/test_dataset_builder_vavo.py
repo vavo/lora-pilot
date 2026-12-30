@@ -6,12 +6,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
-from test_dataset_builder import DatasetBuilderTests as Base, photo_bytes  # noqa: E402
+from test_dataset_builder import DatasetBuilderFixture, photo_bytes  # noqa: E402
 
 MOD = 'apps.Portal.services.dataset_builder'
 
 
-class Vavo(Base):
+class Vavo(DatasetBuilderFixture):
     def test_create_over_a_dataset_that_is_a_symlink_is_refused(self):
         outside = self.root / 'outside'; outside.mkdir()
         (self.root / 'datasets').mkdir()
@@ -88,7 +88,5 @@ class Vavo(Base):
         item = next(x for x in self.builder.activity() if x['job_id'] == job['id'])
         self.assertNotIn('/', item['dataset'])
 
-
-del Base
 if __name__ == '__main__':
     unittest.main()

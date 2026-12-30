@@ -4,6 +4,7 @@
    - A poll patches the stage and the history strip. The stage is rebuilt only when the shown job or its phase changes.
    - place() puts new children into a container and gives focus back to the element with the same data-key. */
 (() => {
+  const {h, btn, apiError: errorText} = window.dom;
   const FAMILIES = ["sdxl", "sd15", "flux1"];
   const STYLES = [
     {id: "none", label: "No style", text: ""},
@@ -18,6 +19,7 @@
     other: {square: [1024, 1024], portrait: [832, 1216], landscape: [1216, 832]},
   };
   const SHAPE_LABELS = {square: "Square", portrait: "Portrait", landscape: "Landscape", custom: "Custom"};
+  const SIZE_MIN = 256, SIZE_MAX = 2048;
   const ACTIVE = new Set(["submitting", "queued", "running", "stopping"]);
   const MAX_SEED = 2 ** 32 - 1;
   const JSON_HEADERS = {"Content-Type": "application/json"};
@@ -86,22 +88,11 @@
     return box;
   }
 
-  // Mirrors Generator.with_triggers in the API: add each trigger word the prompt does not have as a whole word.
-  function finalPrompt(prompt, words) {
-    const added = [];
-    for (let word of words) {
-      word = word.trim();
-      const text = `${prompt} ${added.join(" ")}`;
-      const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      if (word && !new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, "iu").test(text)) added.push(word);
-    }
-    return [prompt, ...added].join(", ");
-  }
-  const sentPrompt = form => [form.prompt.trim(), styleOf(form.style).text].filter(Boolean).join(", ");
+  // Style is hidden for now: nothing is added, and a reused prompt keeps its words in the box.
+  const sentPrompt = form => form.prompt.trim();
   function chainWords(state) {
     return state.form.chain.flatMap(c => state.loras.find(l => l.name === c.name)?.trigger_words || []);
   }
-  const previewPrompt = state => finalPrompt(sentPrompt(state.form), chainWords(state));
   // A request prompt ends with its style text: split it so "Reuse settings" restores the style chip.
   function splitStyle(prompt) {
     for (const style of STYLES.filter(s => s.text)) {
@@ -117,13 +108,16 @@
     if (!int(form.steps) || !range(form.steps, 4, 60)) return "Steps must be a whole number from 4 to 60.";
     if (form.family === "flux1") { if (!range(form.guidance, 1, 10)) return "Guidance must be from 1 to 10."; }
     else if (!range(form.cfg, 1, 15)) return "CFG must be from 1 to 15.";
+    if (form.shape === "custom") for (const [name, value] of [["Width", form.w], ["Height", form.h]]) {
+      if (!int(value) || Number(value) < SIZE_MIN || Number(value) > SIZE_MAX || Number(value) % 64) return `${name} must be a multiple of 64, from ${SIZE_MIN} to ${SIZE_MAX}.`;
+    }
     if (String(form.seed).trim() !== "" && (!int(form.seed) || Number(form.seed) < 0 || Number(form.seed) > MAX_SEED)) return "Seed must be a whole number from 0 to 4294967295, or empty.";
     return null;
   }
   // The reason Generate is off, or null. A running training is never a reason.
   function blocker(state) {
     if (state.submitting) return "Sending to ComfyUI…";
-    if (!state.form.prompt.trim()) return "Describe what you want to see to start.";
+    if (!state.form.prompt.trim()) return true; // Off with no note: the empty box and the ideas say what to do.
     if (comfyDown(state)) return "ComfyUI is not running. Start it to generate.";
     return formProblem(state);
   }
@@ -134,7 +128,7 @@
     const f = state.form, flux = f.family === "flux1";
     const body = {job_id: jobId, family: f.family, base_model: f.model, prompt: sentPrompt(f),
       loras: f.chain.map(c => ({name: c.name, strength: Number(c.strength), trigger: true})),
-      width: f.w, height: f.h, steps: Number(f.steps)};
+      width: Number(f.w), height: Number(f.h), steps: Number(f.steps)};
     if (flux) body.guidance = Number(f.guidance);
     else { body.cfg = Number(f.cfg); body.negative = f.negative; }
     if (f.sampler) body.sampler = f.sampler;
@@ -174,12 +168,12 @@
   }
   function applyRequest(state, req, keepSeed) {
     if (!selectModel(state, req.family, req.base_model)) return false;
-    const f = state.form, {text, style} = splitStyle(req.prompt || "");
-    Object.assign(f, {prompt: text, style, steps: req.steps, cfg: req.cfg ?? f.cfg, guidance: req.guidance ?? f.guidance,
+    const f = state.form;
+    Object.assign(f, {prompt: req.prompt || "", style: "none", steps: req.steps, cfg: req.cfg ?? f.cfg, guidance: req.guidance ?? f.guidance,
       sampler: req.sampler || f.sampler, scheduler: req.scheduler || f.scheduler, negative: req.negative || "",
-      seed: keepSeed && req.seed != null ? String(req.seed) : "", w: req.width, h: req.height,
+      seed: keepSeed && req.seed != null ? String(req.seed) : "", w: req.width ?? f.w, h: req.height ?? f.h,
       chain: (req.loras || []).map(l => ({name: l.name, strength: l.strength}))});
-    f.shape = Object.entries(shapesOf(f.family)).find(([, [w, h]]) => w === f.w && h === f.h)?.[0] || "custom";
+    f.shape = req.width == null || req.height == null ? "square" : Object.entries(shapesOf(f.family)).find(([, [w, h]]) => w === f.w && h === f.h)?.[0] || "custom";
     state.dropped = "";
     return true;
   }
@@ -213,33 +207,7 @@
   const liveLine = (job, stale) => !job ? "" : stale ? (job.stale === true ? "No answer from ComfyUI." : "No answer from ControlPilot.") : {
     submitting: "Sending to ComfyUI.", queued: "Waiting in the ComfyUI queue.", running: "Making your image.", stopping: "Stopping.",
     succeeded: "Image ready.", failed: "The image failed.", cancelled: "The image was stopped.", interrupted: "The image was interrupted."}[job.status] || "";
-  function errorText(error) {
-    const raw = String(error?.message || error);
-    try {
-      const detail = JSON.parse(raw).detail;
-      if (typeof detail === "string") return {text: detail, definite: true};
-      if (Array.isArray(detail)) return {text: detail.map(item => item.msg).join(" "), definite: true};
-    } catch { /* not an API answer */ }
-    return {text: "ControlPilot did not answer. Check the connection and try again.", definite: false};
-  }
 
-  /* ---------- Small DOM helpers (textContent only: user text never becomes HTML) ---------- */
-  const PROPS = new Set(["id", "type", "href", "src", "alt", "value", "disabled", "hidden", "min", "max", "step", "rows", "placeholder", "loading", "title", "htmlFor", "checked", "autocomplete"]);
-  function h(tag, props = {}, ...kids) {
-    const el = document.createElement(tag);
-    for (const [name, value] of Object.entries(props)) {
-      if (value == null || value === false) continue;
-      if (name === "class") el.className = value;
-      else if (name === "text") el.textContent = value;
-      else if (name === "key") el.dataset.key = value;
-      else if (name === "on") for (const [event, fn] of Object.entries(value)) el.addEventListener(event, fn);
-      else if (PROPS.has(name)) el[name] = value;
-      else el.setAttribute(name, value === true ? "" : String(value));
-    }
-    for (const kid of kids.flat()) if (kid != null) el.append(kid);
-    return el;
-  }
-  const btn = (text, onclick, props = {}) => h("button", {type: "button", class: "btn", ...props, text, on: {click: onclick}});
   const children = node => Array.from(node.children || []);
   function findKey(node, key) {
     if (node.dataset?.key === key) return node;
@@ -280,15 +248,14 @@
     ref.grid = h("div", {class: "gen-lgrid", role: "group", "aria-label": "LoRAs"});
     ref.search = h("input", {type: "search", class: "input", placeholder: "Search your LoRAs", "aria-label": "Search LoRAs", key: "search", autocomplete: "off", on: {input: () => { G.search = ref.search.value; syncLoras(); }}});
     ref.results = h("div", {class: "gen-results", role: "list"});
-    ref.picker = h("div", {class: "gen-picker"}, ref.grid, ref.search, ref.results);
+    ref.count = h("p", {class: "gen-small gen-count", hidden: true});
+    ref.picker = h("div", {class: "gen-picker"}, ref.count, ref.grid, ref.search, ref.results);
     ref.trigger = h("p", {class: "gen-small gen-hint", hidden: true});
     ref.shapes = Object.keys(SHAPE_LABELS).map(shape => h("button", {type: "button", class: "gen-opt", key: `shape:${shape}`, on: {click: () => { chooseShape(G, shape); syncForm(); }}},
       h("b", {text: SHAPE_LABELS[shape]}), h("span", {text: ""})));
     const dim = (field, label) => {
-      const out = h("output", {text: ""});
-      const dec = h("button", {type: "button", "aria-label": `${label} smaller`, text: "−", on: {click: () => { f[field] = Math.max(512, f[field] - 64); syncForm(); }}});
-      const inc = h("button", {type: "button", "aria-label": `${label} bigger`, text: "+", on: {click: () => { f[field] = Math.min(2048, f[field] + 64); syncForm(); }}});
-      return {out, dec, inc, node: h("div", {class: "gen-dim"}, h("span", {class: "gen-small", text: label}), h("div", {class: "gen-step", role: "group", "aria-label": label}, dec, out, inc))};
+      const input = h("input", {type: "number", class: "input", id: `gen-${field}`, min: SIZE_MIN, max: SIZE_MAX, step: 64, on: {input: () => { f[field] = input.value; syncForm(); }}});
+      return {input, node: h("div", {class: "gen-dim"}, h("label", {class: "gen-small", htmlFor: `gen-${field}`, text: label}), input)};
     };
     ref.cw = dim("w", "Width");
     ref.ch = dim("h", "Height");
@@ -306,31 +273,25 @@
     ref.sampler = h("select", {id: "gen-sampler", class: "select", on: {change: () => { f.sampler = ref.sampler.value; syncForm(); }}});
     ref.scheduler = h("select", {id: "gen-scheduler", class: "select", on: {change: () => { f.scheduler = ref.scheduler.value; syncForm(); }}});
     ref.seed = h("input", {id: "gen-seed", type: "number", class: "input", min: 0, max: MAX_SEED, placeholder: "Random", on: {input: () => { f.seed = ref.seed.value; syncForm(); }}});
-    ref.final = h("div", {class: "gen-final mono"});
     ref.adv = h("details", {class: "gen-fold"},
       h("summary", {}, "Advanced", ref.summary = h("span", {class: "gen-sumline"})),
       h("div", {class: "gen-in"},
-        h("div", {}, h("div", {class: "gen-label", text: "Base model"}, tip("Base model", "The model that draws the picture. Only installed models of SDXL, SD 1.5 and FLUX.1 are listed. Changing the family resets the values below.")), ref.models),
+        h("div", {}, h("div", {class: "gen-label", text: "Base model"}, tip("Base model", "The model that draws the picture. Only installed models of SDXL and FLUX.1 are listed. Changing the family resets the values below.")), ref.models),
         h("div", {class: "gen-grid"},
           field("gen-steps", "Steps", ref.steps, "How many refinement passes. More is slower, and only a little better past about 30.", "stepsF"),
-          field("gen-cfg", "CFG", ref.cfg, "How closely the picture follows your words. 5 to 7 is a good range.", "cfgF"),
+          field("gen-cfg", "CFG", ref.cfg, "How closely the picture follows your words. 3 to 6 is a good range.", "cfgF"),
           field("gen-guidance", "Guidance", ref.guidance, "How closely FLUX.1 follows your words. The default 3.5 suits most images.", "guidanceF"),
           field("gen-seed", "Seed", ref.seed, "A number that fixes the random start. The same seed and settings give the same picture. Leave it empty for a new one each time.", "seedF"),
           field("gen-sampler", "Sampler", ref.sampler, "The method that draws the picture. Change it only to compare looks.", "samplerF"),
           field("gen-scheduler", "Scheduler", ref.scheduler, "How the passes are spread over the steps. The default is a safe pick.", "schedulerF")),
-        field("gen-negative", "Negative prompt", ref.negative, "Words for what you do not want to see. FLUX.1 does not use it.", "negativeF"),
-        h("div", {}, h("div", {class: "gen-small", text: "What is sent to ComfyUI"}), ref.final)));
-    ref.comfyBtn = btn("Open in ComfyUI", () => openFormInComfy(), {class: "btn gen-comfy"});
-    ref.comfyNote = h("span", {class: "gen-small", role: "status"});
+        field("gen-negative", "Negative prompt", ref.negative, "Words for what you do not want to see. FLUX.1 does not use it.", "negativeF")));
     const group = (title, text, body, extra) => h("div", {class: "gen-sec"}, h("div", {class: "gen-label"}, title, text ? tip(title, text) : null, extra || null), body);
     R.form.replaceChildren(
-      h("div", {class: "gen-sec"}, h("label", {class: "gen-label", htmlFor: "gen-prompt"}, "What do you want to see?", tip("the prompt", "Describe the picture in plain words: who or what, where, and the light. Short is fine.")), textarea, ref.ideas),
+      h("div", {class: "gen-sec"}, h("label", {class: "gen-label", htmlFor: "gen-prompt"}, "Prompt", tip("the prompt", "Describe the picture in plain words: who or what, where, and the light. Short is fine.")), textarea, ref.ideas),
       h("div", {class: "gen-sec gen-act"}, ref.go, ref.goNote, R.trainNote),
       group("LoRA", "A LoRA is a small add-on that gives the image one look or subject, like your trained character. Trigger words are added to your prompt for you.", h("div", {}, ref.dropped, ref.chain, ref.picker, ref.trigger), h("span", {class: "gen-opt-label", text: " · optional"})),
       group("Shape", "The width and height of the picture. Portrait suits people, landscape suits scenes. Custom lets you pick exact sizes in steps of 64.", h("div", {}, h("div", {class: "gen-opts", role: "group", "aria-label": "Shape"}, ref.shapes), ref.custom, ref.size)),
-      group("Style", "A quick look added to the end of your prompt. “No style” sends only your words.", h("div", {class: "gen-chips", role: "group", "aria-label": "Style"}, ref.styles)),
-      h("div", {class: "gen-sec"}, ref.adv),
-      h("div", {class: "gen-sec gen-cf"}, ref.comfyBtn, ref.comfyNote));
+      h("div", {class: "gen-sec"}, ref.adv));
   }
 
   // Patch every form node from state. Containers rebuild only when their signature changes.
@@ -346,11 +307,9 @@
       setText(el.children[1], `${size[0]} × ${size[1]}`);
     });
     ref.custom.hidden = f.shape !== "custom";
-    setText(ref.cw.out, String(f.w)); setText(ref.ch.out, String(f.h));
-    ref.cw.dec.disabled = f.w <= 512; ref.cw.inc.disabled = f.w >= 2048;
-    ref.ch.dec.disabled = f.h <= 512; ref.ch.inc.disabled = f.h >= 2048;
-    const mp = f.w * f.h / 1048576;
-    setText(ref.size, `${f.w} × ${f.h} px · ${mp.toFixed(1)} megapixels${f.shape === "custom" ? " · multiples of 64, from 512 to 2048." : ""}${mp > 1.6 ? " Big sizes take longer, and SDXL can repeat subjects." : ""}`);
+    setValue(ref.cw.input, f.w); setValue(ref.ch.input, f.h);
+    const mp = (Number(f.w) * Number(f.h) || 0) / 1048576;
+    setText(ref.size, `${f.w} × ${f.h} px · ${mp.toFixed(1)} megapixels${f.shape === "custom" ? ` · multiples of 64, from ${SIZE_MIN} to ${SIZE_MAX}.` : ""}${mp > 1.6 ? " Big sizes take longer, and SDXL can repeat subjects." : ""}`);
     ref.styles.forEach((el, i) => { const on = f.style === STYLES[i].id; toggle(el, "on", on); el.setAttribute("aria-pressed", String(on)); });
     // Advanced values
     setValue(ref.steps, f.steps); setValue(ref.cfg, f.cfg); setValue(ref.guidance, f.guidance); setValue(ref.negative, f.negative); setValue(ref.seed, f.seed);
@@ -366,7 +325,6 @@
     }
     const model = family?.base_models.find(m => m.id === f.model);
     setText(ref.summary, `${model?.label || f.model} · ${f.steps} steps`);
-    setText(ref.final, previewPrompt(G) || "Your prompt, with the trigger words and style added");
     const modelSig = JSON.stringify([G.options.families.map(x => [x.id, x.missing, x.base_models]), f.model]);
     if (ref.models.dataset.sig !== modelSig) { ref.models.dataset.sig = modelSig; place(ref.models, modelGroups()); }
     syncLoras();
@@ -374,7 +332,8 @@
   }
 
   function modelGroups() {
-    return G.options.families.filter(x => FAMILIES.includes(x.id)).map(family => {
+    // SD 1.5 is never suggested: its group shows only when a base model of it is installed.
+    return G.options.families.filter(x => FAMILIES.includes(x.id) && (x.id !== "sd15" || x.base_models.some(m => m.installed))).map(family => {
       const installed = family.base_models.filter(m => m.installed);
       let body;
       if (!installed.length) body = h("p", {class: "gen-small gen-why"}, `No ${family.label} base model is installed. `, h("a", {href: "#models", "data-open-section": "models", text: "Get one in Models"}), ".");
@@ -411,7 +370,9 @@
     const hidden = all.length - fit.length, full = chain.length >= 4;
     // With no LoRA in the chain and nothing typed, the picker is a tile grid. Typing shows the result list; a chain shows up to 4 rows to add.
     const grid = !chain.length && !q, limit = chain.length ? 4 : 5;
-    const note = grid ? `Or search all ${fit.length} LoRAs` : chain.length ? "Search to add a LoRA" : "Search your LoRAs";
+    const note = grid ? `Or search all ${fit.length} LoRAs` : chain.length ? "Search to add another LoRA" : "Search your LoRAs";
+    ref.count.hidden = !chain.length;
+    setText(ref.count, `${chain.length} of 4 LoRAs used${full || !pool.length ? "" : ". Add another below."}`);
     if (ref.search.placeholder !== note) ref.search.placeholder = note;
     ref.search.setAttribute("aria-label", note);
     const tiles = grid && !G.lorasError ? pool.slice(0, 7) : [];
@@ -446,7 +407,7 @@
     const reason = blocker(G), f = R.f;
     f.go.setAttribute("aria-disabled", String(!!reason));
     setText(f.go, G.submitting ? "Sending…" : "Generate");
-    setText(f.goNote, G.error || reason || "1 image. Press Ctrl+Enter to generate.");
+    setText(f.goNote, G.error || (reason === true ? "" : reason) || "1 image. Press Ctrl+Enter to generate.");
     toggle(f.goNote, "err", !!G.error);
     R.trainNote.hidden = !G.training;
     const down = comfyDown(G);
@@ -473,7 +434,7 @@
       const waiting = window.pendingGenerateLora ? " Your LoRA goes into the chain when a base model is installed." : "";
       setText(R.emptyText, (dl ? "Generate is ready when the download ends. You can leave this page." : fluxOnly
         ? `FLUX.1 also needs ${flux.missing.join(", ")}. Get it on the Models page, or pick a base model of another family.`
-        : "Generate needs a base model: SDXL, SD 1.5 or FLUX.1. Download one on the Models page.") + waiting);
+        : "Generate needs a base model: SDXL or FLUX.1. Download one on the Models page.") + waiting);
       setText(R.emptyGo, dl ? "Open Models" : "Get a base model");
     }
     if (usable && !G.form.model) {
@@ -669,12 +630,6 @@
     } catch (error) { if (G?.screen.active) { G.error = errorText(error).text; renderJobs(); syncStatus(); } }
   }
   const openJobInComfy = job => openInComfy(() => G.screen.json(`/api/generate/jobs/${job.id}/workflow`), `/api/generate/jobs/${job.id}/workflow`);
-  async function openFormInComfy() {
-    if (!G.form.prompt.trim()) { G.error = "Describe what you want to see first."; syncStatus(); return; }
-    G.error = ""; setText(R.f.comfyNote, "Preparing the workflow…");
-    await openInComfy(async () => (await post("/api/generate/workflow", requestBody(G, newJobId()))).workflow);
-    if (G?.screen.active) setText(R.f.comfyNote, "");
-  }
   async function startComfy() {
     if (G.starting) return;
     const screen = G.screen;
@@ -757,8 +712,7 @@
     if (pending.request && applyRequest(G, pending.request, true)) { syncForm(); R.f.prompt.focus?.(); }
     else if (pending.request) {
       // The base model is not installed: keep the prompt, so the words are not lost.
-      const {text, style} = splitStyle(pending.request.prompt || "");
-      Object.assign(G.form, {prompt: text, style});
+      Object.assign(G.form, {prompt: pending.request.prompt || "", style: "none"});
       syncForm();
       if (!notes.length) notes.push("The base model of this image is not installed. Pick another one under Advanced.");
     }
@@ -791,7 +745,7 @@
     G = {screen, options: null, optionsError: "", loras: [], library: null, lorasError: false, jobs: [], pollFailures: 0, posted: null, selected: null, comfy: "unknown",
       starting: false, training: false, download: null, submitting: false, click: null, busy: new Set(), error: "", dropped: "", search: "",
       stageError: null, at: {jobs: Date.now(), ctx: Date.now()}, pending: null,
-      form: {family: "", model: "", prompt: "", style: "none", shape: "square", w: 1024, h: 1024, steps: 30, cfg: 7, guidance: 3.5, negative: "", sampler: "", scheduler: "", seed: "", chain: []}};
+      form: {family: "", model: "", prompt: "", style: "none", shape: "square", w: 1024, h: 1024, steps: 30, cfg: 4.5, guidance: 3.5, negative: "", sampler: "", scheduler: "", seed: "", chain: []}};
     const el = id => document.getElementById(id);
     R = {root: el("gen-page"), form: el("gen-form"), loading: el("gen-loading"), error: el("gen-error"), errorText: el("gen-error-text"),
       empty: el("gen-empty"), emptyTitle: el("gen-empty-title"), emptyText: el("gen-empty-text"), emptyGo: el("gen-empty-go"),
@@ -807,7 +761,7 @@
     el("gen-retry").addEventListener("click", () => loadAll(screen));
     buildForm();
     // An old error must not hide the current reason: any edit of the form clears it.
-    const edited = event => { if (G?.error && event.target !== R.f.go && event.target !== R.f.comfyBtn) { G.error = ""; syncStatus(); } };
+    const edited = event => { if (G?.error && event.target !== R.f.go) { G.error = ""; syncStatus(); } };
     for (const name of ["input", "change", "click"]) R.form.addEventListener(name, edited);
     // One tick every 1.5 s. A task runs when its own interval is due: jobs 1.5 s while one is active, else 10 s.
     screen.poll(async () => {
@@ -821,6 +775,6 @@
     await loadAll(screen);
   };
   window.stopGenerate = () => { G = null; R = null; };
-  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, finalPrompt, formProblem, blocker, splitStyle, errorText,
+  window.generatePage = {startingPick, requestBody, stageModel, selectModel, applyRequest, formProblem, blocker, splitStyle, errorText,
     refreshJobs: () => refreshJobs(G.screen), refreshContext: () => refreshContext(G.screen), submit, state: () => G, refs: () => R, syncForm, renderPage};
 })();

@@ -1,0 +1,1 @@
+- Legacy TrainPilot checks workspace TOML files before launch and reads training logs only from the selected run or, when idle, recent runs in the configured outputs folder.

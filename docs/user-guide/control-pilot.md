@@ -1,6 +1,6 @@
 # ControlPilot
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-19_
 
 ControlPilot brings the path from a folder of images to a usable LoRA into one workspace. Start with your dataset, prepare captions, choose a training profile, and bring the result into ComfyUI. Models, service controls, and detailed logs remain close when you need them.
 
@@ -8,13 +8,15 @@ ControlPilot brings the path from a folder of images to a usable LoRA into one w
 
 Open ControlPilot through your pod's exposed port `7878`, or visit `http://localhost:7878` when running locally. In a RunPod terminal, `supervisorctl status controlpilot` reports the service state. A Docker Compose host can run the equivalent command inside its container. RunPod terminals already run inside the pod, so they do not need a nested Docker command.
 
-The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. Expand **Hardware details** for more readings or **Scheduled shutdown** to set a timer.
+The Dashboard links to **Models**, **Generate images**, **Train a LoRA** and **Gallery**. The hardware strip shows GPU, VRAM, utilization, workspace storage and session information. When whole-volume free space is unknown, workspace usage is not a measurement of how much space remains. **Hardware details** shows more readings below. Expand **Scheduled shutdown** to set a timer.
 
 To make an image, open **Generate**, choose an installed SDXL, SD 1.5 or FLUX.1 base model, enter a prompt and optionally add LoRAs. If ComfyUI is stopped, choose **Start ComfyUI**. Results stay in Generate history until you choose **Save to Gallery**. For other model families or a custom workflow, choose **Open ComfyUI**.
 
-Open **Datasets** to prepare training images, **LoRAs** to manage training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
+If a downloaded LoRA appears in **Training** but not in **Generate**, check its model family. Generate filters out incompatible LoRAs. It recognizes FLUX.2 when the file metadata identifies it, but cannot run it. Use a matching FLUX.2 base model and workflow in ComfyUI.
 
-A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. The Light, Dark and System buttons at its right end set the theme.
+Open **Datasets** to prepare training images, **Training** to manage LoRAs and training runs, and **Gallery** to review saved images and videos. On a phone, use the menu button in the top bar to reach these pages.
+
+A status bar runs along the top of every page. It shows the running jobs, how long the box has been up and, on RunPod, what the session cost so far. It also shows GPU use and free workspace disk. The **Copilot** button opens the Copilot chat under the bar. It shows only while the Copilot service runs. Start Copilot on **Services**, and the button shows within about 15 seconds. The Light, Dark and System buttons at its right end set the theme.
 
 Select the jobs summary at the left of the status bar to open the jobs tray. **Running now** lists every running job with its progress. **Notifications** lists finished, failed and stopped jobs, and dataset jobs that are ready for your review, with the time they happened. A dot marks a new notification, and a badge on the jobs summary counts them. When a job ends, the jobs summary shows a short notice for five seconds. Closing the tray marks its notifications as read. Dismiss one notification with its close button, or all of them with **Clear all**. The last 20 notifications and their read state stay after a page reload in the same browser tab. Press Esc, select outside the tray or select the jobs summary again to close it.
 
@@ -34,7 +36,7 @@ If a status source becomes unavailable, its last known jobs remain visible with 
 
 Datasets accepts ZIP archives containing images and optional matching captions. A saved collection shows real image previews, its image count, and how many images have a matching nonempty caption file. Coverage is a useful starting signal; it does not assess whether those captions describe the images well.
 
-Open a dataset to work through **Images** and **Captions**. Choose **Use in a new LoRA** to start training setup with that dataset selected.
+Open a dataset to work through **Images** and **Captions**. Choose **Use in a new LoRA** to start training setup with that dataset selected. In **Captions**, wait for **All changes saved** before leaving. If you see **Not saved**, check the message and choose **Retry**.
 
 Use **Check quality** to inspect unreadable images, exact duplicates, small images and missing or empty captions before training. The report leaves your files unchanged and links to the affected images. A complete caption count still needs your review: file checks cannot judge whether the descriptions are useful.
 
@@ -48,15 +50,15 @@ Guided training brings SDXL, FLUX.1 dev, SD 1.5, and SD 3.5 Medium/Large into th
 
 ## Connect model access without losing your place
 
-The Models catalog's **Access settings** action opens Settings directly on **Connections**. Hugging Face credentials remain hidden after saving, and the saved indicator distinguishes a configured token from an empty field. Both **Back to Models** and **Return to Models** return to the selected catalog family. Some gated models also require license acceptance on Hugging Face; saving a token does not grant that approval.
+The Models catalog's **Access settings** action opens Settings directly on **Connections**. Hugging Face credentials remain hidden after saving, and the saved indicator distinguishes a configured token from an empty field. **Back to Models** returns to the selected catalog family. Some gated models also require license acceptance on Hugging Face; saving a token does not grant that approval.
 
 ## Manage services and model files
 
-Open **Services** to see the tools in three groups: Training (Kohya, AI Toolkit, Diffusion Pipe), Inference (ComfyUI, InvokeAI) and Tools (JupyterLab, code-server, Copilot). Each group has its own colour and icon. ControlPilot, this panel, sits alone on top. Each row shows the state, the installed version, a **Start after reboot** switch, and Start, Stop and Restart buttons. A small (i) button next to a name explains the tool. Open **Log** on a row to read its last lines, or choose **Open the full log**. A failed tool opens its log by itself.
+Open **Services** to see the tools in four groups: Training (Kohya, AI Toolkit, Diffusion Pipe), Inference (ComfyUI), Tools (JupyterLab) and Optional (InvokeAI, VS Code Server, Copilot). Each group has its own colour and icon, and an (i) button next to its heading says what it holds. ControlPilot, this panel, sits alone on top. Each row shows the state, the installed version, a **Start after reboot** switch, and icon buttons for Start, Restart, Stop, Open full tool and, for trainers, Open TensorBoard. Hover an icon to see its name. A small (i) button next to a tool name explains the tool. Open **Log** on a row to read its last lines, or choose **Open the full log**. A failed tool opens its log by itself.
 
-When a newer version exists and the tool can update, the row shows **Update available** and an **Update to** button. Today only InvokeAI can update. The other tools say "Comes with the image". If ComfyUI is running, a note tells you that it holds part of the GPU. Training still starts and shares the GPU with it. Stop ComfyUI only if a run stops for lack of GPU memory.
+Git-based tools show their release tag, such as `v0.26.1`. When a tool has no tag, the row shows the short commit. Hover the version to see the full commit. When a newer version exists and the tool can update, the row shows **Update available** and an **Update to** button. Today only InvokeAI can update. Training still starts while ComfyUI runs and shares the GPU with it. Stop ComfyUI only if a run stops for lack of GPU memory.
 
-For a running tool with a browser interface, choose **Open full tool** on its row. The link uses the configured service port, including RunPod proxy addresses. Protected ComfyUI opens through the ControlPilot gateway. Copilot Sidecar runs behind ControlPilot and has no direct application link.
+For a running tool with a browser interface, click its name or choose **Open full tool** (the arrow icon) on its row. It opens in a new window. The link uses the configured service port, including RunPod proxy addresses. Protected ComfyUI opens through the ControlPilot gateway. Copilot Sidecar runs behind ControlPilot and has no direct application link.
 
 **VS Code Server** starts as **Not installed** on fresh images. Select it and choose **Install VS Code**. Follow the progress in the Version section, then choose **Start service** and **Open**. Installation needs internet access and 2.5 GiB free workspace space. The editor and its data persist on the workspace volume; installation does not enable auto-start. See [installation and recovery](../components/code-server.md).
 

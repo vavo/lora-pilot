@@ -76,11 +76,12 @@ class StorageCapacityTests(unittest.TestCase):
 
     def test_telemetry_serializes_unknown_capacity_without_changing_container_disk(self):
         from apps.Portal import app as portal
+        from apps.Portal.services import telemetry
         from fastapi.testclient import TestClient
-        with tempfile.TemporaryDirectory() as folder, patch.object(portal, 'WORKSPACE_ROOT', Path(folder)), \
-                patch.object(portal, 'disk_usage', side_effect=lambda path: portal.DiskUsage(mount=path, **self.disk)), \
-                patch.object(portal, 'workspace_data_used_bytes', return_value=52 * 1024**3), \
-                patch.object(portal, 'get_gpus', return_value=[]), \
+        with tempfile.TemporaryDirectory() as folder, patch.object(telemetry, 'WORKSPACE_ROOT', Path(folder)), \
+                patch.object(telemetry, 'disk_usage', side_effect=lambda path: telemetry.DiskUsage(mount=path, **self.disk)), \
+                patch.object(telemetry, 'workspace_data_used_bytes', return_value=52 * 1024**3), \
+                patch.object(telemetry, 'get_gpus', return_value=[]), \
                 patch('apps.Portal.services.storage_capacity.shared_workspace', return_value=True):
             response = TestClient(portal.app).get('/api/telemetry')
         self.assertEqual(response.status_code, 200)
@@ -90,7 +91,7 @@ class StorageCapacityTests(unittest.TestCase):
         self.assertEqual(data['disks'][1]['used'], 52 * 1024**3)
 
     def test_failed_first_usage_measurement_is_unknown(self):
-        from apps.Portal import app as portal
-        with patch.object(portal, '_WS_DU_CACHE', dict(ts=0, val=None)), \
-                patch.object(portal, '_du_bytes', side_effect=RuntimeError('timeout')):
-            self.assertIsNone(portal.workspace_data_used_bytes('/workspace'))
+        from apps.Portal.services import telemetry
+        with patch.object(telemetry, '_WS_DU_CACHE', dict(ts=0, val=None)), \
+                patch.object(telemetry, '_du_bytes', side_effect=RuntimeError('timeout')):
+            self.assertIsNone(telemetry.workspace_data_used_bytes('/workspace'))

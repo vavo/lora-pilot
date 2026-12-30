@@ -1,0 +1,2 @@
+- CI: the `validate` job fails when a pull request grows a production source file (.py, .js, .mjs, .cjs, .css, .html, .sh) past 1,000 lines. This includes a new file and a file that was under the limit before.
+  Test files (under `tests/`) and the files that were already longer get a warning, not a failure. `.github/scripts/file-size-check.py` lists those files with their line counts on `main`. Vendored files (`apps/TagPilot/`, `apps/Portal/static/vendor/`, `*.min.js`) are skipped.

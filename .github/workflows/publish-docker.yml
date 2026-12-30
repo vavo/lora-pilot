@@ -42,9 +42,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - name: Changelog entries are files in changelog.d/
+        if: github.event_name == 'pull_request'
+        run: python3 apps/Portal/services/changelog.py check HEAD^1
       - uses: actions/setup-node@v6
         with:
           node-version: "22"
@@ -54,11 +58,26 @@ jobs:
           cmp config/models.manifest config/models.manifest.default
           git ls-files -z 'scripts/*.sh' scripts/pilot | xargs -0 -n1 bash -n
           make build-check
+      - name: Check source file sizes
+        run: python3 .github/scripts/file-size-check.py
       - name: Python tests
         run: |
           python3 -m pip install fastapi==0.139.2 mcp==2.3.0 httpx==0.28.1 httpx2 python-multipart pydantic==2.13.4 aiohttp pillow requests toml tomlkit python-dotenv websockets uvicorn pyyaml
           python3 -m unittest discover -s tests
       - run: node --test tests/test_*.js
+      - name: Browser tests of user paths (fake services)
+        timeout-minutes: 10
+        run: |
+          python3 -m pip install playwright==1.63.0
+          python3 -m playwright install --with-deps --only-shell chromium
+          python3 -m unittest discover -s tests/e2e -t tests/e2e
+      - name: Keep browser test screenshots and server logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: /tmp/lp-e2e-artifacts
+          if-no-files-found: ignore
 
   publish:
     needs: validate

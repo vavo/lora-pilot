@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from comfy_queue_shapes import job as comfy_job
 
 import test_runs_finished as base
-from test_runs_finished import PROMPTS, RunsFinishedTests
+from test_runs_finished import PROMPTS
 from apps.Portal.services.guided_training import MODEL_FILES
 from apps.Portal.services.lora_comparison import SamplesRequest, samples_graph
 
@@ -25,9 +25,9 @@ def TestClientNoRaise(app):
 
 
 class D1Breaking(unittest.TestCase):
-    setUp = RunsFinishedTests.setUp
-    remote = RunsFinishedTests.remote
-    post = RunsFinishedTests.post
+    setUp = base.RunsFinishedTests.setUp
+    remote = base.RunsFinishedTests.remote
+    post = base.RunsFinishedTests.post
 
     def samples_path(self):
         return self.queue.directory(self.run['id']) / 'samples.json'

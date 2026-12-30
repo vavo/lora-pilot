@@ -5,10 +5,10 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
-from test_dataset_builder import DatasetBuilderTests as Base, photo_bytes  # noqa: E402
+from test_dataset_builder import DatasetBuilderFixture, photo_bytes  # noqa: E402
 
 
-class ExactFolder(Base):
+class ExactFolder(DatasetBuilderFixture):
     def post(self, **spec):
         spec = {'name': 'robot', 'trigger': 'ohwx', 'source': 'photo', 'count': 4, **spec}
         return self.client.post('/api/dataset-builder/jobs', data={'spec': json.dumps(spec)}, files={'photo': ('p.jpg', photo_bytes(), 'image/jpeg')})
@@ -87,8 +87,6 @@ class ExactFolder(Base):
         self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(result.json()['dataset'], '1_character')
 
-
-del Base  # Its tests run once, from test_dataset_builder.py.
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,0 +1,1 @@
+- ControlPilot: the telemetry code (memory, disks, GPUs and the CPU and GPU history sampler) and the 2 `/api/telemetry` routes moved from `app.py` to `services/telemetry.py`. The paths, methods and answers do not change.

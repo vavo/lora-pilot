@@ -82,7 +82,7 @@ class FirstRunCaptionerTests(unittest.TestCase):
         self.assertNotIn('100%', answer['text'])  # A pull at 100% still writes its files: no "100% done" while it runs.
         with patch.object(portal._model_downloads, 'status', return_value={'state': 'done'}), \
              patch.object(portal._dataset_builder, 'setup_row', return_value=None):
-            self.assertEqual(self.client.get('/api/tagpilot/captioner').json(), {'downloading': False, 'text': ''})
+            self.assertEqual(self.client.get('/api/tagpilot/captioner').json(), {'installed': False, 'downloading': False, 'text': ''})
         with patch.object(tagpilot_local, 'model_ready', return_value=True), \
              patch.object(portal._model_downloads, 'status', return_value={'state': 'running'}):
             self.assertFalse(self.client.get('/api/tagpilot/captioner').json()['downloading'])

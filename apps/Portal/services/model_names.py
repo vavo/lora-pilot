@@ -106,7 +106,7 @@ NAMES = {
 
 # One short sentence for the SDXL and SD 1.5 base checkpoints and for the dataset helpers. Other entries get a line by type in Models.
 DESCRIPTIONS = {
-    'realvisxl-v5': 'Realistic photos of people, places and things. The best first choice.',
+    'realvisxl-v5': 'Realistic photos of people, places and things.',
     'realvisxl-v4': 'Photo model, a little softer and more natural than v5.',
     'realvisxl-v3': 'An older photo model. Use it when a LoRA was made for v3.',
     'sdxl-base': 'The plain reference model. Works with almost every SDXL LoRA.',

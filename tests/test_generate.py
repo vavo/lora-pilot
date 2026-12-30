@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 
 from apps.Portal.services import gpu_guard
 from apps.Portal.services.activity import create_router as create_activity_router, wait_reason
-from apps.Portal.services.generate import Generator, create_router, generate_graph, lora_family, lora_triggers, with_triggers
+from apps.Portal.services.generate import (FAMILIES, FAMILY_LABELS, Generator, create_router, generate_graph, lora_family,
+                                             lora_triggers, with_triggers)
 import test_guided_training
 from comfy_queue_shapes import job as comfy_job, malformed_queues
 
@@ -175,12 +176,29 @@ class GenerateTests(unittest.TestCase):
                        dict(family='sd35_large')]:
             with self.subTest(values=values):
                 body = {**dict(family='sdxl', base_model='realvisxl-v5', prompt='a portrait'), **values}
-                self.assertEqual(self.client.post('/api/generate/jobs', json=body).status_code, 422)
+                self.assertEqual(self.client.post("/api/generate/jobs", json=body).status_code, 400)
         self.assertEqual(self.submit(base_model='sdxl-base').status_code, 400)  # Not installed.
         self.assertEqual(self.submit(sampler='not-a-sampler').status_code, 400)
         self.assertEqual(self.submit(loras=[dict(name='../outside.safetensors')]).status_code, 400)
         self.assertEqual(self.submit(loras=[dict(name='style.safetensors'), dict(name='style.safetensors')]).status_code, 400)
         self.assertEqual(self.comfy.prompts, {})
+
+    def test_defaults_and_custom_sizes(self):
+        sdxl = self.submit().json()['request']
+        self.assertEqual((sdxl['cfg'], sdxl['sampler'], sdxl['scheduler']), (4.5, 'euler_ancestral', 'karras'))
+        flux = self.submit(family='flux1', base_model='flux1-dev').json()['request']
+        self.assertEqual((flux['sampler'], flux['scheduler']), ('euler', 'simple'))
+        self.assertEqual(self.submit(width=320, height=1984).status_code, 200)
+        for values in [dict(width=192), dict(width=2112), dict(width=1000), dict(width='wide'), dict(height=None, width=[1]), dict(cfg='x')]:
+            with self.subTest(values=values):
+                self.assertEqual(self.submit(**values).status_code, 400)
+        sd15 = self.submit(family='sd15', base_model='sd15-base').json()['request']
+        self.assertEqual((sd15['cfg'], sd15['sampler'], sd15['scheduler']), (4.5, 'euler_ancestral', 'karras'))
+        for path in ('/api/generate/jobs', '/api/generate/workflow'):
+            for kwargs in (dict(json=['not', 'an', 'object']), dict(json=None), dict(content=b'{bad', headers={'content-type': 'application/json'}),
+                           dict(content=b'', headers={'content-type': 'application/json'})):
+                with self.subTest(path=path, kwargs=kwargs):
+                    self.assertEqual(self.client.post(path, **kwargs).status_code, 400)
 
     def test_a_lora_of_another_family_is_refused_and_an_unknown_one_warns(self):
         response = self.submit(loras=[dict(name='flux.safetensors')])
@@ -510,6 +528,18 @@ class GraphAndFeedTests(unittest.TestCase):
         self.assertEqual(lora_family({}, ['lora_te2_text_model.weight']), 'sdxl')
         self.assertEqual(lora_family({}, ['lora_unet_down_blocks_0.weight']), 'sd15')
         self.assertIsNone(lora_family({}, []))
+
+    def test_lora_family_tells_flux2_from_flux1(self):
+        # FLUX.2 uses the same double_blocks key names as FLUX.1, so only the metadata can tell them apart.
+        # AI Toolkit writes flux2, musubi-tuner flux_2_dev and Flux.2-dev, so the separators do not count.
+        for name in ('flux2', 'flux_2_dev', 'flux_2_klein_4b', 'flux_2_klein_9b', 'FLUX.2', 'Flux.2-dev'):
+            self.assertEqual(lora_family({'ss_base_model_version': name}, []), 'flux2', name)
+        self.assertEqual(lora_family({'modelspec.architecture': 'Flux.2-dev'}, []), 'flux2')
+        for name in ('flux1', 'flux-1-dev', 'Flux.1-dev'):
+            self.assertEqual(lora_family({'ss_base_model_version': name, 'modelspec.architecture': name}, []), 'flux1', name)
+        self.assertEqual(lora_family({}, ['diffusion_model.double_blocks.0.weight']), 'flux1')
+        self.assertEqual(FAMILY_LABELS['flux2'], 'FLUX.2')
+        self.assertNotIn('flux2', FAMILIES)  # Generate cannot run FLUX.2, so it offers no such base model.
 
     def test_the_feed_says_why_the_next_training_run_waits(self):
         self.assertEqual(wait_reason(['ComfyUI has running or queued generation jobs.']),

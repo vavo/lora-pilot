@@ -1,4 +1,5 @@
 (() => {
+  const {errorText} = window.dom;
   const PAGE = 30;
   let models = [], jobs = [], workflows = [], usage, loaded = false;  // usage: undefined while loading, null when it could not be read
   const selectedWorkflows = new Map();
@@ -13,7 +14,8 @@
   const families = () => window.modelFamilies;
   const members = family => models.filter(m => window.modelFamilyFor(m).id === family.id || family.components?.includes(m.name));
   const shown = m => m.label || m.name;
-  const RECOMMENDED = "realvisxl-v5";
+  // The model that the empty Installed tab offers first. It is not marked "Recommended" anywhere (review pin 4raq5BRM).
+  const STARTER = "realvisxl-v5";
   const nameOf = name => { const model = models.find(m => m.name === name); return model ? shown(model) : name; };
   const jobFor = name => jobs.find(j => j.name === name);
   const BUSY = ["running", "queued"];
@@ -27,7 +29,6 @@
   const BASE_DIRS = ["checkpoints", "diffusion_models"];
   // First choices for a beginner: SDXL, then FLUX and Qwen. Other image families follow, and video families (large files) come last.
   const FEATURED = ["sdxl", "flux", "qwen"];
-  const FIRST_MODELS = [RECOMMENDED];
   const familiesOf = m => { const own = window.modelFamilyFor(m); return window.modelFamilies.filter(f => f.id === own.id || f.components?.includes(m.name)); };
   const taskMatches = (f, value) => value === "all" || f.task === value || (value === "editing" && f.editing) || (value === "training" && f.training);
   function matchesQuery(m, text) {
@@ -38,7 +39,6 @@
   // The Add new list: filter, then sort. Sorting is stable, so ties keep the manifest order.
   function filterModels(list, o) {
     const rank = m => {
-      if (FIRST_MODELS.includes(m.name)) return -1;
       const family = window.modelFamilyFor(m), i = FEATURED.indexOf(family.id);
       return i >= 0 ? i : family.task === "video" ? FEATURED.length + 1 : FEATURED.length;
     };
@@ -84,14 +84,13 @@
     if (!total) return "Nothing downloaded yet. Everything starts with a base model.";
     return [plural(sum.models, "model", "models"), plural(sum.loras, "LoRA", "LoRAs"), ...(sum.other ? [plural(sum.other, "other file", "other files")] : [])].join(" · ");
   }
-  // The chip after a name: a base model shows its look ("Recommended" for the first choice), a LoRA shows where it came from.
+  // The chip after a name: a base model shows its look, a LoRA shows where it came from.
   // A LoRA file with no readable usage gets no chip, so nothing is called "Downloaded" by guess.
   function chipOf(entry) {
     const model = entry.model;
     if (model) {
       if (typeKey(model) === "lora") return { text: "Downloaded" };
       if (typeKey(model) !== "base") return { text: typeLabel(model) };
-      if (model.name === RECOMMENDED) return { text: "Recommended", accent: true };
       return { text: typeof model.style === "string" && model.style ? model.style : typeLabel(model) };
     }
     if (!isLoraFile(entry.file) || !Array.isArray(entry.file.users)) return isLoraFile(entry.file) ? null : { text: fileType(entry.file) };
@@ -153,11 +152,6 @@
     // The server refuses the delete when it cannot read the ComfyUI queue, so this is a blocker.
     if (ctx.usage && !ctx.usage.comfy_checked) blockers.push("ComfyUI queue could not be checked, so a running image job may use this file. Try again, or stop ComfyUI in Services, then delete.");
     return { title: `Delete "${name}"?`, name, size, users, blockers, notes, canDelete: !!(model || file) && !blockers.length };
-  }
-  function errorText(error) {
-    const text = String(error?.message || error);
-    try { const detail = JSON.parse(text).detail; if (typeof detail === "string") return detail; if (Array.isArray(detail)) return detail.map(d => d.msg || d).join(" "); } catch (e) { /* plain text */ }
-    return text;
   }
   // A path with one part is a file in the models root: it has no folder, so its type is "Other" on purpose.
   const fileDir = file => file.path.includes("/") ? file.path.split("/")[0] : "";
@@ -221,7 +215,7 @@
     const note = d.estimated === true ? (typeof d.note === "string" && d.note ? d.note : "The total is an estimate.") : "";
     return { total, free, estimated: d.estimated === true, note, models, mine, system: used - models - mine, pct: { models: pct(models), mine: pct(mine), system: pct(used - models - mine) } };
   }
-  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, addGetClass: m => m.name === RECOMMENDED ? "btn primary" : "btn", shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
+  window.modelsLogic = { loraName, chipOf, describe, diskView, modelBytes, shown, fileType, otherNote, detailsAction, downloadView, requiredView, missingFileCount, pickBase, startState, typeKey, filterModels, groupInstalled, installedSummary, ledeText, focusAction, usedByLine, deletePlan, errorText, PAGE };
 
   function modelBytes(bytes) {
     if (!(bytes >= 1)) return "0 B";
@@ -345,7 +339,7 @@
     const key = model ? model.name : file.path;
     const chip = chipOf(entry);
     title.append(element("strong", "", model ? shown(model) : file.name));
-    if (chip) title.append(pill(chip.text, chip.accent ? "models-pill-accent" : ""));
+    if (chip) title.append(pill(chip.text));
     const lacking = model && typeKey(model) === "base" ? missingFileCount(model.name, requires, models) : 0;
     if (lacking) { const miss = button(`Missing ${lacking} file${lacking === 1 ? "" : "s"}`, "missing", model.name, "pill models-pill-missing"); miss.title = "Show the files this model needs"; title.append(miss); }
     const facts = [];
@@ -367,9 +361,12 @@
     const section = element("section", "models-group");
     const head = element("div", "models-group-head"), heading = element("h2", "", title);
     heading.append(tip(`models-tip-${id}`, title, tipText));
-    const hintNode = element("span", "models-group-hint", hintLink ? `${entries.length} file${entries.length === 1 ? "" : "s"} · ${hint} ` : `${hint} · ${entries.length}`);
-    if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; a.dataset.openSection = "loras"; hintNode.append(a); }
-    head.append(heading, hintNode);
+    head.append(heading);
+    if (hint) {
+      const hintNode = element("span", "models-group-hint", hintLink ? `${entries.length} file${entries.length === 1 ? "" : "s"} · ${hint} ` : `${hint} · ${entries.length}`);
+      if (hintLink) { const a = element("a", "models-text-button", hintLink); a.href = "#loras"; a.dataset.openSection = "loras"; hintNode.append(a); }
+      head.append(hintNode);
+    }
     const list = element("ul", "models-rows");
     entries.forEach(entry => list.append(installedRow(entry)));
     section.append(head, list);
@@ -400,23 +397,21 @@
     container.append(card);
   }
   function renderDisk(container) {
-    const view = storage === undefined ? undefined : diskView(storage);
-    if (view === undefined) return;
+    // Only a real reading shows the card; with no reading, the card is not there (review pin 0jOeCY9h).
+    const view = storage ? diskView(storage) : null;
+    if (!view) return;
     const card = element("section", "card models-disk");
     const head = element("div", "models-disk-head");
-    head.append(element("strong", "", "Disk"), element("span", "models-note", view ? `${view.estimated ? "~" : ""}${modelBytes(view.free)} free of ${view.estimated ? "~" : ""}${modelBytes(view.total)}` : "Disk not checked"));
-    card.append(head);
-    if (view) {
-      const bar = element("div", "models-disk-bar");
-      bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Disk use");
-      for (const key of ["models", "mine", "system"]) { const part = element("i", `models-disk-${key}`); part.style.width = `${view.pct[key]}%`; bar.append(part); }
-      const legend = element("div", "models-disk-legend");
-      [["models", "Models", view.models], ["mine", "Your files (datasets, outputs)", view.mine], ["system", "System and other", view.system]].forEach(([key, label, bytes]) => {
-        const item = element("span", "", ""); item.append(element("i", `models-disk-${key}`), `${label} ${modelBytes(bytes)}`); legend.append(item);
-      });
-      card.append(bar, legend);
-      if (view.note) card.append(element("p", "models-note", view.note));
-    }
+    head.append(element("strong", "", "Disk"), element("span", "models-note", `${view.estimated ? "~" : ""}${modelBytes(view.free)} free of ${view.estimated ? "~" : ""}${modelBytes(view.total)}`));
+    const bar = element("div", "models-disk-bar");
+    bar.setAttribute("role", "img"); bar.setAttribute("aria-label", "Disk use");
+    for (const key of ["models", "mine", "system"]) { const part = element("i", `models-disk-${key}`); part.style.width = `${view.pct[key]}%`; bar.append(part); }
+    const legend = element("div", "models-disk-legend");
+    [["models", "Models", view.models], ["mine", "Your files (datasets, outputs)", view.mine], ["system", "System and other", view.system]].forEach(([key, label, bytes]) => {
+      const item = element("span", "", ""); item.append(element("i", `models-disk-${key}`), `${label} ${modelBytes(bytes)}`); legend.append(item);
+    });
+    card.append(head, bar, legend);
+    if (view.note) card.append(element("p", "models-note", view.note));
     container.append(card);
   }
   function renderInstalled(container) {
@@ -425,7 +420,7 @@
     const groups = groupInstalled(models, files, modelsRoot());
     const none = !installedCount();
     if (none && !visibleJobs().length) {
-      const target = models.find(m => m.name === RECOMMENDED);
+      const target = models.find(m => m.name === STARTER);
       const hero = element("section", "models-hero card");
       hero.append(element("span", "models-eyebrow", "Start here"), element("h2", "", "Get your first base model"),
         element("p", "", "A base model is what draws every picture. A LoRA is trained on one. Get one now and you can make images in minutes."));
@@ -449,8 +444,8 @@
         container.append(section);
       }
     }
-    if (groups.base.length) container.append(group("Base models", "What draws the picture", "A base model is what draws the picture. A LoRA only works with base models of the same family.", groups.base, "base"));
-    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "LoRAs"));
+    if (groups.base.length) container.append(group("Base models", "", "A base model is what draws the picture. A LoRA only works with base models of the same family.", groups.base, "base"));
+    if (groups.lora.length) container.append(group("LoRAs", "make new ones in", "A LoRA is a small add-on that teaches a base model one subject or look.", groups.lora, "lora", "", "Training"));
     if (groups.helper.length) container.append(group("Helper files and add-ons", "VAEs, text encoders, ControlNets and upscalers", "Helper files are parts that a base model or a workflow needs. Delete one only if you do not use the models that need it.", groups.helper, "helper"));
     if (groups.other.length) container.append(group("Other files", "Not in the catalog", "These files are on the disk but no catalog entry owns them. Nothing here is downloaded again for you.", groups.other, "other", otherNote(usage)));
     const cta = element("section", "models-cta card");
@@ -466,7 +461,6 @@
     name.setAttribute("aria-pressed", String(selectedKey === m.name));
     name.setAttribute("aria-controls", "models-detail");
     title.append(name, pill(typeLabel(m), typeKey(m) === "base" ? "ok" : ""));
-    if (m.name === RECOMMENDED) title.append(pill("Recommended", "ok"));
     const family = window.modelFamilyFor(m);
     info.append(title, element("div", "models-row-facts", m.description || `${family.title} · ${family.summary}`));
     const job = jobFor(m.name);
@@ -480,7 +474,7 @@
     const actions = element("div", "models-row-actions");
     if (m.installed) actions.append(pill("Installed", "ok"));
     else if (busy) { const pending = button(view.label, "download", m.name, "btn"); pending.disabled = true; actions.append(pending); }
-    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, window.modelsLogic.addGetClass(m)));
+    else actions.append(button(job?.state === "error" ? "Retry" : "Get", "download", m.name, "btn"));
     side.append(actions);
     row.append(info, side);
     return row;
@@ -864,7 +858,7 @@
       // Usage is a second read: a 404 or a failure means "unknown", not a broken page.
       await loadUsage(modelScreen);
       if (screen.active && $("models-page")) render();
-      // The disk scan is slow and optional: it runs on its own, so download polls never wait for it. A failure shows "Disk not checked".
+      // The disk scan is slow and optional: it runs on its own, so download polls never wait for it. A failure hides the Disk card.
       const read = modelScreen.latest("storage");
       read.json("/api/storage").then(next => { if (read.active) storage = next; }, () => { if (read.active) storage = null; })
         .then(() => { if (screen.active && read.active && $("models-page")) render(); });

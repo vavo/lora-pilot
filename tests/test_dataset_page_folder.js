@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const {document} = require(path.resolve(__dirname, 'runs_stage_fake_dom.js'));
-const {settle, pending, answer} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const {settle, pending, answer, useTestClock} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+useTestClock(test);
 const src = p => fs.readFileSync(path.resolve(__dirname, '..', 'apps/Portal/static', p), 'utf8');
 const JOB = 'c'.repeat(32);
 const booted = [];
@@ -21,7 +22,7 @@ function boot() {
     const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body || null;
     calls.push({url, method: opts.method || 'GET', body, resolve, reject, signal: opts.signal});
   });
-  ctx.mountTagpilot = (screen, o) => tp.push(o);
+  ctx.mountTagpilot = (screen, o) => { tp.push(o); return {embed: true, unsaved: () => 0}; };
   ctx.lorasOpen = hash => opened.push([hash, ctx.pendingNewLoraDataset]);
   ctx.lorasTrain = o => opened.push(['train', o.dataset]);
   vm.createContext(ctx);

@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const {document} = require(path.resolve(__dirname, 'runs_stage_fake_dom.js'));
-const {settle, pending, answer} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const {settle, pending, answer, useTestClock} = require(path.resolve(__dirname, 'runs_stage_harness.js'));
+const clock = useTestClock(test);
 const src = p => fs.readFileSync(path.resolve(__dirname, '..', 'apps/Portal/static', p), 'utf8');
 const JOB = 'c'.repeat(32);
 const booted = [];
@@ -21,7 +22,7 @@ function boot() {
     const body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body || null;
     calls.push({url, method: opts.method || 'GET', body, resolve, reject, signal: opts.signal});
   });
-  ctx.mountTagpilot = (screen, o) => tp.push(o);
+  ctx.mountTagpilot = (screen, o) => { tp.push(o); return {embed: true, unsaved: () => 0}; };
   ctx.lorasOpen = hash => opened.push([hash, ctx.pendingNewLoraDataset]);
   ctx.lorasTrain = o => opened.push(['train', o.dataset]);
   vm.createContext(ctx);
@@ -196,7 +197,7 @@ test('rename in flight then the page is left: a late answer does not navigate', 
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const patch = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; assert.ok(patch);
   B.dp.hide();
   answer(patch, {new_path: '/workspace/datasets/1_new'}); await settle();
@@ -207,7 +208,7 @@ test('rename failing keeps the typed name', async () => {
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'typed';
-  button(B, 'Save name').click(); await settle();
+  find(B, n => n.tagName === 'INPUT').dispatch('keydown', {key: 'Enter'}); await settle();
   const p = pending(B.calls, '/api/datasets/1_ds', 'PATCH')[0]; p.done = true; p.reject(new Error('exists')); await settle();
   assert.match(text(B), /exists/);
   assert.equal(find(B, n => n.tagName === 'INPUT').value, 'typed');
@@ -217,7 +218,7 @@ test('double click on Save name sends one PATCH', async () => {
   const B = boot(); await mount(B, row(0, 0));
   await openMenu(B); menuItem(B, /Rename/).click(); await settle();
   find(B, n => n.tagName === 'INPUT').value = 'new';
-  const b = button(B, 'Save name'); b.click(); b.click(); await settle();
+  const b = find(B, n => n.tagName === 'INPUT'); b.dispatch('keydown', {key: 'Enter'}); b.dispatch('keydown', {key: 'Enter'}); await settle();
   assert.equal(pending(B.calls, '/api/datasets/1_ds', 'PATCH').length, 1);
 });
 
@@ -300,12 +301,12 @@ test('Add photos on an empty dataset: a failed first grid load does not leave th
 test('a count poll that keeps failing keeps the page and says the counts may be old; a good poll clears it', async () => {
   const B = boot(); await mount(B, row(5, 2), [], 'captions');
   for (let round = 0; round < 2; round++) {
-    await new Promise(r => setTimeout(r, 3100));
+    clock.tick(3100);
     for (const c of list(B)) { c.done = true; c.reject(new Error('down')); }
     await settle();
     assert.match(text(B), /counts may be old/); assert.match(text(B), /2 of 5 captioned/);
   }
-  await new Promise(r => setTimeout(r, 3100));
+  clock.tick(3100);
   for (const c of list(B)) answer(c, [row(5, 4)]);
   await settle();
   assert.doesNotMatch(text(B), /counts may be old/); assert.match(text(B), /4 of 5 captioned/);

@@ -21,7 +21,7 @@ try:
     import httpx
     from fastapi import UploadFile
     from apps.Portal import app as portal
-    from apps.Portal.services import shutdown
+    from apps.Portal.services import datasets_api, legacy_trainpilot, shutdown
 except ModuleNotFoundError as exc:
     if exc.name not in {"fastapi", "httpx"}:
         raise
@@ -68,7 +68,7 @@ class DatasetUploadTests(unittest.TestCase):
         self.root = Path(self.stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         for name, value in [("WORKSPACE_ROOT", self.root), ("_DATASET_ROOT", self.root / "datasets"),
                             ("_DATASET_ZIP_ROOT", self.root / "datasets/ZIPs")]:
-            self.stack.enter_context(patch.object(portal, name, value))
+            self.stack.enter_context(patch.object(datasets_api, name, value))
         self.dataset = self.root / "datasets/1_sample"
         self.dataset.mkdir(parents=True)
         (self.dataset / "original.jpg").write_bytes(b"original")
@@ -93,19 +93,19 @@ class DatasetUploadTests(unittest.TestCase):
         for upload in [UploadFile(filename="sample.zip", file=io.BytesIO(b"invalid")),
                        self.upload({"valid.jpg": b"new", "../escape": b"bad"})]:
             with self.subTest(upload=upload), self.assertRaises(portal.HTTPException) as error:
-                portal.upload_dataset(upload)
+                datasets_api.upload_dataset(upload)
             self.assertEqual(error.exception.status_code, 400)
             self.assert_original()
 
     def test_failed_upload_size_check_preserves_existing_archive(self):
-        with patch.object(portal, "DATASET_UPLOAD_MAX_BYTES", 1):
+        with patch.object(datasets_api, "DATASET_UPLOAD_MAX_BYTES", 1):
             with self.assertRaises(portal.HTTPException) as error:
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         self.assertEqual(error.exception.status_code, 413)
         self.assert_original()
 
     def test_valid_upload_replaces_dataset_and_archive(self):
-        result = portal.upload_dataset(self.upload())
+        result = datasets_api.upload_dataset(self.upload())
         self.assertEqual(result["status"], "uploaded")
         self.assertFalse((self.dataset / "original.jpg").exists())
         self.assertEqual((self.dataset / "new.jpg").read_bytes(), b"replacement")
@@ -118,9 +118,9 @@ class DatasetUploadTests(unittest.TestCase):
             if Path(destination) == self.archive or Path(source).name == "previous":
                 raise OSError("simulated disk error")
             return replace(source, destination)
-        with patch.object(portal.os, "replace", side_effect=fail_promotion_and_rollback), self.assertLogs(portal.logger, level="ERROR"):
+        with patch.object(portal.os, "replace", side_effect=fail_promotion_and_rollback), self.assertLogs(datasets_api.logger, level="ERROR"):
             with self.assertRaises(portal.HTTPException):
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         retained = list(self.archive.parent.glob(".upload-*/previous/original.jpg"))
         self.assertEqual(len(retained), 1)
         self.assertEqual(retained[0].read_bytes(), b"original")
@@ -134,7 +134,7 @@ class DatasetUploadTests(unittest.TestCase):
             return replace(source, destination)
         with patch.object(portal.os, "replace", side_effect=fail_archive):
             with self.assertRaises(portal.HTTPException):
-                portal.upload_dataset(self.upload())
+                datasets_api.upload_dataset(self.upload())
         self.assert_original()
 
 
@@ -149,10 +149,10 @@ class TrainPilotOwnershipTests(unittest.TestCase):
                             ("TRAINPILOT_BIN", script), ("_tp_proc", None), ("_tp_lock", threading.RLock()),
                             ("_tp_logs", deque()), ("_tp_run_id", "previous"), ("_tp_exit_code", 0),
                             ("_tp_output_dir", None), ("_tp_output_baseline", {}), ("_tp_moved_run_id", None)]:
-            self.stack.enter_context(patch.object(portal, name, value))
-        self.request = portal.TrainPilotRequest(dataset_name="sample", output_name="sample", toml_path=str(config))
-        self.stack.enter_context(patch.object(portal.gpu_guard, "conflicts", return_value=["GPU workload: ComfyUI, 32986 MiB"]))
-        self.stack.enter_context(patch.object(portal.gpu_guard, "managed_conflicts", return_value=[]))
+            self.stack.enter_context(patch.object(legacy_trainpilot, name, value))
+        self.request = legacy_trainpilot.TrainPilotRequest(dataset_name="sample", output_name="sample", toml_path=str(config))
+        self.stack.enter_context(patch.object(legacy_trainpilot.gpu_guard, "conflicts", return_value=["GPU workload: ComfyUI, 32986 MiB"]))
+        self.stack.enter_context(patch.object(legacy_trainpilot.gpu_guard, "managed_conflicts", return_value=[]))
 
     def test_start_reservation_rejects_overlap_and_keeps_one_owner(self):
         entered, release = threading.Event(), threading.Event()
@@ -162,39 +162,39 @@ class TrainPilotOwnershipTests(unittest.TestCase):
             if not release.wait(5):
                 raise RuntimeError("test did not release start")
             return process
-        with patch.object(portal.subprocess, "Popen", side_effect=spawn) as popen, patch.object(portal, "_tp_reader"):
+        with patch.object(legacy_trainpilot.subprocess, "Popen", side_effect=spawn) as popen, patch.object(legacy_trainpilot, "_tp_reader"):
             with ThreadPoolExecutor(max_workers=1) as pool:
-                first = pool.submit(portal.trainpilot_start, self.request)
+                first = pool.submit(legacy_trainpilot.trainpilot_start, self.request)
                 try:
                     self.assertTrue(entered.wait(5))
-                    with self.assertRaises(portal.HTTPException) as error:
-                        portal.trainpilot_start(self.request)
+                    with self.assertRaises(legacy_trainpilot.HTTPException) as error:
+                        legacy_trainpilot.trainpilot_start(self.request)
                     self.assertEqual(error.exception.status_code, 409)
-                    self.assertEqual(portal._tp_run_id, "previous")
+                    self.assertEqual(legacy_trainpilot._tp_run_id, "previous")
                 finally:
                     release.set()
                 result = first.result(timeout=5)
-            self.assertIs(portal._tp_proc, process)
-            self.assertEqual(result["run_id"], portal._tp_run_id)
+            self.assertIs(legacy_trainpilot._tp_proc, process)
+            self.assertEqual(result["run_id"], legacy_trainpilot._tp_run_id)
             self.assertNotEqual(result["run_id"], "previous")
             popen.assert_called_once()
 
     def test_failed_start_preserves_completed_run_and_allows_retry(self):
-        with patch.object(portal.subprocess, "Popen", side_effect=OSError("failure")):
-            with self.assertRaises(portal.HTTPException):
-                portal.trainpilot_start(self.request)
-        self.assertEqual(portal._tp_run_id, "previous")
-        self.assertEqual(portal._tp_exit_code, 0)
-        with patch.object(portal.subprocess, "Popen", return_value=SimpleNamespace(pid=1)), patch.object(portal, "_tp_reader"):
-            self.assertEqual(portal.trainpilot_start(self.request)["status"], "started")
+        with patch.object(legacy_trainpilot.subprocess, "Popen", side_effect=OSError("failure")):
+            with self.assertRaises(legacy_trainpilot.HTTPException):
+                legacy_trainpilot.trainpilot_start(self.request)
+        self.assertEqual(legacy_trainpilot._tp_run_id, "previous")
+        self.assertEqual(legacy_trainpilot._tp_exit_code, 0)
+        with patch.object(legacy_trainpilot.subprocess, "Popen", return_value=SimpleNamespace(pid=1)), patch.object(legacy_trainpilot, "_tp_reader"):
+            self.assertEqual(legacy_trainpilot.trainpilot_start(self.request)["status"], "started")
 
     def test_old_reader_cannot_clear_a_new_process_or_change_its_result(self):
-        active = object(); portal._tp_proc = active; portal._tp_exit_code = None
+        active = object(); legacy_trainpilot._tp_proc = active; legacy_trainpilot._tp_exit_code = None
         old = SimpleNamespace(stdout=io.BytesIO(b"stale log\n"), wait=lambda: 0)
-        portal._tp_reader(old)
-        self.assertIs(portal._tp_proc, active)
-        self.assertIsNone(portal._tp_exit_code)
-        self.assertEqual(list(portal._tp_logs), [])
+        legacy_trainpilot._tp_reader(old)
+        self.assertIs(legacy_trainpilot._tp_proc, active)
+        self.assertIsNone(legacy_trainpilot._tp_exit_code)
+        self.assertEqual(list(legacy_trainpilot._tp_logs), [])
 
 
 class ModelCompletionTests(unittest.TestCase):

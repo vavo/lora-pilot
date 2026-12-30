@@ -1,4 +1,4 @@
-// Loads the real screen-lifecycle.js, lora-flow-logic.js, lora-build-stage.js and lora-page.js with held fetches.
+// Loads the real screen-lifecycle.js, lora-flow-logic.js, the LoRA stage files and lora-page.js with held fetches.
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
@@ -21,6 +21,8 @@ function boot() {
   vm.runInContext(src('js/lora-build-stage.js'), ctx);
   vm.runInContext(src('js/lora-photos-stage.js'), ctx);
   vm.runInContext(src('js/lora-runs-done.js'), ctx);
+  vm.runInContext(src('js/lora-train-stage.js'), ctx);
+  vm.runInContext(src('js/lora-test-stage.js'), ctx);
   vm.runInContext(src('js/lora-page.js'), ctx);
   document.body.replaceChildren();
   const rootEl = document.createElement('div'); rootEl.id = 'lw-root'; document.body.append(rootEl);
@@ -72,4 +74,14 @@ async function openRuns(B, id, extra = {}) {
 const startButton = B => B.root.find(n => n.id === 'lw-start');
 const presetText = (B, profile) => { const p = B.root.find(n => n.getAttribute('data-profile') === profile); return p ? p.textContent : null; };
 const field = (B, key) => B.root.find(n => n.id === `lw-hw-${key}`);
-module.exports = {boot, settle, pending, answer, item, est, GIB, openRuns, startButton, presetText, field, bases, document};
+// Install before boot: the VM captures the timer functions when it starts.
+function useTestClock(test) {
+  let clock;
+  test.beforeEach(t => {
+    clock = t.mock.timers;
+    clock.enable({apis: ['setTimeout', 'Date'], now: Date.now()});
+  });
+  return {tick: ms => clock.tick(ms)};
+}
+
+module.exports = {boot, settle, pending, answer, item, est, GIB, openRuns, startButton, presetText, field, bases, document, useTestClock};

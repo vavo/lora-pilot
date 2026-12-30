@@ -97,18 +97,30 @@ window.loraRunsDone = function (core) {
       return null;
     }
     const chosenName = (run, it) => it.checkpoint?.chosen && it.checkpoint.run_id === run.id ? it.checkpoint.name : "";
+    // Open the Gallery viewer over a list of samples. Without it (the Gallery page is open), the link opens the file.
+    const sampleItem = (m, art, label, n, prompt) => ({id: `${art.name}#${n}`, name: `${label.replace(/\s+/g, "-")}-prompt-${n}.png`, file_url: m.url, label: `${label} · prompt ${n}`, prompt});
+    // The prompts the samples were made with, or the defaults.
+    const promptsOf = it => { const asked = C.state?.request?.prompts; return Array.isArray(asked) && asked.length && asked.every(t => typeof t === "string") ? asked.slice(0, 3) : F().samplePrompts(it.trigger); };
+    const viewer = (items, id) => event => {
+      const at = items.findIndex(x => x.id === id);
+      const link = event.currentTarget;
+      const ok = window.galleryPage?.openViewer?.(items, {screen: page.screen, index: at, back: () => link.isConnected ? link : document.querySelector(`[data-sample="${CSS.escape(id)}"]`) || document.querySelector("[data-focus='cmpwrap'], .lw-cks")});
+      if (ok) event.preventDefault();
+    };
     const miss = cls => h("span", {class: active() ? `lw-skel ${cls}` : `${cls} lw-miss`, "aria-hidden": "true"});
 
     function finished(run, detail) {
       const it = core.P.item, arts = F().sortCheckpoints(detail.artifacts || []);
       const chosen = !!it.checkpoint?.chosen, cmp = F().routeHash(it.id, "train", "compare");
       const gated = gate(detail);
-      const cards = gated ? null : h("div", {class: "lw-cks"}, arts.slice(0, F().CARD_MAX).map(art => {
+      const shown = arts.slice(0, F().CARD_MAX), prompts = promptsOf(it), list = [];
+      if (!gated) for (const art of shown) F().sampleImages(C.state, art.name).forEach((m, i) => { if (m) list.push(sampleItem(m, art, F().checkpointLabel(art), i + 1, prompts[i])); });
+      const cards = gated ? null : h("div", {class: "lw-cks", tabindex: "-1"}, shown.map(art => {
         const on = chosenName(run, it) === art.name, label = F().checkpointLabel(art);
         return h("div", {class: `lw-ck${on ? " is-chosen" : ""}`, "data-checkpoint": art.name},
           h("div", {class: "lw-ck-h"}, h("strong", {text: label}), on ? h("span", {class: "lp-status ok", text: "Chosen"}) : null),
           h("div", {class: "lw-ck-ims"}, F().sampleImages(C.state, art.name).map((m, i) => m
-            ? h("a", {class: "lw-ck-im", href: m.url, target: "_blank", rel: "noopener"}, h("img", {src: m.url, alt: `${label}, prompt ${i + 1}`, loading: "lazy"}))
+            ? h("a", {class: "lw-ck-im", href: m.url, "data-sample": `${art.name}#${i + 1}`, "aria-label": `Open ${label}, prompt ${i + 1}`, on: {click: viewer(list, `${art.name}#${i + 1}`)}}, h("img", {src: m.url, alt: `${label}, prompt ${i + 1}`, loading: "lazy"}))
             : miss("lw-ck-im"))),
           h("div", {class: "lw-ck-a"},
             detail.comparison_unavailable ? null : h("button", {type: "button", class: "btn", "data-focus": `test-${art.name}`, text: "Test this checkpoint", "aria-label": `Test ${label}`, on: {click: () => opts.testIt(run, art)}}),
@@ -141,24 +153,25 @@ window.loraRunsDone = function (core) {
       const it = core.P.item, label = F().checkpointLabel, chosen = chosenName(run, it);
       const cks = F().sampleCheckpoints(detail.artifacts || []).reverse();  // oldest left
       const gated = gate(detail);
-      const asked = C.state?.request?.prompts;
-      const prompts = Array.isArray(asked) && asked.length && asked.every(t => typeof t === "string") ? asked.slice(0, 3) : F().samplePrompts(it.trigger);
+      const prompts = promptsOf(it);
       let table = null;
       if (!gated) {
         const on = a => chosen === a.name ? "is-chosen" : "";
-        const head = h("tr", {}, h("td", {}), cks.map(a => h("th", {scope: "col", class: on(a)}, label(a), chosen === a.name ? [" ", h("span", {class: "lp-status ok", text: "Chosen"})] : null)));
-        const rows = prompts.map((text, pi) => h("tr", {}, h("th", {scope: "row", class: "lw-cmp-pr"}, h("span", {class: "mono", text})),
-          cks.map(a => { const m = F().sampleImages(C.state, a.name, prompts.length)[pi]; return h("td", {class: on(a)}, m
-            ? h("a", {href: m.url, target: "_blank", rel: "noopener"}, h("img", {src: m.url, alt: `${label(a)}, prompt ${pi + 1}`, loading: "lazy"}))
-            : miss("lw-cmp-im")); })));
-        const foot = h("tr", {}, h("td", {}), cks.map(a => h("td", {class: on(a)}, h("button", {type: "button", class: "btn", "data-focus": `use-${a.name}`, disabled: chosen === a.name, text: chosen === a.name ? "Chosen" : "Use this checkpoint", "aria-label": `Use ${label(a)}`, on: {click: () => opts.pick(run, a)}}))));
-        table = h("div", {class: "lw-cmpwrap", "data-focus": "cmpwrap"}, h("table", {class: "lw-cmp"}, h("thead", {}, head), h("tbody", {}, rows), h("tfoot", {}, foot)));
+        const list = [];
+        for (const a of cks) F().sampleImages(C.state, a.name, prompts.length).forEach((m, pi) => { if (m) list.push(sampleItem(m, a, label(a), pi + 1, prompts[pi])); });
+        const head = h("tr", {}, h("th", {scope: "col", class: "lw-cmp-corner", text: "Checkpoint"}), prompts.map((text, pi) => h("th", {scope: "col", class: "lw-cmp-pr", title: text}, h("span", {class: "lw-cmp-n", text: `Prompt ${pi + 1}`}), h("span", {class: "mono", text}))));
+        const rows = cks.map(a => h("tr", {class: on(a)}, h("th", {scope: "row", class: "lw-cmp-ck"}, h("strong", {text: label(a)}), chosen === a.name ? h("span", {class: "lp-status ok", text: "Chosen"}) : null,
+          h("button", {type: "button", class: "btn", "data-focus": `use-${a.name}`, disabled: chosen === a.name, text: chosen === a.name ? "Chosen" : "Use this", "aria-label": `Use ${label(a)}`, on: {click: () => opts.pick(run, a)}})),
+          F().sampleImages(C.state, a.name, prompts.length).map((m, pi) => h("td", {}, m
+            ? h("a", {href: m.url, "data-sample": `${a.name}#${pi + 1}`, "aria-label": `Open ${label(a)}, prompt ${pi + 1}`, on: {click: viewer(list, `${a.name}#${pi + 1}`)}}, h("img", {src: m.url, alt: `${label(a)}, prompt ${pi + 1}`, loading: "lazy"}))
+            : miss("lw-cmp-im")))));
+        table = h("div", {class: "lw-cmpwrap", "data-focus": "cmpwrap", tabindex: "0", role: "region", "aria-label": "Checkpoint comparison"}, h("table", {class: "lw-cmp"}, h("thead", {}, head), h("tbody", {}, rows)));
       }
       return [
         h("nav", {class: "lw-crumb", "aria-label": "Back"}, h("a", {href: F().routeHash(it.id, "train"), text: "‹ Back to the run"})),
         h("div", {class: "lw-sechead"}, h("h2", {text: "Compare checkpoints"}),
           chosen ? h("a", {class: "btn primary", href: F().routeHash(it.id, "test"), text: `Test ${label((detail.artifacts || []).find(a => a && a.name === chosen) || chosen)}`}) : null),
-        h("p", {class: "lw-lead", text: `Same 3 prompts and seeds on each checkpoint. Early ones are loose; later ones follow your subject more tightly but can overcook. Pick where it looks like ${it.kind === "style" ? "the style" : "your subject"} without losing variety.`}),
+        h("p", {class: "lw-lead", text: `Each row is one checkpoint; each column is one prompt with the same seed. Early ones are loose; later ones follow your subject more tightly but can overcook. Pick where it looks like ${it.kind === "style" ? "the style" : "your subject"} without losing variety.`}),
         C.msg && !gated ? h("p", {class: "lp-err", role: "alert", text: C.msg}) : null,
         gated, gated ? plainList(run, detail) : table];
     }

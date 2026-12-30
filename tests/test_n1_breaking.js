@@ -9,7 +9,7 @@ const src = read('js/models.js');
 const document = { getElementById: () => null, querySelectorAll: () => [] };
 const context = vm.createContext({ document, console });
 context.window = context;
-vm.runInContext(read('js/model-catalog.js') + '\n' + src, context);
+vm.runInContext(read('js/dom.js') + '\n' + read('js/model-catalog.js') + '\n' + src, context);
 const absent = (text, re, why) => assert.ok(!re.test(text), why + ' (matches ' + re + ')');
 const js = v => JSON.parse(JSON.stringify(v));
 const logic = context.modelsLogic;
@@ -107,7 +107,6 @@ test('modelBytes of a fraction prints 0 B', () => {
   assert.ok(!/undefined/.test(logic.modelBytes(0.5)), logic.modelBytes(0.5));
 });
 
-test('only RealVisXL v5 gets the solid Get button; others quiet', () => {
-  assert.equal(logic.addGetClass(m('realvisxl-v5', 'x')), 'btn primary');
-  assert.equal(logic.addGetClass(m('sdxl-base', 'x')), 'btn');
+test('no model gets a solid Get button on Add new models (review pin 4raq5BRM)', () => {
+  assert.equal(logic.addGetClass, undefined);
 });

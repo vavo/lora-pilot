@@ -1,0 +1,1 @@
+- Changelog: each PR adds its entry as a file in changelog.d/, not as a line in CHANGELOG. The release step folds the files into CHANGELOG, so open PRs no longer conflict there. CI fails a PR that adds a line under Unreleased in CHANGELOG.

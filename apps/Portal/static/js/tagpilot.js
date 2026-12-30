@@ -2,7 +2,9 @@
 // mountTagpilot is shared by the #tagpilot page and the Captions stage of a LoRA.
 // With a valid dataset it shows the embedded Captions step; otherwise the full app loads.
 // next names TagPilot's train button, like "Continue to Runs".
-window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, next, onTrain, onHeader}) {
+// The embed saves captions by itself. It reports how many images are not saved yet (the unsaved() count, and onDirty).
+// fit() true makes the frame as high as the TagPilot page, so only the ControlPilot page scrolls.
+window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, next, onTrain, onHeader, onDirty, fit}) {
   const origin = window.location.origin;
   const MAX_MESSAGE = 4096;
   const batchStates = new Set(['succeeded', 'failed', 'stopped']);
@@ -12,7 +14,8 @@ window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, 
   const embed = validName(dataset);
   const theme = () => document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
   const isInt = value => Number.isInteger(value) && value >= 0;
-  let ready = false, batch = null;
+  const HEIGHT_MAX = 20000, DIRTY_MAX = 1000000;
+  let ready = false, batch = null, unsaved = 0;
 
   const accept = event => {
     if (event.origin !== origin || event.source !== iframe.contentWindow || !screen.active) return null;
@@ -51,6 +54,13 @@ window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, 
       if (typeof next === 'string' && next) message.next = next.slice(0, 40);
       if (typeof image === 'string' && image && image.length <= 255) message.image = image;
       send({type: 'tagpilot:open', ...message});
+    } else if (data.type === 'tagpilot:dirty') {
+      if (!isInt(data.count) || data.count > DIRTY_MAX) return;
+      unsaved = data.count;
+      onDirty?.(unsaved);
+    } else if (data.type === 'tagpilot:height') {
+      if (!isInt(data.px) || !fit?.()) return;
+      iframe.style.height = `${Math.min(data.px, HEIGHT_MAX)}px`;
     } else if (data.type === 'tagpilot:progress') {
       if (!validBatch(data) || (data.state !== 'running' && data.state !== 'paused')) return;
       const item = progressItem(data, data.dataset || dataset);
@@ -69,7 +79,7 @@ window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, 
     endBatch('interrupted');
   });
 
-  if (!embed) { iframe.src = '/tagpilot/'; return {embed}; }
+  if (!embed) { iframe.src = '/tagpilot/'; return {embed, unsaved: () => 0}; }
 
   // A reload of the frame ends a running batch. Progress only comes after ready, so a first load has none.
   iframe.addEventListener('load', () => endBatch('interrupted'));
@@ -78,7 +88,7 @@ window.mountTagpilot = function (screen, {iframe, dataset, trigger = '', image, 
   observer.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
   screen.onCleanup(() => observer.disconnect());
   iframe.src = `/tagpilot/?${new URLSearchParams({embed: '1', theme: theme()})}`;
-  return {embed};
+  return {embed, unsaved: () => unsaved};
 };
 
 // The #tagpilot page: one dataset from a hand-off, or the full app.
