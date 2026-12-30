@@ -109,7 +109,7 @@ class RunpodTests(unittest.TestCase):
     def test_pod_volume_free_space_reaches_the_storage_api(self):
         # The Runpod check of 2026-12-05: a 10 GB pod volume reported free None, so the dashboard said "Unavailable".
         self.pod['mounts'] = {'persistent': {'size': 10, 'path': '/workspace'}}
-        from apps.Portal.app import DiskUsage
+        from apps.Portal.services.telemetry import DiskUsage
         used = 8741765820
         result = DiskUsage(**workspace_capacity('/workspace', {'mount': '/workspace', 'total': 999999999999}, used)).model_dump()
         self.assertEqual((result['total'], result['used'], result['free']), (10 * 1024**3, used, 10 * 1024**3 - used))

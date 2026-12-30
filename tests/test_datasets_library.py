@@ -165,7 +165,7 @@ class DatasetLibraryTests(unittest.TestCase):
 
     def test_duplicate_refuses_when_disk_is_short(self):
         usage = type('U', (), {'free': 10, 'total': 1, 'used': 1})
-        with patch.object(portal_app.shutil, 'disk_usage', return_value=usage):
+        with patch.object(datasets_api.shutil, 'disk_usage', return_value=usage):
             with self.assertRaises(HTTPException) as caught:
                 datasets_api.duplicate_dataset('1_foo', None)
         self.assertEqual(caught.exception.status_code, 507)
