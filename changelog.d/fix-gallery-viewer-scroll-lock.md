@@ -1,0 +1,1 @@
+- ControlPilot: when you left the Gallery with the image viewer open, the next page did not scroll, and a video in the viewer did not stop. Now the page scrolls and the video stops.

@@ -819,7 +819,7 @@
     const f = /^#gallery\?/.test(hash) ? parseHash(hash) : {...DEFAULTS, ...(window.galleryFilters || {})};
     G = {screen, f, items: [], next: null, total: 0, counts: null, phase: "loading", stale: false, errorMsg: "", loadingMore: false, token: 0, gone: new Set(), cards: new Map(), sel: new Set(), anchor: null,
       lb: null, dialog: null, msg: null, busy: "", newFiles: false, importDismissed: dismissed, allTags: false, renaming: null, newName: "", colError: "", railOpen: false, railDirty: false, retryTimer: null, bar: null};
-    screen.onCleanup(() => { if (G?.screen === screen) { stopLightboxMedia(G.lb); document.body.classList.remove?.("gal-lb-open"); G = null; R = null; } });
+    screen.onCleanup(() => { if (G?.screen === screen) unmount(); });
     window.galleryFilters = {...f};
     window.history?.replaceState(null, "", buildHash(f));
     R.search.value = f.q; R.sort.value = f.sort;
@@ -850,7 +850,9 @@
     screen.poll(() => refreshCounts(false), 15000);
     await load(true);
   };
-  window.stopGallery = () => { G = null; R = null; };
+  // main.js calls stopGallery before the screen cleanups run, so it must close an open lightbox too.
+  function unmount() { if (G) { stopLightboxMedia(G.lb); document.body.classList.remove?.("gal-lb-open"); } G = null; R = null; }
+  window.stopGallery = unmount;
   window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openViewer, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, renameCollection, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};
 })();

@@ -432,6 +432,7 @@ test('the viewer: a disposed screen closes it, and a screen already gone is refu
   assert.equal(pending.length, 2);
   screen.dispose();
   assert.ok(pending.every(img => img.src === ''), 'leaving the viewer stops pending downloads');
+  assert.equal(t.doc.body.classList.contains('gal-lb-open'), false, 'the page under the viewer scrolls again');
   assert.equal(t.page.state(), null);
   assert.equal(t.doc.listeners.keydown?.length || 0, 0);
   assert.equal(t.page.openViewer(sample(3), {screen}), false);
@@ -583,4 +584,34 @@ test('the load error text keeps its fixed fallback and shows the API detail', as
   assert.equal((await shown(new Error('{"detail":[{"msg":"too long"},{"msg":"bad"}]}'))).errorMsg, 'too long bad');
   assert.equal((await shown(new Error('{"detail":"The Gallery index is starting."}'))).phase, 'building');
   t.screen.dispose();
+});
+
+// main.js's own loadSection, so the cleanups run in the order the app registers them.
+async function mountThroughMain() {
+  const t = await mount();
+  t.screen.dispose(); t.context.stopGallery();
+  const main = fs.readFileSync('apps/Portal/static/js/main.js', 'utf8');
+  const fn = name => { const start = main.indexOf(`function ${name}(`); return main.slice(start, main.indexOf('\n}\n', start) + 3); };
+  Object.assign(t.doc, {querySelector: () => null, querySelectorAll: () => []});
+  Object.assign(t.context.history, {pushState: (a, b, url) => { t.context.location.hash = url; }});
+  Object.assign(t.context, {scrollTo() {}, closeSidebar() {}, setCopilotSectionVisibility() {}, contentEl: Object.assign(t.doc.createElement('div'), {querySelectorAll: () => []})});
+  vm.runInContext(main.slice(0, main.indexOf('\nconst contentEl')).replace('let controlPilotUnlocked = false;', 'let controlPilotUnlocked = true;') + '\n' + fn('sectionOfHash') + 'async ' + fn('loadSection') + 'window.loadSection = loadSection;', t.context);
+  vm.runInContext('viewCache.gallery = viewCache.dashboard = "<div></div>";', t.context);
+  await t.context.loadSection('gallery');
+  return t;
+}
+
+test('leaving the Gallery with the viewer open frees the page scroll and stops the video', async t0 => {
+  const t = await mountThroughMain();
+  t0.after(() => vm.runInContext('activeScreen?.dispose()', t.context));
+  const page = t.page;
+  page.state().items[1] = item(2, {kind: 'video'});
+  page.openLightbox(2);
+  const video = page.state().lb.media;
+  let paused = 0; video.pause = () => { paused++; };
+  assert.equal(t.doc.body.classList.contains('gal-lb-open'), true);
+  await t.context.loadSection('dashboard');
+  assert.equal(page.state(), null);
+  assert.equal(t.doc.body.classList.contains('gal-lb-open'), false, 'the next page can scroll');
+  assert.equal(paused, 1, 'the video stops');
 });
