@@ -851,7 +851,14 @@
     await load(true);
   };
   // main.js calls stopGallery before the screen cleanups run, so it must close an open lightbox too.
-  function unmount() { if (G) { stopLightboxMedia(G.lb); document.body.classList.remove?.("gal-lb-open"); } G = null; R = null; }
+  function unmount() {
+    if (G) {
+      stopLightboxMedia(G.lb);
+      G.lb?.root.remove?.();
+      document.body.classList.remove?.("gal-lb-open");
+    }
+    G = null; R = null;
+  }
   window.stopGallery = unmount;
   window.galleryPage = {parseHash, buildHash, apiQuery, upscaleBlock, handleKey, copyText, select, setFilters, openLightbox, openViewer, openInComfy, generateAgain, deleteFiles, bulkLike, bulkTags, bulkCollect, renameCollection, load, loadMore, refreshCounts,
     state: () => G, refs: () => R};

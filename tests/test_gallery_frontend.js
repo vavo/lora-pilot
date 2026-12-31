@@ -615,3 +615,15 @@ test('leaving the Gallery with the viewer open frees the page scroll and stops t
   assert.equal(t.doc.body.classList.contains('gal-lb-open'), false, 'the next page can scroll');
   assert.equal(paused, 1, 'the video stops');
 });
+
+test('disposing the Gallery for login removes the viewer without replacing the page', async t0 => {
+  const t = await mountThroughMain();
+  t0.after(() => vm.runInContext('activeScreen?.dispose()', t.context));
+  t.page.openLightbox(1);
+  const viewer = t.page.state().lb.root;
+  assert.ok(t.doc.body.contains(viewer));
+  // Session expiry disposes the screen but leaves the Gallery behind the login form.
+  vm.runInContext('activeScreen.dispose()', t.context);
+  assert.equal(t.doc.body.contains(viewer), false, 'the viewer must not cover the login form');
+  assert.equal(t.doc.body.classList.contains('gal-lb-open'), false);
+});
