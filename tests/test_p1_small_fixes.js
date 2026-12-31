@@ -46,7 +46,7 @@ async function mountGallery(answers, hash = '#gallery') {
     crypto: {getRandomValues: a => require('node:crypto').randomFillSync(a)}, confirm: () => true, location: {hash}, history: {replaceState() {}}, localStorage: {getItem: () => null, setItem() {}},
     addEventListener() {}, removeEventListener() {}, loadSection() {}});
   context.window = context;
-  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery-lightbox') + '\n' + read('gallery'), context);
   context.fetchJson = fetchJson;
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};

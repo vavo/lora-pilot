@@ -77,7 +77,7 @@ async function mount(overrides = {}, {hash = '#gallery', clipboard = false} = {}
     addEventListener() {}, removeEventListener() {}, loadSection: name => { context.loaded = name; }});
   context.window = context;
   if (clipboard) context.navigator = {clipboard: {writeText: async text => { context.copied = text; }}};
-  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery'), context);
+  vm.runInContext(read('utils') + '\n' + read('dom') + '\n' + read('screen-lifecycle') + '\n' + read('gallery-lightbox') + '\n' + read('gallery'), context);
   context.fetchJson = fetchJson;
   const screen = context.createScreenLifecycle();
   screen.poll = () => {};
@@ -262,6 +262,12 @@ test('gallery.js never uses crypto.randomUUID and never writes user text as HTML
   const source = read('gallery');
   assert.equal(/randomUUID/.test(source), false);
   assert.equal((source.match(/innerHTML/g) || []).length, 1, 'only the fixed icon markup');
+});
+
+test('gallery-lightbox.js never uses crypto.randomUUID and never writes user text as HTML', () => {
+  const source = read('gallery-lightbox');
+  assert.equal(/randomUUID/.test(source), false);
+  assert.equal((source.match(/innerHTML/g) || []).length, 0);
 });
 
 test('a bulk tag or collection answer updates the ids that were sent, not a selection changed meanwhile', async () => {

@@ -1,0 +1,1 @@
+- ControlPilot: the Gallery lightbox, the full-screen image viewer, moved from `gallery.js` to `gallery-lightbox.js`. The viewer works as before.
