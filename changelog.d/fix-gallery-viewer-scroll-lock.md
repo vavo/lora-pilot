@@ -1,0 +1,1 @@
+- ControlPilot: leaving the Gallery with the viewer open now stops video playback and restores scrolling. If your session expires, the viewer closes so you can sign in again.
