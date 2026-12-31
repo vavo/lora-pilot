@@ -12,11 +12,11 @@ from pathlib import Path
 from urllib.request import urlopen
 
 
-VERSION = '4.135.0'
+VERSION = '4.151.0'
 # Official coder/code-server GitHub release asset SHA-256 digests.
 CHECKSUMS = {
-    'amd64': '300ef4e37e469e6368a4673c6a623e1c9ba8a34f42b394fb49c431a8900bc7d1',
-    'arm64': 'fe6561798415e709109cb902dca2a57a687240af7d8220f6fa1d01cd2ae0541e',
+    'amd64': '91df6a8166151ff511b353a9e6b55eb07ac510c72f22d1ec2b6283e97a3bdd1a',
+    'arm64': 'c63a93feaf4f902ca3af7a0ce784777d0a0abbcfcf29376a722406696b75b4ef',
 }
 SYSTEM_BINARY = Path('/usr/bin/code-server')
 MAX_DOWNLOAD = 512 * 1024 * 1024

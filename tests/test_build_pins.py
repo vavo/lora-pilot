@@ -74,7 +74,7 @@ class BuildPinTests(unittest.TestCase):
     def test_copilot_cli_pin_matches_across_build_entrypoints(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
-                self.assertEqual(read_pin(path, "COPILOT_CLI_VERSION"), "1.0.94")
+                self.assertEqual(read_pin(path, "COPILOT_CLI_VERSION"), "1.0.129")
 
     def test_kohya_installer_resolves_requirements_from_checkout(self):
         install_text = (ROOT / "scripts/build/install-kohya.sh").read_text()
@@ -82,9 +82,23 @@ class BuildPinTests(unittest.TestCase):
         self.assertIn("create_venv /opt/venvs/kohya", install_text)
         self.assertIn("install_service_gpu_stack /opt/venvs/kohya", install_text)
         self.assertIn("-c /opt/pilot/config/service-gpu-constraints.txt", install_text)
-        self.assertIn('-r requirements.txt "gradio<6"', install_text)
+        self.assertIn('Path("pyproject.toml")', install_text)
+        self.assertIn('--group cuda', install_text)
+        for path in ("Dockerfile", "Makefile", "build.env.example"):
+            self.assertEqual(read_pin(path, "KOHYA_REF"), "v28.2.0")
+            self.assertEqual(read_pin(path, "CROC_VERSION"), "11.7.5")
         self.assertNotIn("/opt/venvs/core", install_text)
         self.assertNotIn("grep -v", install_text)
+
+    def test_kohya_maps_library_to_the_bundled_sd_scripts(self):
+        installer = (ROOT / "scripts/build/install-kohya.sh").read_text()
+        extract = installer.split("<<'PYTHON'\n", 1)[1].split("\nPYTHON", 1)[0]
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary) / "pyproject.toml"
+            project.write_text('[project]\ndependencies = ["library", "gradio==6.33.0"]\n'
+                               '[tool.uv.sources]\nlibrary = {path = "sd-scripts"}\n')
+            result = subprocess.check_output(["python3", "-c", extract], cwd=temporary, text=True)
+            self.assertEqual(result.splitlines(), ["./sd-scripts", "gradio==6.33.0"])
 
     def test_node_tooling_uses_pinned_npm_version(self):
         expected_node = "24"
@@ -164,7 +178,7 @@ class BuildPinTests(unittest.TestCase):
 
     def test_invokeai_7_uses_required_dependency_pins(self):
         expected = {
-            "INVOKEAI_VERSION": "7.0.0",
+            "INVOKEAI_VERSION": "7.0.2",
             "INVOKE_DIFFUSERS_VERSION": "0.43.0",
             "INVOKE_TRANSFORMERS_VERSION": "5.10.4",
         }
@@ -196,11 +210,11 @@ class BuildPinTests(unittest.TestCase):
 
     def test_comfy_uses_latest_verified_refs(self):
         expected = {
-            "COMFYUI_REF": "v0.47.0",
-            "COMFYUI_MANAGER_REF": "4.5",
+            "COMFYUI_REF": "v0.50.0",
+            "COMFYUI_MANAGER_REF": "4.8",
             "COMFYUI_DOWNLOADER_REF": "03146df738191004a8aad8264dca5c3530907f56",
             "COMFYUI_GGUF_REF": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
-            "COMFYUI_VHS_REF": "775ae691ecbab6a6d09a2c186f95d130cf8a10d3",
+            "COMFYUI_VHS_REF": "079c7abc852394afeec2f516696b13372e23fb35",
             "OPENCV_VERSION": "4.11.0.86",
             "IMAGEIO_FFMPEG_VERSION": "0.6.0",
         }
@@ -227,7 +241,7 @@ class BuildPinTests(unittest.TestCase):
         self.assertNotIn("git clone --depth 1 https://github.com/romandev-codex/ComfyUI-Downloader.git", install_text)
 
     def test_diffpipe_uses_latest_verified_ref(self):
-        expected = "c114c67eef87ef3a16eb82e4bb24c8ef700c26e4"
+        expected = "fa36dccb1c5cd0b9f70303a63d1670809b1fff2c"
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 self.assertEqual(read_pin(path, "DIFFPIPE_REF"), expected)
@@ -497,21 +511,21 @@ class BuildPinTests(unittest.TestCase):
 
     def test_jupyter_and_ai_toolkit_use_verified_upstream_pins(self):
         for path in ("Dockerfile", "Makefile", "build.env.example"):
-            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.6.7")
-            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "e811eda3e4ab1684542eafc63ad3648d8dc532d9")
+            self.assertEqual(read_pin(path, "JUPYTERLAB_VERSION"), "4.7.0")
+            self.assertEqual(read_pin(path, "AI_TOOLKIT_REF"), "804978c157a2a86c97206c95f8d294b8341b74a2")
 
     def test_invoke_installs_local_xformers_to_shadow_core(self):
         text = (ROOT / "scripts/build/install-invoke.sh").read_text()
         self.assertIn(": \"${INVOKE_XFORMERS_VERSION:?INVOKE_XFORMERS_VERSION is required}\"", text)
         self.assertIn("\"xformers==${INVOKE_XFORMERS_VERSION}\"", text)
 
-    def test_kohya_launchers_suppress_pkg_resources_warning_without_runtime_pip(self):
-        warning_filter = "ignore:pkg_resources is deprecated as an API:UserWarning"
+    def test_kohya_launchers_keep_the_image_environment_without_runtime_sync(self):
         for path in ("scripts/start-kohya.sh", "scripts/kohya.sh"):
             with self.subTest(path=path):
                 text = (ROOT / path).read_text()
-                self.assertIn(warning_filter, text)
-                self.assertIn("from transformers import CLIPFeatureExtractor, Dinov2WithRegistersConfig", text)
+                self.assertIn("UV_PROJECT_ENVIRONMENT=/opt/venvs/kohya UV_NO_SYNC=1", text)
+                self.assertNotIn("--noverify", text)
+                self.assertIn("from transformers import CLIPImageProcessor, CLIPTextModel", text)
                 self.assertNotIn('pip install', text)
                 self.assertIn('/opt/venvs/kohya/bin/python', text)
 

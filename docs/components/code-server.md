@@ -9,7 +9,7 @@ VS Code Server is not included in the default Docker image. JupyterLab remains a
 3. When installation finishes, choose **Start service**, then **Open VS Code Server**.
 4. Enable **Start with workspace** if you want it to start on future boots.
 
-Installation downloads about 235 MB from the official code-server GitHub release. Linux amd64 and arm64 are supported; allow at least 2.5 GiB of free workspace space during installation. The pinned release is 4.135.0. Installation never starts the editor or enables autostart by itself.
+Installation downloads about 224 MB from the official code-server GitHub release. Linux amd64 and arm64 are supported; allow at least 2.5 GiB of free workspace space during installation. The pinned release is 4.151.0. Installation never starts the editor or enables autostart by itself.
 
 The editor uses port **8443** by default. Compose and image port declarations retain this port, so installing it does not require recreating the container. On RunPod, expose 8443 through your pod's HTTP port configuration if it is not already exposed. Its password remains `CODE_SERVER_PASSWORD` in `/workspace/config/secrets.env`.
 

@@ -12,16 +12,15 @@ export PYTHONPATH="/opt/pilot/repos/kohya_ss/sd-scripts:${PYTHONPATH:-}"
 
 mkdir -p "$ROOT/logs" "$APP_ROOT"
 
-# Kohya imports pkg_resources through setup_common.py; keep this warning out of service logs.
-export PYTHONWARNINGS="${PYTHONWARNINGS:+${PYTHONWARNINGS},}ignore:pkg_resources is deprecated as an API:UserWarning"
+# Kohya launches training through uv. Keep the image’s selected CUDA environment.
+export UV_PROJECT_ENVIRONMENT=/opt/venvs/kohya UV_NO_SYNC=1
 
 /opt/venvs/kohya/bin/python - <<'PYTHON'
-from transformers import CLIPFeatureExtractor, Dinov2WithRegistersConfig
+from transformers import CLIPImageProcessor, CLIPTextModel
 PYTHON
 
 cd /opt/pilot/repos/kohya_ss
 # Dependencies are installed and checked when the image is built.
 exec /opt/venvs/kohya/bin/python -u kohya_gui.py \
-  --noverify \
   --listen "$HOST" \
   --server_port "$PORT"

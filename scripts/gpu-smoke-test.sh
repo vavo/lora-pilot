@@ -37,7 +37,7 @@ assert torch.isfinite(y).all()
 q = torch.randn((1, 32, 2, 64), device="cuda", dtype=torch.float16)
 assert torch.isfinite(xformers.ops.memory_efficient_attention(q, q, q)).all()
 if service == "kohya":
-    from transformers import CLIPFeatureExtractor, Dinov2WithRegistersConfig
+    from transformers import CLIPImageProcessor, CLIPTextModel
 elif service == "ai-toolkit":
     from torchao.quantization.quant_api import Float8WeightOnlyConfig, Int8WeightOnlyConfig
     from torchcodec.decoders import VideoDecoder
