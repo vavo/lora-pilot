@@ -77,7 +77,7 @@ if [[ "${INSTALL_GPU_STACK:-1}" == "1" ]]; then
     safetensors \
     torchsde \
     "numpy<2" \
-    "pillow<12" \
+    pillow \
     tqdm \
     psutil
 else
