@@ -56,7 +56,7 @@ xformers==${XFORMERS_VERSION}
 triton>=3.0.0,<4
 bitsandbytes==${BITSANDBYTES_VERSION}
 numpy<2
-pillow<12
+pillow==13.0.0
 huggingface-hub==${HF_HUB_VERSION}
 hf-transfer==${HF_TRANSFER_VERSION}
 diffusers==${CORE_DIFFUSERS_VERSION}
@@ -103,7 +103,7 @@ ${torchaudio_constraint}
 xformers==${XFORMERS_VERSION}
 bitsandbytes==${BITSANDBYTES_VERSION}
 numpy<2
-pillow<12
+pillow==13.0.0
 huggingface-hub==${HF_HUB_VERSION}
 diffusers==${DIFFPIPE_DIFFUSERS_VERSION}
 transformers==${DIFFPIPE_TRANSFORMERS_VERSION}

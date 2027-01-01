@@ -1,0 +1,1 @@
+- Updated Pillow to 13.0.0 for ControlPilot, ComfyUI and Diffusion Pipe, and uv to 0.13.4 for core and Kohya. AI Toolkit now builds with Next.js 15.5.31, sharp 0.35.5, shell-quote 1.11.0 and cross-spawn 7.1.0.

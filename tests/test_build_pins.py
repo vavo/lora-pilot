@@ -150,6 +150,15 @@ class BuildPinTests(unittest.TestCase):
         self.assertNotIn("runtime will build missing assets on first start", ui_block)
         self.assertNotIn('"${BUILDPLATFORM}" == "${TARGETPLATFORM}"', ui_block)
 
+    def test_ai_toolkit_security_overrides_precede_install_and_check_nested_sharp(self):
+        installer = (ROOT / "scripts/build/install-ai-toolkit.sh").read_text()
+        before, after = installer.split("  npm install\n", 1)
+        for pin in ("dependencies.next=15.5.31", "overrides.sharp=0.35.5",
+                    "overrides.cross-spawn=7.1.0", "overrides.shell-quote=1.11.0"):
+            self.assertIn(pin, before)
+        self.assertIn("createRequire(require.resolve('next/package.json'))", after)
+        self.assertIn("sharp.versions.sharp !== overrides.sharp", after)
+
     def test_ai_toolkit_patch_preserves_ltx23_model_support(self):
         patch = ROOT / "scripts/build/patches/patch-ai-toolkit.sh"
         with tempfile.TemporaryDirectory() as tmp:
@@ -274,7 +283,7 @@ class BuildPinTests(unittest.TestCase):
             "TORCHAUDIO_VERSION": "2.11.0",
             "XFORMERS_VERSION": "0.0.35",
             "TRANSFORMERS_VERSION": "5.11.0",
-            "UV_VERSION": "0.11.26",
+            "UV_VERSION": "0.13.4",
             "DEEPDIFF_VERSION": "9.1.0",
             "GGUF_VERSION": "0.19.0",
         }
@@ -284,6 +293,7 @@ class BuildPinTests(unittest.TestCase):
                     self.assertEqual(read_pin(path, name), value)
 
         make_text = (ROOT / "Makefile").read_text()
+        self.assertEqual(read_pin("Makefile", "UV_VERSION"), expected["UV_VERSION"])
         self.assertIn("TORCH_VERSION ?= 2.11.0", make_text)
         self.assertIn("TORCHVISION_VERSION ?= 0.26.0", make_text)
         self.assertIn("TORCHAUDIO_VERSION ?= 2.11.0", make_text)
@@ -339,7 +349,7 @@ class BuildPinTests(unittest.TestCase):
                 "BITSANDBYTES_VERSION": "0.49.2",
                 "CORE_DIFFUSERS_VERSION": "0.38.0",
                 "TRANSFORMERS_VERSION": "5.11.0",
-                "UV_VERSION": "0.11.26",
+                "UV_VERSION": "0.13.4",
                 "DEEPDIFF_VERSION": "9.1.0",
                 "GGUF_VERSION": "0.19.0",
                 "OPENCV_VERSION": "4.11.0.86",
@@ -392,9 +402,11 @@ class BuildPinTests(unittest.TestCase):
         self.assertNotIn("torchaudio==", constraints)
         self.assertIn("torchaudio==2.11.0\n", core_constraints)
         self.assertIn("torchaudio==2.11.0\n", diffpipe_constraints)
+        self.assertIn("uv==0.13.4\n", core_constraints)
         self.assertIn("deepdiff==9.1.0\n", core_constraints)
         self.assertIn("gguf==0.19.0\n", core_constraints)
         for constraints_text in (core_constraints, diffpipe_constraints):
+            self.assertIn("pillow==13.0.0\n", constraints_text)
             self.assertIn("opencv-python==4.11.0.86\n", constraints_text)
             self.assertIn("imageio-ffmpeg==0.6.0\n", constraints_text)
 

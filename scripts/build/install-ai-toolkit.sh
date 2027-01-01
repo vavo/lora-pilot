@@ -67,7 +67,24 @@ if [[ "${INSTALL_AI_TOOLKIT_UI:-1}" == "1" ]]; then
   export PIP=/opt/venvs/ai-toolkit/bin/pip
   export VIRTUAL_ENV=/opt/venvs/ai-toolkit
   cd /opt/pilot/repos/ai-toolkit/ui
+  # Next's semver range still accepts the old nested sharp in the upstream lockfile.
+  npm pkg set dependencies.next=15.5.31 overrides.sharp=0.35.5 \
+    overrides.shell-quote=1.11.0 overrides.cross-spawn=7.1.0
   npm install
+  node <<'NODE'
+const { dependencies, overrides } = require('./package.json');
+const expected = { next: dependencies.next, ...overrides };
+for (const [path, pkg] of Object.entries(require('./package-lock.json').packages)) {
+  const name = path.split('/').pop();
+  if (expected[name] && pkg.version !== expected[name]) {
+    throw new Error(`Unexpected ${path} version ${pkg.version}, expected ${expected[name]}`);
+  }
+}
+// Resolve the native module from Next, just as AI Toolkit's file server does.
+const fromNext = require('node:module').createRequire(require.resolve('next/package.json'));
+const sharp = fromNext('sharp');
+if (sharp.versions.sharp !== overrides.sharp) throw new Error('Unexpected sharp runtime');
+NODE
   npm_config_build_from_source=true npm rebuild sqlite3
   DATABASE_URL=file:/tmp/aitk_db.db npx prisma generate
   npm run build
