@@ -1,22 +1,21 @@
 # CUDA environments and bundled video workflows
 
-Image pins as of 2026-12-07. Build with `make build CUDA_PROFILE=cu130` (default) or
+Image pins for the current build. Build with `make build CUDA_PROFILE=cu130` (default) or
 `make build CUDA_PROFILE=cu128`. The Makefile selects matching NVIDIA base,
 NVCC package and PyTorch wheel index. Passing only `CUDA_PROFILE` to a raw
 `docker build` does not select the other arguments; mismatches fail the build.
 
 | App | Pinned version | Environment | GPU stack |
 | --- | --- | --- | --- |
-| ComfyUI | 0.47.0 | core | Torch 2.11.0 / vision 0.26.0 / audio 2.11.0 / xFormers 0.0.35, selected CUDA profile |
-| Kohya | 26.0.0 | kohya | Same GPU versions, independently installed |
-| AI Toolkit | e811eda3e4ab1684542eafc63ad3648d8dc532d9 | ai-toolkit | Same GPU versions, independently installed |
-| InvokeAI | 7.0.0 | invoke | Python 3.12; Torch 2.13.0 / vision 0.28.0 on cu130, Torch 2.11.0 / vision 0.26.0 on cu128; xFormers 0.0.35 |
+| ComfyUI | 0.50.0 | core | Torch 2.11.0 / vision 0.26.0 / audio 2.11.0 / xFormers 0.0.35, selected CUDA profile |
+| Kohya | 28.2.0 | kohya | Same GPU versions, independently installed |
+| AI Toolkit | 804978c157a2a86c97206c95f8d294b8341b74a2 | ai-toolkit | Same GPU versions, independently installed |
+| InvokeAI | 7.0.2 | invoke | Python 3.12; Torch 2.13.0 / vision 0.28.0 on cu130, Torch 2.11.0 / vision 0.26.0 on cu128; xFormers 0.0.35 |
 
-[ComfyUI 0.47.0](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.47.0) is installed with the separately pinned Manager 4.5, matching upstream.
-[InvokeAI 7.0.0](https://pypi.org/project/InvokeAI/7.0.0/) requires Diffusers 0.43.0.
+[ComfyUI 0.50.0](https://github.com/Comfy-Org/ComfyUI/releases/tag/v0.50.0) is installed with the separately pinned Manager 4.8.
+[InvokeAI 7.0.2](https://pypi.org/project/InvokeAI/7.0.2/) requires Diffusers 0.43.0.
 
-Kohya preserves upstream Diffusers 0.32.2, Transformers 4.54.1 and Hub 0.34.3;
-Gradio stays in the supported 5.x family. Its startup no longer installs
+Kohya preserves upstream Diffusers 0.40.0, Transformers 5.17.0, Hub 1.32.0 and Gradio 6.33.0. Its startup no longer installs
 Transformers into core. TrainPilot launches the Kohya interpreter.
 
 AI Toolkit preserves its upstream Git-pinned Diffusers, Transformers 5.5.3,
@@ -74,7 +73,7 @@ or generation test of an installed `/opt/venvs/core`.
 
 ## Validation and remaining runtime check
 
-On December 7, Linux x86-64 dependency resolution passed on both CUDA profiles for ComfyUI, its bundled nodes, Manager, JupyterLab and Diffusion Pipe on Python 3.11, and separately for InvokeAI 7 on Python 3.12. The AI Toolkit UI patch applied to commit `e811eda`. GPU execution and a full Docker build remain unverified for these pins.
+For ComfyUI 0.50.0, Linux x86-64 dependency resolution passed on both CUDA profiles for the core environment with Manager, bundled nodes, JupyterLab and Diffusion Pipe, the Kohya Python dependencies and InvokeAI 7.0.2. The AI Toolkit UI patch applied to commit `804978c`. Both profiles passed Buildx checks. A full image build and GPU execution remain unverified.
 
 For the November 23 ComfyUI 0.46.0 / Manager 4.4.2 update, Linux Python 3.12
 dependency resolution passed on both CUDA indexes with the existing core pins

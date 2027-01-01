@@ -18,13 +18,13 @@ class KohyaStartupTests(unittest.TestCase):
             (repo / 'kohya_gui.py').write_text(
                 'import argparse\nfrom pathlib import Path\n'
                 'parser = argparse.ArgumentParser()\n'
-                'parser.add_argument("--noverify", action="store_true")\n'
                 'parser.add_argument("--listen")\nparser.add_argument("--server_port")\n'
                 'args = parser.parse_args()\n'
-                'if not args.noverify: Path("runtime-install-attempted").touch()\n'
+                'import os\n'
+                'if os.environ.get("UV_NO_SYNC") != "1": Path("runtime-install-attempted").touch()\n'
                 'print(args.listen, args.server_port)\n'
             )
-            (repo / 'transformers.py').write_text('CLIPFeatureExtractor = Dinov2WithRegistersConfig = object\n')
+            (repo / 'transformers.py').write_text('CLIPImageProcessor = CLIPTextModel = object\n')
             launcher = Path(__file__).resolve().parents[1] / 'scripts/kohya.sh'
             script = launcher.read_text().replace('/opt/pilot', str(root)).replace('/opt/venvs/kohya/bin/python', sys.executable)
             result = subprocess.run(['bash', '-c', script], cwd=repo, capture_output=True, text=True,

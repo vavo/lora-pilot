@@ -19,9 +19,23 @@ cd /opt/pilot/repos/kohya_ss
 
 create_venv /opt/venvs/kohya "setuptools<81.0" wheel
 install_service_gpu_stack /opt/venvs/kohya
+# pip ignores uv's local source mapping. Resolve "library" from the pinned submodule.
+requirements="$(mktemp)"
+trap 'rm -f "$requirements"' EXIT
+/opt/venvs/kohya/bin/python - > "$requirements" <<'PYTHON'
+import tomllib
+from pathlib import Path
+
+project = tomllib.loads(Path("pyproject.toml").read_text())
+dependencies = project["project"]["dependencies"]
+if project["tool"]["uv"]["sources"]["library"] != {"path": "sd-scripts"}:
+    raise SystemExit("Kohya sd-scripts source changed")
+for dependency in dependencies:
+    print("./sd-scripts" if dependency == "library" else dependency)
+PYTHON
 pip_install_unconstrained_in_venv /opt/venvs/kohya \
   -c /opt/pilot/config/service-gpu-constraints.txt \
-  -r requirements.txt "gradio<6" "bitsandbytes==${BITSANDBYTES_VERSION}" tensorboard
+  -r "$requirements" --group cuda "uv==${UV_VERSION}"
 /opt/venvs/kohya/bin/python -m pip check
 
 sitepkg="$("/opt/venvs/kohya/bin/python" -c 'import site; print(site.getsitepackages()[0])')"

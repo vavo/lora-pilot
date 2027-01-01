@@ -1,0 +1,3 @@
+- Updated ComfyUI to 0.50.0, Manager to 4.8 and bundled VideoHelperSuite to 079c7ab. Existing workspace custom nodes are preserved.
+- Updated Kohya SS to 28.2.0, AI Toolkit to 804978c, Diffusion Pipe to fa36dcc and InvokeAI to 7.0.2. Kohya uses its new Gradio 6 interface and keeps the image’s CUDA environment.
+- Updated JupyterLab to 4.7.0, Copilot CLI to 1.0.129, croc to 11.7.5 and the optional code-server installer to 4.151.0.

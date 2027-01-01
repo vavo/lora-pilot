@@ -307,11 +307,11 @@ cache_latents_to_disk: true
 
 #### `CLIPFeatureExtractor` ImportError
 
-Kohya 26.0.0 and TrainPilot use `/opt/venvs/kohya`, with upstream Transformers
-4.54.1 and Diffusers 0.32.2. Check the interpreter in the updated image:
+Kohya 28.2.0 and TrainPilot use `/opt/venvs/kohya`, with upstream Transformers
+5.17.0 and Diffusers 0.40.0. Check the interpreter in the updated image:
 
 ```bash
-/opt/venvs/kohya/bin/python -c 'from transformers import CLIPFeatureExtractor, Dinov2WithRegistersConfig'
+/opt/venvs/kohya/bin/python -c 'from transformers import CLIPImageProcessor, CLIPTextModel'
 /opt/venvs/kohya/bin/python -m pip check
 ```
 
