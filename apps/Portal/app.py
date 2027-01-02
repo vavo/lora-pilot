@@ -21,7 +21,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 import httpx
 
 try:
@@ -199,6 +199,10 @@ class ControlPilotCopilotDefaultsRequest(BaseModel):
     allow_all_urls: bool
 
 
+class ReviewPinsRequest(BaseModel):
+    enabled: StrictBool
+
+
 class ControlPilotJupyterSettingsRequest(BaseModel):
     token: Optional[str] = None
     allow_origin_pat: str = ""
@@ -235,6 +239,7 @@ def _default_controlpilot_settings() -> dict:
         "shutdown_default_secs": 0,
         "copilot_allow_all_urls": False,
         "spending_reminder_usd": None,
+        "review_pins": False,
     }
 
 
@@ -271,8 +276,9 @@ def _read_controlpilot_settings() -> dict:
                         settings[key] = max(0, int(data.get(key, settings[key])))
                     except Exception:
                         pass
-                if isinstance(data.get("copilot_allow_all_urls"), bool):
-                    settings["copilot_allow_all_urls"] = data["copilot_allow_all_urls"]
+                for key in ("copilot_allow_all_urls", "review_pins"):
+                    if isinstance(data.get(key), bool):
+                        settings[key] = data[key]
                 if _valid_spending_reminder(data.get("spending_reminder_usd")):
                     settings["spending_reminder_usd"] = data["spending_reminder_usd"]
         except Exception:
@@ -327,6 +333,7 @@ def _write_controlpilot_settings(settings: dict) -> None:
     payload["shutdown_default_mins"] = max(0, int(settings.get("shutdown_default_mins", 1) or 0))
     payload["shutdown_default_secs"] = max(0, int(settings.get("shutdown_default_secs", 0) or 0))
     payload["copilot_allow_all_urls"] = bool(settings.get("copilot_allow_all_urls", False))
+    payload["review_pins"] = settings.get("review_pins") is True
     reminder = settings.get("spending_reminder_usd")
     payload["spending_reminder_usd"] = reminder if _valid_spending_reminder(reminder) else None
     _write_private_text(CONTROLPILOT_SETTINGS_PATH, json.dumps(payload, indent=2) + "\n")
@@ -912,6 +919,8 @@ def get_controlpilot_settings(request: Request):
         "shutdown_default_mins": int(settings.get("shutdown_default_mins", 1) or 0),
         "shutdown_default_secs": int(settings.get("shutdown_default_secs", 0) or 0),
         "copilot_allow_all_urls": bool(settings.get("copilot_allow_all_urls", False)),
+        "review_pins": settings["review_pins"],
+        "review_pins_env": review.enabled(),
         "spending_reminder_usd": settings.get("spending_reminder_usd"),
         "jupyter_token_set": bool(_read_secret_env_var("JUPYTER_TOKEN")),
         "jupyter_allow_origin_pat": _read_secret_env_var("JUPYTER_ALLOW_ORIGIN_PAT"),
@@ -1085,6 +1094,16 @@ def set_controlpilot_shutdown_defaults(payload: ControlPilotShutdownDefaultsRequ
 def set_controlpilot_copilot_defaults(payload: ControlPilotCopilotDefaultsRequest):
     settings = _merge_controlpilot_settings({"copilot_allow_all_urls": bool(payload.allow_all_urls)})
     return {"status": "ok", "allow_all_urls": settings["copilot_allow_all_urls"]}
+
+
+def _review_pins_on() -> bool:
+    return review.enabled() or _read_controlpilot_settings()["review_pins"]
+
+
+@app.post("/api/settings/review-pins")
+def set_review_pins(payload: ReviewPinsRequest):
+    settings = _merge_controlpilot_settings({"review_pins": payload.enabled})
+    return {"status": "ok", "review_pins": settings["review_pins"]}
 
 
 @app.post("/api/settings/jupyter")
@@ -1405,39 +1424,10 @@ if not tagpilot_dir.exists():
             tagpilot_dir = fallback_tagpilot
             break
 
-# Dev review pins (LP_REVIEW=1): the pin-feedback overlay on every ControlPilot and TagPilot page.
-# Off, none of these routes exist and the pages are served as they are.
-if review.enabled():
-    app.include_router(review.create_router(WORKSPACE_ROOT / "review" / "comments.json"))
-
-    def _review_page(html: str, right: int = 12, hooks: str = ""):
-        # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
-        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261221a" data-endpoint="/api/review" '
-                       f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
-        head, sep, tail = html.rpartition("</body>")
-        return HTMLResponse(head + tag + sep + tail if sep else html + tag, headers={"Cache-Control": "no-store"})
-
-    @app.get("/review/pin-feedback.js")
-    def review_overlay():
-        return FileResponse(Path(__file__).parent / "review" / "pin-feedback.js", media_type="text/javascript",
-                            headers={"Cache-Control": "no-store"})
-
-    @app.get("/review/controlpilot-hooks.js")
-    def review_hooks():
-        return FileResponse(Path(__file__).parent / "review" / "controlpilot-hooks.js", media_type="text/javascript",
-                            headers={"Cache-Control": "no-store"})
-
-    @app.get("/", include_in_schema=False)
-    @app.get("/index.html", include_in_schema=False)
-    def review_portal_page():
-        return _review_page(static_assets.html(),
-                            hooks='<script src="/review/controlpilot-hooks.js?v=20261211a" defer></script>')
-
-    @app.get("/tagpilot/", include_in_schema=False)
-    @app.get("/tagpilot/index.html", include_in_schema=False)
-    def review_tagpilot_page():
-        return _review_page((tagpilot_dir / "index.html").read_text(encoding="utf-8"), right=150)
-static_assets.add_routes(app)  # Each local asset URL in index.html gets a content hash. The review pages above win.
+# Review pins: the pin-feedback overlay on every ControlPilot and TagPilot page, when LP_REVIEW=1 or Settings turns it on.
+review.add_routes(app, WORKSPACE_ROOT / "review" / "comments.json", _review_pins_on, static_assets.html,
+                  lambda: tagpilot_dir / "index.html")
+static_assets.add_routes(app)  # Each local asset URL in index.html gets a content hash. GET takes the review page above.
 
 # Mount TagPilot assets under /tagpilot (served by the same app/port)
 app.mount("/tagpilot", NoCacheStaticFiles(directory=tagpilot_dir, html=True), name="tagpilot")

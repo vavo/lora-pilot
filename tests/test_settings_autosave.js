@@ -13,19 +13,19 @@ class Element {
 }
 
 // The Settings screen with fake answers. `answer(url, body)` returns a value or a promise, or throws.
-async function open({screen, settings, answer, options = {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL', installed: true}]}]}, hash = '#settings/general', runpod}) {
+async function open({screen, settings, answer, options = {families: [{base_models: [{id: 'realvisxl-v5', label: 'RealVisXL', installed: true}]}]}, hash = '#settings/general', runpod, pinsOnPage = false}) {
   const nodes = new Map(), get = id => { if (!nodes.has(id)) { const el = new Element(); el.id = id; nodes.set(id, el); } return nodes.get(id); };
   const radios = ['light', 'dark', 'system'].map(value => { const el = new Element(); el.value = value; return el; });
   const tabs = ['general', 'storage', 'keys', 'spending', 'access', 'mcp'].map(name => {
     const el = get('settings-tab-' + name); el.setAttribute('aria-controls', 'settings-panel-' + name); return el;
   });
-  const sent = [], applied = [];
+  const sent = [], applied = [], reloads = [];
   const context = {
     window: {settingsReturnSection: null, applyControlPilotUiSettings: value => applied.push(value), applyCopilotDrawerDefaults: value => applied.push(value)},
-    document: {getElementById: get, querySelectorAll: selector => selector.includes('settings-theme') ? radios
+    document: {getElementById: get, querySelector: selector => selector.includes('/review/pin-feedback.js') && pinsOnPage ? {} : null, querySelectorAll: selector => selector.includes('settings-theme') ? radios
       : selector.includes('settings-mcp-') ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(m => get(m[1])) : tabs},
     AbortController, URL, Option: class { constructor(text, value) { this.text = text; this.value = value; } },
-    location: {origin: 'http://localhost', hash},
+    location: {origin: 'http://localhost', hash, reload: () => reloads.push(1)},
     fetchJson: async (url, init) => {
       if (init?.method) { const body = JSON.parse(init.body); sent.push([url, body]); return answer(url, body); }
       if (url === '/api/settings') { if (settings instanceof Error) throw settings; return settings; }
@@ -42,7 +42,7 @@ async function open({screen, settings, answer, options = {families: [{base_model
   await settle();
   const change = async (id, set) => { const el = get(id); set(el); el.events.change(); await settle(); };
   const pick = async index => { radios.forEach((radio, i) => { radio.checked = i === index; }); radios[index].events.change(); await settle(); };
-  return {get, radios, sent, applied, settle, change, tabs, pick};
+  return {get, radios, sent, applied, settle, change, tabs, pick, reloads};
 }
 const echo = (url, body) => body;
 const base = {theme: 'light', sidebar_compact: false, notifications_bubble: true, copilot_bubble: true, copilot_allow_all_urls: false, comfy_access: {}, starting_base_model: null, spending_reminder_usd: null};
@@ -441,4 +441,71 @@ test('an error clears when the failed field saves on a retry in the same run', a
   assert.match(page.get('settings-ui-status').textContent, /Could not save/);
   gates.shift().ok(); await settleAll(page);                                     // the retry saves
   assert.equal(page.get('settings-ui-status').textContent, 'Saved.');
+});
+
+test('Feedback button: off by default, a saved change reloads the page once, and a failed save puts it back', async () => {
+  const page = await open({settings: base, answer: (url, body) => ({status: 'ok', review_pins: body.enabled})});
+  const sw = page.get('settings-review-pins'), note = page.get('settings-review-pins-note');
+  assert.deepEqual([sw.checked, sw.disabled, note.textContent], [false, false, '']);
+  await page.change('settings-review-pins', el => { el.checked = true; });
+  assert.deepEqual(page.sent.at(-1), ['/api/settings/review-pins', {enabled: true}]);
+  assert.equal(page.reloads.length, 1);
+  // Without a password, the open address is the one warning.
+  assert.equal(note.textContent, 'No password: anyone with this address can read and add comments.');
+  assert.equal(note.className, 'settings-warn');
+
+  const failed = await open({settings: base, answer: () => { throw new Error('{"detail":"Disk full"}'); }});
+  await failed.change('settings-review-pins', el => { el.checked = true; });
+  assert.equal(failed.get('settings-review-pins').checked, false);
+  assert.equal(failed.get('settings-review-pins-note').textContent, '');
+  assert.equal(failed.get('settings-ui-status').textContent, 'Could not save: Disk full');
+  assert.equal(failed.reloads.length, 0);
+});
+
+test('Feedback button: on then off before the first answer ends where the page is, so no reload', async () => {
+  const gates = [];
+  const page = await open({settings: base, answer: (url, body) => new Promise(resolve => gates.push(() => resolve({review_pins: body.enabled})))});
+  page.get('settings-review-pins').checked = true; page.get('settings-review-pins').events.change();
+  page.get('settings-review-pins').checked = false; page.get('settings-review-pins').events.change();
+  await page.settle();
+  gates.shift()(); await page.settle(); await page.settle();
+  gates.shift()(); await page.settle();
+  assert.deepEqual(page.sent.map(([, body]) => body.enabled), [true, false]);
+  assert.equal(page.reloads.length, 0);
+  // A page that shows the pins reloads when they are turned off.
+  const shown = await open({settings: {...base, review_pins: true}, pinsOnPage: true, answer: (url, body) => ({review_pins: body.enabled})});
+  assert.equal(shown.get('settings-review-pins').checked, true);
+  await shown.change('settings-review-pins', el => { el.checked = false; });
+  assert.equal(shown.reloads.length, 1);
+});
+
+test('Feedback button: LP_REVIEW keeps it on and locked, a password removes the warning, an older file reads as off', async () => {
+  const env = await open({settings: {...base, review_pins: false, review_pins_env: true}, answer: echo});
+  assert.deepEqual([env.get('settings-review-pins').checked, env.get('settings-review-pins').disabled], [true, true]);
+  assert.equal(env.get('settings-review-pins-note').textContent, 'On because LP_REVIEW=1 is set.');
+  const guarded = await open({settings: {...base, review_pins: true, password_enabled: true}, pinsOnPage: true, answer: echo});
+  assert.equal(guarded.get('settings-review-pins-note').textContent, '');
+  const older = await open({settings: base, answer: echo});  // no review_pins field
+  assert.equal(older.get('settings-review-pins').checked, false);
+  await older.change('settings-sidebar-compact', el => { el.checked = true; });
+  assert.equal(older.sent.some(([url]) => url === '/api/settings/review-pins'), false);
+});
+
+test('Feedback button: a page out of step with the saved switch asks for a reload, and a failed save elsewhere stops the automatic one', async () => {
+  // Another tab turned it on, or the save ended after the person left Settings: this page has no pins.
+  const stale = await open({settings: {...base, review_pins: true}, answer: echo});
+  assert.equal(stale.get('settings-review-pins-note').textContent, 'Reload the page to apply it.');
+  assert.equal(stale.reloads.length, 0);
+  const gates = [];
+  const page = await open({settings: base, answer: (url, body) => new Promise((resolve, reject) => gates.push([url, body, resolve, reject]))});
+  page.get('settings-sidebar-compact').checked = true; page.get('settings-sidebar-compact').events.change();
+  await page.settle();
+  page.get('settings-review-pins').checked = true; page.get('settings-review-pins').events.change();
+  gates.shift()[3](new Error('{"detail":"Disk full"}')); await page.settle(); await page.settle();
+  const [url, body, resolve] = gates.shift();
+  assert.equal(url, '/api/settings/review-pins');
+  resolve({review_pins: body.enabled}); await page.settle(); await page.settle();
+  assert.equal(page.reloads.length, 0);
+  assert.equal(page.get('settings-ui-status').textContent, 'Could not save: Disk full');
+  assert.equal(page.get('settings-review-pins-note').textContent, 'Reload the page to apply it.');
 });

@@ -20,7 +20,7 @@ function dom() {
       classList:{add(){},remove(){},toggle(){}},querySelectorAll:()=>[]});
     return nodes.get(id);
   };
-  return {node,document:{getElementById:node,querySelectorAll:selector=>selector.includes('settings-mcp-')
+  return {node,document:{getElementById:node,querySelector:()=>null,querySelectorAll:selector=>selector.includes('settings-mcp-')
     ? [...fs.readFileSync('apps/Portal/static/views/settings.html','utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match=>node(match[1])) : []}};
 }
 

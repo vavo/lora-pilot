@@ -66,9 +66,10 @@ A useful bug report includes the image tag or revision you tested, the affected 
 
 ## Review pins on a dev build
 
-`LP_REVIEW=1` turns on review pins, for developers who test a build together. A **Feedback** button then shows on every ControlPilot and TagPilot page. Type your name, click an element and write a note. The others see it as a numbered pin and can reply, resolve and reopen it. There are no passwords: anyone who can open ControlPilot can comment. Turn on the ControlPilot password if the address is public.
+Review pins are for people who test a build together. A **Feedback** button then shows on every ControlPilot and TagPilot page. Type your name, click an element and write a note. The others see it as a numbered pin and can reply, resolve and reopen it. There are no passwords: anyone who can open ControlPilot can comment. Turn on the ControlPilot password if the address is public.
 
-- Set it in the container environment (a pod's env, or `environment:` in Compose), or as `export LP_REVIEW=1` in `/workspace/config/secrets.env`. Then restart ControlPilot (`supervisorctl restart controlpilot`).
+- To turn them on, open **Settings > General** and turn on **Feedback button**. The page reloads and shows the button. The choice stays after a restart. Without a ControlPilot password, the switch shows a warning.
+- `LP_REVIEW=1` also turns them on, for a dev build. Then the switch shows on and you cannot change it. Set the variable in the container environment (a pod's env, or `environment:` in Compose), or as `export LP_REVIEW=1` in `/workspace/config/secrets.env`. Then restart ControlPilot (`supervisorctl restart controlpilot`).
 - Comments are stored in `/workspace/review/comments.json`. They stay when the pod stops.
 - Read them as JSON with `cat /workspace/review/comments.json`, or with the API: `curl -H 'x-feedback-key: <name>' <controlpilot>/api/review`.
-- Without the variable, ControlPilot adds no routes and serves the pages unchanged.
+- When they are off, the review API and scripts answer 404 and ControlPilot serves the pages unchanged. Turning them off deletes no comment.

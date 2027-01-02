@@ -32,6 +32,8 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     jupyterSave: document.getElementById("settings-jupyter-save"),
     jupyterStatus: document.getElementById("settings-jupyter-status"),
     copilotAllowUrls: document.getElementById("settings-copilot-allow-urls"),
+    reviewPins: document.getElementById("settings-review-pins"),
+    reviewPinsNote: document.getElementById("settings-review-pins-note"),
     reminderOn: document.getElementById("settings-reminder-on"),
     reminderUsd: document.getElementById("settings-reminder-usd"),
     reminderStatus: document.getElementById("settings-reminder-status"),
@@ -162,6 +164,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (updates('general') && els.sidebarCompact) els.sidebarCompact.checked = !!(settings && settings.sidebar_compact);
     // The model list asks ComfyUI and can take long: the rest of the page fills first, and Save leaves the setting alone until it is read.
     if (updates('general')) readSaved(settings);
+    showReviewNote();  // after readSaved: it needs the switch and the password state
     if (updates('general') && els.startModel) fillStartModel(settings?.starting_base_model).catch(() => {});  // a closed screen ends it
     if (updates('general')) {
       els.notificationsBubble.checked = settings.notifications_bubble !== false;
@@ -334,7 +337,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
   // Every general control saves when it changes. Saves run one at a time, and each one sends the
   // controls as they are when it starts, so the latest change wins and no change is lost.
   const autosaveControls = [...els.themes, els.sidebarCompact, els.startModel, els.notificationsBubble, els.copilotBubble,
-    els.copilotAllowUrls, els.reminderOn, els.reminderUsd].filter(Boolean);
+    els.copilotAllowUrls, els.reviewPins, els.reminderOn, els.reminderUsd].filter(Boolean);
   let saved = null, saving = false, dirty = false;
   // Until the settings are read, a change would save defaults over the real values.
   autosaveControls.forEach(control => { control.disabled = true; });
@@ -351,6 +354,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       notifications_bubble: !!els.notificationsBubble.checked,
       copilot_bubble: !!els.copilotBubble.checked,
       allow_all_urls: !!els.copilotAllowUrls?.checked,
+      review_pins: !!els.reviewPins?.checked,
     };
     // A select that was not read stays out of the request, so the saved model is kept.
     if (els.startModel && !els.startModel.disabled) now.starting_base_model = els.startModel.value || null;
@@ -365,10 +369,13 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       notifications_bubble: settings?.notifications_bubble !== false,
       copilot_bubble: settings?.copilot_bubble !== false,
       allow_all_urls: !!settings?.copilot_allow_all_urls,
+      review_pins: settings?.review_pins === true || settings?.review_pins_env === true,
       starting_base_model: typeof settings?.starting_base_model === "string" && settings.starting_base_model ? settings.starting_base_model : null,
       spending_reminder_usd: Number.isFinite(settings?.spending_reminder_usd) && settings.spending_reminder_usd > 0 ? settings.spending_reminder_usd : null,
     };
     for (const control of autosaveControls) if (control !== els.startModel) control.disabled = false;
+    // LP_REVIEW=1 keeps the pins on whatever the switch says, so the switch shows on and does not move.
+    if (els.reviewPins) { els.reviewPins.checked = saved.review_pins; els.reviewPins.disabled = settings?.review_pins_env === true; }
     if (saved.spending_reminder_usd !== null) els.reminderUsd.value = String(saved.spending_reminder_usd);
     if (els.reminderOn) els.reminderOn.checked = saved.spending_reminder_usd !== null;
   }
@@ -378,6 +385,7 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
     if (key === "notifications_bubble") els.notificationsBubble.checked = value;
     if (key === "copilot_bubble") els.copilotBubble.checked = value;
     if (key === "allow_all_urls") els.copilotAllowUrls.checked = value;
+    if (key === "review_pins") { els.reviewPins.checked = value; showReviewNote(); }
     if (key === "starting_base_model") els.startModel.value = value || "";
     if (key === "spending_reminder_usd") { els.reminderOn.checked = value !== null; if (value !== null) els.reminderUsd.value = String(value); }
   }
@@ -386,7 +394,23 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
       apply: fields => { window.applyControlPilotUiSettings?.(fields); window.statusBar?.showReminder?.(); } },
     { url: "/api/settings/copilot-defaults", keys: ["allow_all_urls"], body: snap => ({ allow_all_urls: snap.allow_all_urls }),
       apply: fields => window.applyCopilotDrawerDefaults?.({ copilot_allow_all_urls: fields.allow_all_urls }) },
+    // The server adds the Feedback button to each page it sends, so a saved change reloads this page once the saves end.
+    { url: "/api/settings/review-pins", keys: ["review_pins"], body: snap => ({ enabled: snap.review_pins }),
+      apply: fields => { reloadForPins = fields.review_pins !== pinsOnPage(); } },
   ];
+  let reloadForPins = false;
+  const pinsOnPage = () => !!document.querySelector('script[src^="/review/pin-feedback.js"]');
+  function showReviewNote() {
+    if (!els.reviewPinsNote) return;
+    const cfg = window.controlPilotSettings || {};
+    // Another tab, or a save that ended after the person left Settings, can leave this page out of step.
+    const stale = !cfg.review_pins_env && saved && saved.review_pins === els.reviewPins.checked && saved.review_pins !== pinsOnPage();
+    const open = !cfg.review_pins_env && els.reviewPins.checked && !cfg.password_enabled;
+    els.reviewPinsNote.className = open && !stale ? "settings-warn" : "";
+    els.reviewPinsNote.textContent = cfg.review_pins_env ? "On because LP_REVIEW=1 is set."
+      : stale ? "Reload the page to apply it."
+      : open ? "No password: anyone with this address can read and add comments." : "";
+  }
   async function runSaves() {
     if (saving || !saved) return;
     saving = true;
@@ -424,13 +448,19 @@ window.initSettings = async function (screen = window.createScreenLifecycle()) {
           }
         }
       }
-    } finally { saving = false; }
+    } finally {
+      saving = false;
+      // A reload would hide the error of another failed save: the note then asks for the reload.
+      if (reloadForPins && screen.active && ![...failed.values()].some(keys => keys.size)) location.reload();
+      else if (screen.active) showReviewNote();
+    }
   }
   function changed() {
     if (!els.reminderOn?.checked || reminderAmount() !== undefined) els.reminderStatus.textContent = "";
     else els.reminderStatus.textContent = "Enter an amount above 0.";
     // Theme and sidebar apply at once; the save follows.
     window.applyControlPilotUiSettings?.({ theme: readControls().theme, sidebar_compact: !!els.sidebarCompact?.checked });
+    showReviewNote();
     dirty = true;
     runSaves();
   }
@@ -874,6 +904,8 @@ List the tools, then call workspace_status if that permission is enabled. Report
       await screen.json('/api/settings/password', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled: true, password})});
       await refreshMcp(); screen.check();
       els.passwordEnabled.checked = true;
+      window.controlPilotSettings = {...window.controlPilotSettings, password_enabled: true};
+      showReviewNote();
       if (view === mcpView && mcpCsrf) mcp('password').value = password;
     } catch (error) { if (screen.active) mcp('status').textContent = settingsError(error); }
     finally { mcpBusy = false; if (screen.active) mcpControls(); }

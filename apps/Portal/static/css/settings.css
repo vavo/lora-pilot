@@ -61,6 +61,7 @@
 .settings-toggle-copy label { font-size:14px; font-weight:600; cursor:pointer; }
 .settings-toggle-copy p { margin:2px 0 0; color:var(--muted); font-size:12.5px; }
 .settings-toggle-copy p:empty { display:none; }
+.settings-toggle-copy p.settings-warn { color:var(--warn); }
 .set-page .svc-switch { flex-shrink:0; appearance:none; width:40px; height:22px; background:var(--line2); border:0; border-radius:20px; cursor:pointer; position:relative; margin:0; }
 .set-page .svc-switch::before { content:""; position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:#fff; box-shadow:0 1px 3px #0003; transition:transform .15s; }
 .set-page .svc-switch:checked { background:var(--primary); }

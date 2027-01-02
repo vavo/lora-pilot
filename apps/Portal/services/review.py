@@ -1,4 +1,4 @@
-"""Dev review pins: the API behind the pin-feedback overlay, on when LP_REVIEW=1.
+"""Review pins: the API behind the pin-feedback overlay. LP_REVIEW=1 or the Settings switch turns it on.
 
 Reviewers type a name (no passwords); the overlay sends it in the x-feedback-key header.
 Comments live in one JSON file under the workspace, so they survive a pod stop. Agents read it
@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import unquote
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 MAX_BODY = 16 * 1024
 MAX_COMMENTS = 2000
@@ -24,6 +24,9 @@ MAX_REPLIES = 10000
 STATUSES = ('open', 'resolved')
 ID = r'[A-Za-z0-9_-]{1,32}'
 NAME = re.compile(r'[A-Za-z0-9_-]{1,40}')
+NO_STORE = {'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', 'Pragma': 'no-cache', 'Expires': '0',
+            'CDN-Cache-Control': 'no-store'}
+SCRIPTS = Path(__file__).resolve().parents[1] / 'review'
 MENTION = re.compile(r'(?:^|[^\w@])@([a-z0-9_]{1,40})\b', re.IGNORECASE)
 
 
@@ -316,3 +319,43 @@ def create_router(store_path: Path) -> APIRouter:
         return {'comment': store.change(edit)}
 
     return router
+
+
+def add_routes(app, store_path: Path, is_on, portal_html, tagpilot_index):
+    """Add the overlay to every ControlPilot and TagPilot page, and its API. is_on() is asked on each request,
+    so the Settings switch needs no restart. Off, the API and scripts answer 404 and the pages come as they are."""
+    def require_on():
+        if not is_on():
+            raise HTTPException(status_code=404, detail='Not Found')
+
+    app.include_router(create_router(store_path), dependencies=[Depends(require_on)])
+
+    def script(name):
+        def serve():
+            require_on()
+            return FileResponse(SCRIPTS / name, media_type='text/javascript', headers=NO_STORE)
+        return serve
+
+    def page(html, right=12, hooks=''):
+        if not is_on():
+            return HTMLResponse(html, headers=NO_STORE)
+        # TagPilot runs in an iframe on the #tagpilot page; its dock sits left of ControlPilot's own.
+        tag = hooks + ('<script src="/review/pin-feedback.js?v=20261221a" data-endpoint="/api/review" '
+                       f'data-auth="name" data-list="off" data-right="{right}" defer></script>')
+        head, sep, tail = html.rpartition('</body>')
+        return HTMLResponse(head + tag + sep + tail if sep else html + tag, headers=NO_STORE)
+
+    def portal_page():
+        return page(portal_html(), hooks='<script src="/review/controlpilot-hooks.js?v=20261211a" defer></script>')
+
+    def tagpilot_page():
+        try:
+            return page(tagpilot_index().read_text(encoding='utf-8'), right=150)
+        except FileNotFoundError:
+            raise HTTPException(status_code=404, detail='Not Found')
+
+    for url, endpoint in (('/review/pin-feedback.js', script('pin-feedback.js')),
+                          ('/review/controlpilot-hooks.js', script('controlpilot-hooks.js')),
+                          ('/', portal_page), ('/index.html', portal_page),
+                          ('/tagpilot/', tagpilot_page), ('/tagpilot/index.html', tagpilot_page)):
+        app.add_api_route(url, endpoint, methods=['GET'], include_in_schema=False)
