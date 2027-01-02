@@ -92,6 +92,8 @@ button[disabled] { opacity:0.5; cursor:not-allowed; }
 .overlay { display:none; position:fixed; inset:0; background:var(--scrim); z-index:30; }
 .auth-gate { position:fixed; inset:0; background:rgba(15, 23, 42, 0.62); z-index:95; display:none; align-items:center; justify-content:center; padding:20px; }
 .auth-gate.show { display:flex; }
+.auth-gate.damaged .auth-password-field, .auth-gate.damaged .auth-actions { display:none; }
+.auth-gate.damaged .hint { white-space:pre-line; overflow-wrap:anywhere; }
 .auth-card { width:min(440px, 100%); background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; box-shadow:0 24px 70px rgba(0,0,0,0.24); }
 .auth-card h2 { margin:0 0 8px; }
 .auth-card .hint { margin:0 0 14px; }

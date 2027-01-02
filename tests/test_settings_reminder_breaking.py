@@ -52,10 +52,12 @@ class Reminder(unittest.TestCase):
                     r = self.post(c, '{"theme":"light","sidebar_compact":false}')
                     self.assertEqual(r.status_code, 200, r.text)
 
-    def test_unreadable_file(self):
+    def test_unreadable_file_stays_locked(self):
         self.path.write_bytes(b'\xff\xfe{')
         with TestClient(portal.app, raise_server_exceptions=False) as c:
-            self.assertIsNone(c.get('/api/settings').json()['spending_reminder_usd'])
+            self.assertEqual(c.get('/api/settings').status_code, 401)
+            self.assertEqual(self.post(c, '{"theme":"light","sidebar_compact":false}').status_code, 401)
+        self.assertEqual(self.path.read_bytes(), b'\xff\xfe{')
 
 
 class Week(unittest.TestCase):

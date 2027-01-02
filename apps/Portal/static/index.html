@@ -143,12 +143,12 @@
   <div id="auth-gate" class="auth-gate" aria-hidden="true">
     <div class="auth-card">
       <h2>ControlPilot Locked</h2>
-      <p class="hint">Enter the ControlPilot password to continue.</p>
-      <div class="field">
+      <p id="auth-hint" class="hint">Enter the ControlPilot password to continue.</p>
+      <div class="field auth-password-field">
         <label>Password</label>
         <input id="auth-password" class="input" type="password" placeholder="ControlPilot password" />
       </div>
-      <div class="row wrap gap-8 items-center">
+      <div class="row wrap gap-8 items-center auth-actions">
         <button id="auth-login" class="btn primary" type="button">Unlock</button>
         <span id="auth-status" class="status"></span>
       </div>

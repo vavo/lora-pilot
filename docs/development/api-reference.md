@@ -19,7 +19,7 @@ ControlPilot backend is a FastAPI app served on `PORTAL_PORT` (default `7878`). 
 
 ControlPilot defaults to password protection off. Once enabled, requests to `/api/*`, `/dpipe/*`, `/proxy/comfy/*` require the `controlpilot_session` cookie. Exceptions include ControlPilot login/status. The root frontend and `/openapi.json` remain outside this password gate. `/ws/comfy` checks the ControlPilot cookie separately.
 
-Log in with `POST /api/settings/auth/login` and JSON `{"password":"..."}`; preserve the response cookie for subsequent requests. `GET /api/settings/auth/status` returns `enabled` and `authenticated`. With protection disabled, it reports authenticated without a cookie. An invalid password or missing session on a protected route returns HTTP 401. Logout removes the caller's cookie. Changing the password invalidates cookies derived from the previous password.
+Log in with `POST /api/settings/auth/login` and JSON `{"password":"..."}`; preserve the response cookie for subsequent requests. `GET /api/settings/auth/status` returns `enabled`, `authenticated` and `settings_damaged`. With protection disabled, it reports authenticated without a cookie. An invalid password or missing session on a protected route returns HTTP 401. When `controlpilot-settings.json` exists but cannot be read, `settings_damaged` is the repair message (else `null`), every protected route returns HTTP 401 with that message, and login returns HTTP 503 with it. Logout removes the caller's cookie. Changing the password invalidates cookies derived from the previous password.
 
 There is no general ControlPilot bearer-token API. The optional Comfy token applies only to `/comfy/*` and `/comfy/ws`; it cannot authenticate Settings, training, model downloads or `/proxy/comfy/*`.
 
