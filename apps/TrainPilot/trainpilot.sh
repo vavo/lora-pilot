@@ -59,38 +59,6 @@ if [[ "${NO_CONFIRM}" != "1" ]]; then
 fi
 prepare_env
 
-ensure_sdxl_tokenizer() {
-  if HF_HOME="${HF_HOME}" TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE}" \
-    "${PYTHON_BIN}" -c 'from transformers import CLIPTokenizer; CLIPTokenizer.from_pretrained("openai/clip-vit-large-patch14", local_files_only=True)' \
-    >/dev/null 2>&1; then
-    return 0
-  fi
-
-  echo "CLIP tokenizer missing; downloading tokenizer files to the Hugging Face cache."
-  HF_HOME="${HF_HOME}" TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE}" HF_TOKEN="${HF_TOKEN:-}" \
-    "${PYTHON_BIN}" - <<'PY'
-import os
-from huggingface_hub import hf_hub_download
-
-repo_id = "openai/clip-vit-large-patch14"
-for filename in (
-    "config.json",
-    "merges.txt",
-    "special_tokens_map.json",
-    "tokenizer.json",
-    "tokenizer_config.json",
-    "vocab.json",
-):
-    hf_hub_download(repo_id=repo_id, filename=filename, cache_dir=os.environ["TRANSFORMERS_CACHE"])
-PY
-
-  HF_HOME="${HF_HOME}" TRANSFORMERS_CACHE="${TRANSFORMERS_CACHE}" \
-    "${PYTHON_BIN}" -c 'from transformers import CLIPTokenizer; CLIPTokenizer.from_pretrained("openai/clip-vit-large-patch14", local_files_only=True)' \
-    >/dev/null 2>&1 || die "CLIP tokenizer download completed but validation failed"
-}
-
-ensure_sdxl_tokenizer
-
 # In headless mode, avoid any whiptail calls (fail fast if they slip through).
 if [[ "${NO_CONFIRM}" == "1" ]]; then
   info_box(){ echo "INFO: $1 - $2"; }
@@ -371,6 +339,10 @@ while :; do
       # --------------------------------------------------
       # RUN TRAINING
       # --------------------------------------------------
+      # Stop before training when the CLIP tokenizers are missing or incomplete.
+      # It runs in KOHYA_ROOT, like the training, so a relative tokenizer_cache_dir means the same folder.
+      (cd "$KOHYA_ROOT" && "$PYTHON_BIN" "$SCRIPT_DIR/tokenizer_check.py" sdxl "$COPIED_TOML") || exit $?
+
       CMD=("$PYTHON_BIN" -u sd-scripts/sdxl_train_network.py
            --config "$COPIED_TOML"
            --output_dir "$OUT_DIR"

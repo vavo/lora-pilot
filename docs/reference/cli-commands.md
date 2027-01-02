@@ -1,6 +1,6 @@
 # CLI Commands Reference
 
-_Last updated: 2026-09-10_
+_Last updated: 2027-01-02_
 
 The terminal gives you another way to work with the same services and files you see in ControlPilot. You can inspect a stopped process, download a named model, or read the error from a training session without navigating between browser views. A few commands cover much of that day-to-day work.
 
@@ -51,7 +51,7 @@ The model CLI provides `list`, `pull`, `pull-all`, `where`, and `help`. For remo
 
 ## Start training with an intentional configuration
 
-The `trainpilot` entry point opens the guided terminal flow for the supported Kohya SDXL LoRA path. It prepares the environment and can fetch required tokenizer files before reaching dataset selection. Use it when you intend to configure training. It does not implement a `--help` option, so passing that flag is not a read-only way to inspect its usage.
+The `trainpilot` entry point opens the guided terminal flow for the supported Kohya SDXL LoRA path. It prepares the environment. Before training starts, it checks the two SDXL CLIP tokenizers and downloads them when they are missing. Use it when you intend to configure training. It does not implement a `--help` option, so passing that flag is not a read-only way to inspect its usage.
 
 Read the [TrainPilot guide](../components/trainpilot.md) for profiles and configuration. ControlPilot also provides a guided interface through `/api/trainpilot/*`, while its Diffusion Pipe training endpoints live under `/dpipe/train/*`. The [training workflow guide](../user-guide/training-workflows.md) helps you choose between those paths.
 

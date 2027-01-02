@@ -1,6 +1,6 @@
 # TrainPilot
 
-_Last updated: 2026-11-22_
+_Last updated: 2027-01-02_
 
 A useful training experiment should leave you with more than a file named `final_final`. It should tell you what you trained, which settings you used, and what changed in the result. Guided training brings that whole loop into ControlPilot: prepare a run, keep its history, and compare your LoRA with the original model.
 
@@ -19,6 +19,8 @@ The three new families work with queueing, saved configurations, checkpoint reco
 Model files are downloaded when requested, not bundled in the image. These additions require a build newer than v2.6. Workflow generation, conversion orchestration and checkpoint preservation are covered by local regression checks; completed GPU training and image-generation runs remain deployment checks.
 
 ControlPilot checks the required model paths before adding a run. When missing files match the catalog, it offers to download them. Gated downloads may require a Hugging Face token and access approved on the model's page. A successful file check means the required paths exist; it does not establish that the weights are valid or that a run will fit your GPU.
+
+When a run starts, it first loads the Hugging Face tokenizers that Kohya needs for SDXL, SD 1.5, FLUX.1, SD 3.5 and HunyuanImage 2.1. If a tokenizer is missing or incomplete, the run stops as failed before it loads a model. Its log names the tokenizer and the cache folder. Online, the tokenizer files download to that cache. Offline (`HF_HUB_OFFLINE=1`), copy them into the cache first. Trainings that you start in Kohya's own page skip this check.
 
 FLUX uses block swapping to move part of the model between GPU and system memory. This reduces pressure on GPU memory at the cost of transfers and substantial host memory use. Start with a short experiment on your actual hardware. This guided recipe does not claim a universal minimum GPU size.
 

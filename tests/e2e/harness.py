@@ -87,6 +87,8 @@ class Server:
         kohya = self.dir / 'kohya'
         (kohya / 'sd-scripts').mkdir(parents=True)
         shutil.copy(FAKES / 'fake_trainer.py', kohya / 'sd-scripts/train_network.py')  # The SD 1.5 script.
+        (self.dir / 'kohya-site').mkdir()
+        shutil.copy(FAKES / 'fake_transformers.py', self.dir / 'kohya-site/transformers.py')  # For the tokenizer check.
         # The server gets only these variables. Nothing from the parent environment, so a path such as MODELS_DIR
         # or HF_TOKEN set on this machine can never point the run at real files or a real account.
         inherited = {key: os.environ[key] for key in INHERITED if key in os.environ}
@@ -104,7 +106,7 @@ class Server:
         self.proc = subprocess.Popen(
             [sys.executable, '-m', 'uvicorn', 'app:app', '--app-dir', str(FAKES), '--host', '127.0.0.1',
              '--port', str(self.port), '--log-level', 'warning'],
-            cwd=REPO, env={**self.env, 'PYTHONPATH': str(REPO), 'LP_E2E_EXIT_WITH_PARENT': '1'},
+            cwd=REPO, env={**self.env, 'PYTHONPATH': f'{REPO}:{self.dir / "kohya-site"}', 'LP_E2E_EXIT_WITH_PARENT': '1'},
             stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
