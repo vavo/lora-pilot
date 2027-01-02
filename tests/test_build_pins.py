@@ -104,7 +104,7 @@ class BuildPinTests(unittest.TestCase):
         installer = (ROOT / "scripts/build/install-system-tools.sh").read_text()
         before_nodesource = installer.split("https://deb.nodesource.com", 1)[0]
         self.assertIn("apt-get install -y --only-upgrade --no-install-recommends "
-                      "apt libapt-pkg6.0 gnupg2 libc-bin libssl3", before_nodesource)
+                      "apt libapt-pkg6.0 gnupg2 libc-bin libssl3", before_nodesource.splitlines())
 
     def test_node_tooling_uses_pinned_npm_version(self):
         expected_node = "24"
