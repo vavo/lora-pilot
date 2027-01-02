@@ -130,6 +130,14 @@ class DamagedSettingsTests(unittest.TestCase):
         self.assertEqual(self.owner.get("/api/settings").status_code, 200)  # Readable again: no restart needed.
         self.assertEqual(self.stranger.get("/api/settings").status_code, 401)
 
+    def test_the_page_still_loads_to_show_the_lock_message(self):
+        self.set_password()
+        self.path.write_bytes(b"")
+        for url in ("/", "/index.html"):
+            response = self.stranger.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertIn('id="auth-hint"', response.text)
+
     def test_a_stranger_message_holds_no_file_content(self):
         intact = self.set_password()
         self.path.write_bytes(intact[: len(intact) - 20])
