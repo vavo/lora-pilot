@@ -69,15 +69,20 @@ if [[ "${INSTALL_AI_TOOLKIT_UI:-1}" == "1" ]]; then
   cd /opt/pilot/repos/ai-toolkit/ui
   # Next's semver range still accepts the old nested sharp in the upstream lockfile.
   npm pkg set dependencies.next=15.5.31 overrides.sharp=0.35.5 \
-    overrides.shell-quote=1.11.0 overrides.cross-spawn=7.1.0
+    overrides.shell-quote=1.11.0 overrides.cross-spawn=7.1.1 \
+    dependencies.axios=1.21.0 dependencies.systeminformation=5.33.16 \
+    overrides.follow-redirects=1.16.2 overrides.undici=6.29.1 \
+    overrides.nanoid=3.3.18 overrides.source-map-js=1.2.2 overrides.tar=7.5.24 \
+    'overrides[brace-expansion@1]=1.1.20' 'overrides[brace-expansion@2]=2.1.6'
   npm install
   node <<'NODE'
 const { dependencies, overrides } = require('./package.json');
-const expected = { next: dependencies.next, ...overrides };
+const expected = { next: dependencies.next, axios: dependencies.axios, systeminformation: dependencies.systeminformation, ...overrides };
 for (const [path, pkg] of Object.entries(require('./package-lock.json').packages)) {
   const name = path.split('/').pop();
-  if (expected[name] && pkg.version !== expected[name]) {
-    throw new Error(`Unexpected ${path} version ${pkg.version}, expected ${expected[name]}`);
+  const pin = expected[name] || expected[`${name}@${pkg.version?.split(".")[0]}`];
+  if (pin && pkg.version !== pin) {
+    throw new Error(`Unexpected ${path} version ${pkg.version}, expected ${pin}`);
   }
 }
 // Resolve the native module from Next, just as AI Toolkit's file server does.

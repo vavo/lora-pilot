@@ -7,6 +7,7 @@ set -euo pipefail
 : "${NPM_VERSION:?NPM_VERSION is required}"
 
 apt-get update
+apt-get install -y --only-upgrade --no-install-recommends apt libapt-pkg6.0 gnupg2 libc-bin libssl3
 apt-get install -y --no-install-recommends \
   ca-certificates \
   curl \
