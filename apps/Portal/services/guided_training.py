@@ -373,7 +373,10 @@ class GuidedTraining:
             script = kohya / 'sd-scripts' / TRAINING_SCRIPTS[spec['family']]
             if not script.is_file():
                 raise HTTPException(400, 'The selected Kohya training script is unavailable in this image')
-            command = [python, '-u', str(script), '--config_file', str(path)]
+            # The check runs in the started process, so a slow Hub never holds the queue, and Stop ends it.
+            check = Path(__file__).resolve().parents[2] / 'TrainPilot/tokenizer_check.py'
+            command = [python, '-u', str(check), spec['family'], str(path), '--',
+                       python, '-u', str(script), '--config_file', str(path)]
             cwd = kohya
         else:
             # The existing SDXL wrapper applies its reviewed profile to this private copy.

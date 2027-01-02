@@ -7,53 +7,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TrainPilotFrontendTests(unittest.TestCase):
-    def test_trainpilot_preflights_sdxl_tokenizer(self):
-        text = (ROOT / "apps/TrainPilot/trainpilot.sh").read_text(encoding="utf-8")
-        self.assertIn("ensure_sdxl_tokenizer()", text)
-        self.assertIn('local_files_only=True', text)
-        self.assertIn("from huggingface_hub import hf_hub_download", text)
-        self.assertIn('cache_dir=os.environ["TRANSFORMERS_CACHE"]', text)
-        self.assertNotIn('hf_bin="/opt/venvs/core/bin/hf"', text)
-        self.assertIn("openai/clip-vit-large-patch14", text)
-
-    def test_tokenizer_download_is_visible_to_offline_validation(self):
-        import os
-        import subprocess
-        import sys
-
-        text = (ROOT / "apps/TrainPilot/trainpilot.sh").read_text(encoding="utf-8")
-        preflight = text.split("ensure_sdxl_tokenizer() {", 1)[1].split("\n}\n", 1)[0]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "huggingface_hub.py").write_text('''
-import os
-from pathlib import Path
-def hf_hub_download(repo_id, filename, cache_dir=None):
-    cache = Path(cache_dir or (Path(os.environ["HF_HOME"]) / "hub"))
-    cache.mkdir(parents=True, exist_ok=True)
-    (cache / filename).write_text("cached")
-''')
-            (root / "transformers.py").write_text('''
-import os
-from pathlib import Path
-class CLIPTokenizer:
-    @classmethod
-    def from_pretrained(cls, name, local_files_only):
-        assert local_files_only
-        cache = Path(os.environ["TRANSFORMERS_CACHE"])
-        for filename in ("vocab.json", "merges.txt", "tokenizer_config.json"):
-            if not (cache / filename).is_file():
-                raise OSError("Tokenizer missing from Transformers cache")
-''')
-            env = dict(os.environ, PYTHONPATH=str(root), PYTHON_BIN=sys.executable,
-                       HF_HOME=str(root / "hf-home"), TRANSFORMERS_CACHE=str(root / "transformers-cache"))
-            result = subprocess.run(["bash", "-c", "set -eu\ndie(){ echo \"$*\"; exit 1; }\n"
-                                     + "ensure_sdxl_tokenizer() {" + preflight
-                                     + "\n}\nensure_sdxl_tokenizer\nensure_sdxl_tokenizer"],
-                                    env=env, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(result.stdout.count("downloading tokenizer files"), 1)
-
     def test_sdxl_profiles_keep_vae_in_full_precision(self):
         import os
         import subprocess

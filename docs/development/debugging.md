@@ -70,6 +70,7 @@ Review pins are for people who test a build together. A **Feedback** button then
 
 - To turn them on, open **Settings > General** and turn on **Feedback button**. The page reloads and shows the button. The choice stays after a restart. Without a ControlPilot password, the switch shows a warning.
 - `LP_REVIEW=1` also turns them on, for a dev build. Then the switch shows on and you cannot change it. Set the variable in the container environment (a pod's env, or `environment:` in Compose), or as `export LP_REVIEW=1` in `/workspace/config/secrets.env`. Then restart ControlPilot (`supervisorctl restart controlpilot`).
+- If ControlPilot locks because its settings file is damaged, Feedback stays off until the file is repaired, even with `LP_REVIEW=1`.
 - Comments are stored in `/workspace/review/comments.json`. They stay when the pod stops.
 - Read them as JSON with `cat /workspace/review/comments.json`, or with the API: `curl -H 'x-feedback-key: <name>' <controlpilot>/api/review`.
 - When they are off, the review API and scripts answer 404 and ControlPilot serves the pages unchanged. Turning them off deletes no comment.
