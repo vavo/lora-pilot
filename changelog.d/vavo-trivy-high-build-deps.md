@@ -1,0 +1,1 @@
+- Updated Ubuntu security packages, npm and AI Toolkit UI dependencies while keeping the CUDA and training stacks unchanged.

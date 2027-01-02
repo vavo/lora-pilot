@@ -100,9 +100,15 @@ class BuildPinTests(unittest.TestCase):
             result = subprocess.check_output(["python3", "-c", extract], cwd=temporary, text=True)
             self.assertEqual(result.splitlines(), ["./sd-scripts", "gradio==6.33.0"])
 
+    def test_system_security_updates_are_targeted(self):
+        installer = (ROOT / "scripts/build/install-system-tools.sh").read_text()
+        before_nodesource = installer.split("https://deb.nodesource.com", 1)[0]
+        self.assertIn("apt-get install -y --only-upgrade --no-install-recommends "
+                      "apt libapt-pkg6.0 gnupg2 libc-bin libssl3", before_nodesource.splitlines())
+
     def test_node_tooling_uses_pinned_npm_version(self):
         expected_node = "24"
-        expected_npm = "11.18.0"
+        expected_npm = "11.21.3"
         for path in ("Dockerfile", "Makefile", "build.env.example"):
             with self.subTest(path=path):
                 self.assertEqual(read_pin(path, "NODE_MAJOR"), expected_node)
@@ -154,7 +160,12 @@ class BuildPinTests(unittest.TestCase):
         installer = (ROOT / "scripts/build/install-ai-toolkit.sh").read_text()
         before, after = installer.split("  npm install\n", 1)
         for pin in ("dependencies.next=15.5.31", "overrides.sharp=0.35.5",
-                    "overrides.cross-spawn=7.1.0", "overrides.shell-quote=1.11.0"):
+                    "overrides.cross-spawn=7.1.1", "overrides.shell-quote=1.11.0",
+                    "dependencies.axios=1.21.0", "dependencies.systeminformation=5.33.16",
+                    "overrides.follow-redirects=1.16.2", "overrides.undici=6.29.1",
+                    "overrides.nanoid=3.3.18", "overrides.source-map-js=1.2.2",
+                    "overrides.tar=7.5.24", "overrides[brace-expansion@1]=1.1.20",
+                    "overrides[brace-expansion@2]=2.1.6"):
             self.assertIn(pin, before)
         self.assertIn("createRequire(require.resolve('next/package.json'))", after)
         self.assertIn("sharp.versions.sharp !== overrides.sharp", after)

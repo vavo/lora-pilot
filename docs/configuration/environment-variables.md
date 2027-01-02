@@ -245,7 +245,7 @@ These only affect image build, not runtime container env unless baked into image
 
 Current defaults worth calling out:
 
-- `NODE_MAJOR=24` and `NPM_VERSION=11.18.0` are used only when `INSTALL_AI_TOOLKIT_UI=1`.
+- `NODE_MAJOR=24` and `NPM_VERSION=11.21.3` are used only when `INSTALL_AI_TOOLKIT_UI=1`.
 - `COMFYUI_MANAGER_REF` pins the `comfyui_manager` package used by ComfyUI's `--enable-manager` startup path.
 - `COMFYUI_DOWNLOADER_REF` is pinned to a commit, just like the other bundled service refs.
 - `DIFFPIPE_REF` tracks the pinned Diffusion Pipe commit used at image build time.
