@@ -1,1 +1,2 @@
 - ControlPilot: a damaged settings file (`/workspace/config/controlpilot-settings.json`) no longer turns the password off. Before, ControlPilot read a file that it could not parse as if no password was set. Now it stays locked and tells you how to repair it: delete the file in the pod's terminal, reload the page and set a new password.
+- ControlPilot: two settings saves at the same moment no longer write a damaged settings file. Each save now writes its own temporary file before it replaces the settings file.
