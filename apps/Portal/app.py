@@ -54,7 +54,7 @@ try:
     from .services.loras import LoraRecords, create_router as create_loras_router
     from .services.gallery import Gallery, create_router as create_gallery_router
     from .services import asset_versions, gallery_access, legacy_trainpilot, review
-    from .services import service_registry, changelog
+    from .services import service_registry, changelog, settings_file
     from .services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
 except (ImportError, ValueError):
     try:
@@ -79,7 +79,7 @@ except (ImportError, ValueError):
         from services.loras import LoraRecords, create_router as create_loras_router
         from services.gallery import Gallery, create_router as create_gallery_router
         from services import asset_versions, gallery_access, legacy_trainpilot, review
-        from services import service_registry, changelog
+        from services import service_registry, changelog, settings_file
         from services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
     except ImportError:
         from apps.Portal.services import models as models_service  # type: ignore
@@ -103,7 +103,7 @@ except (ImportError, ValueError):
         from apps.Portal.services.loras import LoraRecords, create_router as create_loras_router
         from apps.Portal.services.gallery import Gallery, create_router as create_gallery_router
         from apps.Portal.services import asset_versions, gallery_access, legacy_trainpilot, review
-        from apps.Portal.services import service_registry, changelog
+        from apps.Portal.services import service_registry, changelog, settings_file
         from apps.Portal.services.supervisor import create_router as create_services_router, supervisor_status, updates_running, _run_supervisorctl, _diagnostic_specs, SUPERVISORCTL
 
 WORKSPACE_ROOT = Path(os.environ.get("WORKSPACE_ROOT", "/workspace"))
@@ -245,9 +245,9 @@ def _valid_spending_reminder(value) -> bool:
 
 def _read_controlpilot_settings() -> dict:
     settings = _default_controlpilot_settings()
-    if CONTROLPILOT_SETTINGS_PATH.exists():
+    data = settings_file.load(CONTROLPILOT_SETTINGS_PATH)  # None when the file is missing. A damaged file raises.
+    if data is not None:
         try:
-            data = json.loads(CONTROLPILOT_SETTINGS_PATH.read_text(encoding="utf-8"))
             if isinstance(data, dict):
                 if isinstance(data.get("password_enabled"), bool):
                     settings["password_enabled"] = data["password_enabled"]
@@ -369,7 +369,10 @@ def _controlpilot_session_value(settings: Optional[dict] = None) -> str:
 
 
 def _controlpilot_auth_enabled(settings: Optional[dict] = None) -> bool:
-    cfg = settings or _read_controlpilot_settings()
+    try:
+        cfg = settings or _read_controlpilot_settings()
+    except settings_file.Damaged:
+        return True  # A damaged file stays locked: nobody gets in until it is deleted.
     return bool(cfg.get("password_enabled")) and bool(str(cfg.get("password_hash", "") or "").strip())
 
 
@@ -378,7 +381,10 @@ def _controlpilot_request_authenticated(request: Request) -> bool:
 
 
 def _controlpilot_cookie_authenticated(cookies) -> bool:
-    settings = _read_controlpilot_settings()
+    try:
+        settings = _read_controlpilot_settings()
+    except settings_file.Damaged:
+        return False
     if not _controlpilot_auth_enabled(settings):
         return True
     cookie = (cookies.get(CONTROLPILOT_SESSION_COOKIE) or "").strip()
@@ -624,7 +630,8 @@ async def controlpilot_auth_middleware(request: Request, call_next):
         if path in public_api_paths:
             return await call_next(request)
         if not _controlpilot_request_authenticated(request):
-            return JSONResponse(status_code=401, content={"detail": "ControlPilot password required"})
+            detail = settings_file.problem(CONTROLPILOT_SETTINGS_PATH) or "ControlPilot password required"
+            return JSONResponse(status_code=401, content={"detail": detail})
         # A MediaPilot password guarded the gallery before; it still does. 403, so the ControlPilot login stays closed.
         if gallery_access.guarded(path) and not gallery_access.authenticated(request.cookies, WORKSPACE_ROOT):
             return JSONResponse(status_code=403, content=gallery_access.LOCKED)
@@ -923,6 +930,7 @@ def get_controlpilot_auth_status(request: Request):
     return {
         "enabled": _controlpilot_auth_enabled(),
         "authenticated": _controlpilot_request_authenticated(request),
+        "settings_damaged": settings_file.problem(CONTROLPILOT_SETTINGS_PATH),
     }
 
 
@@ -959,7 +967,10 @@ def set_controlpilot_password(request: Request, payload: ControlPilotPasswordReq
             pass
     with _comfy_access_lock:
         if _comfy_policy()["enabled"]:
-            _require_comfy_settings_access(request)
+            if _controlpilot_auth_enabled():
+                _require_comfy_settings_access(request)
+            elif not _same_origin(request):  # No password: the file was deleted to repair it. Allow a new one.
+                raise HTTPException(status_code=403, detail="Use the ControlPilot Settings page")
             if not payload.enabled:
                 raise HTTPException(status_code=409, detail="Disable ComfyUI protection before removing the ControlPilot password")
         settings = _read_controlpilot_settings()

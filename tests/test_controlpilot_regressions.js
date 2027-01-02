@@ -76,12 +76,26 @@ test('an empty first hash is replaced, not kept as a Back stop',async()=>{
 
 test('login loads saved settings before unlocking and opening a screen',async()=>{
   const calls=[];const page=vm.createContext({authPassword:{value:'fixture'},authLoginBtn:{},authStatus:{},currentSection:null,initialSection:'dashboard',controlPilotUnlocked:false,
-    fetchJson:async()=>{calls.push('login');return{};},setAuthGateVisible:()=>calls.push('unlock'),initShutdownNotice(){},loadSection:()=>calls.push('screen'),
+    fetchJson:async()=>{calls.push('login');return{};},setAuthGateVisible:()=>calls.push('unlock'),initShutdownNotice(){},showDamagedSettings:async()=>false,loadSection:()=>calls.push('screen'),
     window:{workspaceStatus:{start(){}},statusBar:{start(){}},refreshControlPilotSettings:async()=>calls.push('settings')}});
   const body=extract('main','  authLoginBtn.addEventListener("click", async () => {','\n  });').replace('  authLoginBtn.addEventListener("click", async () => {','async function loginProbe(){')+'\n}';
   vm.runInContext(body,page);await page.loginProbe();assert.deepEqual(calls,['login','settings','unlock','screen']);
   page.window.refreshControlPilotSettings=async()=>{throw Error('Settings unavailable');};calls.length=0;
   await page.loginProbe();assert.deepEqual(calls,['login']);assert.match(page.authStatus.textContent,/Settings unavailable/);
+  // A damaged settings file: the gate shows the repair message, not the raw login error.
+  page.fetchJson=async()=>{throw Error('{"detail":"damaged"}');};page.showDamagedSettings=async()=>true;page.authStatus.textContent='';
+  await page.loginProbe();assert.equal(page.authStatus.textContent,'Unlocking...');
+});
+
+test('the lock gate shows a damaged settings file without the password form',async()=>{
+  const classes=new Set(),hint={textContent:''},status={textContent:''};
+  const page=vm.createContext({authGate:{classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},setAttribute(){}},authHint:hint,authStatus:status,
+    authPassword:{focus(){},value:''},fetchJson:async url=>url==='/api/settings/auth/status'?{enabled:true,authenticated:false,settings_damaged:'Delete the file.'}:{}});
+  vm.runInContext(extract('main','function setAuthGateVisible','\n}\n')+'\n}\n'+extract('main','async function showDamagedSettings','\n}\n')+'\n}',page);
+  assert.equal(await page.showDamagedSettings(),true);
+  assert.ok(classes.has('show')&&classes.has('damaged'));assert.equal(hint.textContent,'Delete the file.');
+  page.setAuthGateVisible(true,'ControlPilot password required');
+  assert.ok(!classes.has('damaged'));assert.equal(hint.textContent,'Enter the ControlPilot password to continue.');
 });
 
 test('saving a credential or shutdown defaults preserves edits in other settings groups',async()=>{

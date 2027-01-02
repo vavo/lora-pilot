@@ -42,6 +42,7 @@ const authGate = document.getElementById("auth-gate");
 const authPassword = document.getElementById("auth-password");
 const authLoginBtn = document.getElementById("auth-login");
 const authStatus = document.getElementById("auth-status");
+const authHint = document.getElementById("auth-hint");
 
 let shutdownNoticeCountdownTimer = null;
 let shutdownNoticePollTimer = null;
@@ -294,9 +295,12 @@ window.addEventListener("hashchange", event => {
 // expose for other modules
 window.loadSection = loadSection;
 
-function setAuthGateVisible(visible, message = "") {
+// damaged: the server's repair message for a damaged settings file. No password can unlock it then.
+function setAuthGateVisible(visible, message = "", damaged = "") {
   if (!authGate) return;
   authGate.classList.toggle("show", visible);
+  authGate.classList.toggle("damaged", !!damaged);
+  if (authHint) authHint.textContent = damaged || "Enter the ControlPilot password to continue.";
   authGate.setAttribute("aria-hidden", visible ? "false" : "true");
   if (authStatus) authStatus.textContent = message || "";
   if (visible) {
@@ -312,7 +316,14 @@ window.showControlPilotLogin = function (message = "ControlPilot password requir
   window.workspaceStatus.stop();
   window.statusBar.stop();
   setAuthGateVisible(true, message);
+  showDamagedSettings();
 };
+
+async function showDamagedSettings() {
+  const status = await fetchJson("/api/settings/auth/status").catch(() => null);
+  if (status?.settings_damaged) setAuthGateVisible(true, "", status.settings_damaged);
+  return !!status?.settings_damaged;
+}
 
 async function initControlPilotAuth() {
   try {
@@ -320,7 +331,7 @@ async function initControlPilotAuth() {
     const enabled = !!(status && status.enabled);
     const authenticated = !!(status && status.authenticated);
     controlPilotUnlocked = !enabled || authenticated;
-    setAuthGateVisible(enabled && !authenticated);
+    setAuthGateVisible(enabled && !authenticated, "", status?.settings_damaged || "");
     return controlPilotUnlocked;
   } catch (e) {
     controlPilotUnlocked = true;
@@ -494,7 +505,7 @@ if (authLoginBtn && !authLoginBtn.dataset.bound) {
       initShutdownNotice();
       loadSection(currentSection || initialSection);
     } catch (e) {
-      if (authStatus) authStatus.textContent = e.message || String(e);
+      if (!await showDamagedSettings() && authStatus) authStatus.textContent = e.message || String(e);
     } finally {
       authLoginBtn.disabled = false;
     }
