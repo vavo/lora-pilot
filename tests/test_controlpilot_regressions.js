@@ -113,6 +113,13 @@ test('a late damaged answer must not lock the page again after a good login',asy
   assert.ok(!classes.has('show'),'gate is shown again over an unlocked page: '+[...classes]);
 });
 
+test('an older damaged answer after a newer good one must leave the password form',async()=>{
+  const c=new Set(),q=[];const page=vm.createContext({controlPilotUnlocked:true,activeScreen:null,authGate:{classList:{toggle:(n,on)=>on?c.add(n):c.delete(n)},setAttribute(){}},authHint:{},authStatus:{},authPassword:{focus(){}},window:{workspaceStatus:{stop(){}},statusBar:{stop(){}}},fetchJson:()=>new Promise(r=>q.push(r))});
+  vm.runInContext(extract('main','function setAuthGateVisible','\n}\n')+'\n}\n'+extract('main','window.showControlPilotLogin','\n};\n')+'\n};\n'+extract('main','async function showDamagedSettings','\n}\n')+'\n}',page);
+  page.window.showControlPilotLogin();page.window.showControlPilotLogin();
+  q[1]({settings_damaged:null});await new Promise(setImmediate);q[0]({settings_damaged:'Delete'});await new Promise(setImmediate);
+  assert.deepEqual([...c],['show']);});
+
 test('saving a credential or shutdown defaults preserves edits in other settings groups',async()=>{
   const {node,document}=dom();const themes=[{value:'dark',checked:false,addEventListener(){}},{value:'light',checked:true,addEventListener(){}}];const query=document.querySelectorAll;document.querySelectorAll=s=>s.includes('settings-theme')?themes:query(s);
   const page=vm.createContext({window:{refreshControlPilotSettings(){throw Error('Must not reset appearance');}},document,URL,location:{origin:'http://localhost'},

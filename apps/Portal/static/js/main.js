@@ -320,8 +320,10 @@ window.showControlPilotLogin = function (message = "ControlPilot password requir
 };
 
 async function showDamagedSettings() {
+  const check = showDamagedSettings.latest = (showDamagedSettings.latest || 0) + 1;
   const status = await fetchJson("/api/settings/auth/status").catch(() => null);
-  // A late answer must not cover a page that a login unlocked meanwhile.
+  // Only the newest answer counts, and none covers a page that a login unlocked meanwhile.
+  if (check !== showDamagedSettings.latest) return false;
   if (status?.settings_damaged && !controlPilotUnlocked) setAuthGateVisible(true, "", status.settings_damaged);
   return !!status?.settings_damaged;
 }
