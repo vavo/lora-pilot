@@ -282,7 +282,7 @@ def _read_controlpilot_settings() -> dict:
 
 def _write_private_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_file = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp_file = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp")  # One per save: two threads never share it.
     payload = text.encode("utf-8")
     fd = -1
     try:

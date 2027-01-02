@@ -89,13 +89,28 @@ test('login loads saved settings before unlocking and opening a screen',async()=
 
 test('the lock gate shows a damaged settings file without the password form',async()=>{
   const classes=new Set(),hint={textContent:''},status={textContent:''};
-  const page=vm.createContext({authGate:{classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},setAttribute(){}},authHint:hint,authStatus:status,
+  const page=vm.createContext({controlPilotUnlocked:false,authGate:{classList:{toggle:(name,on)=>on?classes.add(name):classes.delete(name)},setAttribute(){}},authHint:hint,authStatus:status,
     authPassword:{focus(){},value:''},fetchJson:async url=>url==='/api/settings/auth/status'?{enabled:true,authenticated:false,settings_damaged:'Delete the file.'}:{}});
   vm.runInContext(extract('main','function setAuthGateVisible','\n}\n')+'\n}\n'+extract('main','async function showDamagedSettings','\n}\n')+'\n}',page);
   assert.equal(await page.showDamagedSettings(),true);
   assert.ok(classes.has('show')&&classes.has('damaged'));assert.equal(hint.textContent,'Delete the file.');
   page.setAuthGateVisible(true,'ControlPilot password required');
   assert.ok(!classes.has('damaged'));assert.equal(hint.textContent,'Enter the ControlPilot password to continue.');
+});
+
+test('a late damaged answer must not lock the page again after a good login',async()=>{
+  const classes=new Set(),answers=[];
+  const page=vm.createContext({controlPilotUnlocked:true,activeScreen:null,currentSection:'dashboard',initialSection:'dashboard',initShutdownNotice(){},loadSection(){},
+    authGate:{classList:{toggle:(n,on)=>on?classes.add(n):classes.delete(n)},setAttribute(){}},authHint:{},authStatus:{},authPassword:{focus(){},value:'pw'},authLoginBtn:{},
+    window:{workspaceStatus:{start(){},stop(){}},statusBar:{start(){},stop(){}},refreshControlPilotSettings:async()=>{}},
+    fetchJson:url=>url.endsWith('/status')?new Promise(r=>answers.push(r)):Promise.resolve({})});
+  vm.runInContext(extract('main','function setAuthGateVisible','\n}\n')+'\n}\n'+extract('main','window.showControlPilotLogin','\n};\n')+'\n};\n'+extract('main','async function showDamagedSettings','\n}\n')+'\n}\n'+
+    extract('main','  authLoginBtn.addEventListener("click", async () => {','\n  });').replace('  authLoginBtn.addEventListener("click", async () => {','async function login(){')+'\n}',page);
+  page.window.showControlPilotLogin();          // a 401; its status request is slow
+  await page.login();                            // file is fine again: the user signs in
+  assert.ok(!classes.has('show'));assert.equal(page.controlPilotUnlocked,true);
+  answers[0]({settings_damaged:'Delete the file.'});await new Promise(r=>setImmediate(r));
+  assert.ok(!classes.has('show'),'gate is shown again over an unlocked page: '+[...classes]);
 });
 
 test('saving a credential or shutdown defaults preserves edits in other settings groups',async()=>{

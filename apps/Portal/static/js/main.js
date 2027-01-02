@@ -321,7 +321,8 @@ window.showControlPilotLogin = function (message = "ControlPilot password requir
 
 async function showDamagedSettings() {
   const status = await fetchJson("/api/settings/auth/status").catch(() => null);
-  if (status?.settings_damaged) setAuthGateVisible(true, "", status.settings_damaged);
+  // A late answer must not cover a page that a login unlocked meanwhile.
+  if (status?.settings_damaged && !controlPilotUnlocked) setAuthGateVisible(true, "", status.settings_damaged);
   return !!status?.settings_damaged;
 }
 

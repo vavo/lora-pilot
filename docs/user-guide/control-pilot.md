@@ -114,7 +114,7 @@ API keys holds the Hugging Face and GitHub Copilot tokens and the OpenAI, Gemini
 
 Access contains ControlPilot password protection, optional ComfyUI protection, and Jupyter access. Review the [security guidance](../configuration/comfy-access.md) before changing access on a public pod.
 
-ControlPilot keeps the password and these settings in `/workspace/config/controlpilot-settings.json`. If this file exists but ControlPilot cannot read it, ControlPilot stays locked for all users and shows the path of the file. No password opens it, and no setting is saved over it. To repair it:
+ControlPilot keeps the password and these settings in `/workspace/config/controlpilot-settings.json`. If this file exists but ControlPilot cannot read it, ControlPilot stays locked for all users and shows the path of the file. No password opens it, and no setting is saved over it. Reload the page first: a short read fault ends by itself. If ControlPilot stays locked, repair the file:
 
 1. Open the pod's terminal (for example Jupyter or the web terminal of your host) and delete the file: `rm /workspace/config/controlpilot-settings.json`.
 2. Reload ControlPilot. It is now open, as on a new pod.

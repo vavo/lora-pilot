@@ -53,6 +53,11 @@ def damages(intact: bytes):
         ("password switch not a bool", fields(password_enabled="true")),
         ("password off, hash kept", fields(password_enabled=False)),
         ("hash without a switch", fields(password_enabled=...)),
+        ("hash cut off", fields(password_hash=json.loads(intact)["password_hash"][:-10])),
+        ("hash with other rounds", fields(password_hash=json.loads(intact)["password_hash"].replace("$200000$", "$2$"))),
+        ("hash fields empty", fields(password_hash="pbkdf2_sha256$$$")),
+        ("session secret not ASCII", fields(session_secret="\ud800")),
+        ("a link to nothing", lambda path: (path.unlink(), path.symlink_to(path.with_name("gone.json")))),
     ]
 
 
@@ -82,7 +87,9 @@ class DamagedSettingsTests(unittest.TestCase):
         return self.path.read_bytes()
 
     def restore(self):
-        if self.path.is_dir():
+        if self.path.is_symlink():
+            self.path.unlink()
+        elif self.path.is_dir():
             self.path.rmdir()
         elif self.path.exists():
             self.path.chmod(0o600)
@@ -91,6 +98,7 @@ class DamagedSettingsTests(unittest.TestCase):
         message = client.get("/api/settings/auth/status").json()
         self.assertEqual((message["enabled"], message["authenticated"]), (True, False))
         self.assertIn(str(self.path), message["settings_damaged"])
+        self.assertIn("Reload this page first", message["settings_damaged"])
         self.assertIn("delete this file", message["settings_damaged"])
         for method, url, body in [("get", "/api/settings", None), ("get", "/api/gallery/files", None),
                                   ("post", "/api/settings/ui", {"theme": "dark", "sidebar_compact": True}),
@@ -166,6 +174,45 @@ class DamagedSettingsTests(unittest.TestCase):
         self.assertEqual(self.owner.get("/api/settings").status_code, 200)
         self.assertEqual(self.stranger.post("/api/settings/auth/login", json={"password": "wrong"}).status_code, 401)
         self.assertEqual(self.stranger.post("/api/settings/auth/login", json={"password": "test-password"}).status_code, 200)
+
+    def test_saves_at_the_same_time_never_damage_the_file(self):
+        """Two saves open their temp files before either writes; the longer one writes first."""
+        import threading
+        self.set_password()
+        opened, replaced, long_written = threading.Barrier(2), threading.Barrier(2), threading.Event()
+        real_open, real_write, real_replace = os.open, os.write, os.replace
+
+        def open_(path, *args, **kwargs):
+            fd = real_open(path, *args, **kwargs)
+            if str(path).endswith(".tmp"):
+                opened.wait(5)
+            return fd
+
+        def write(fd, data):
+            if b"x" * 150 in bytes(data):
+                written = real_write(fd, data)
+                long_written.set()
+                return written
+            long_written.wait(5)
+            return real_write(fd, data)
+
+        def replace(*args):
+            replaced.wait(5)
+            return real_replace(*args)
+
+        saves = [("/api/settings/ui", {"theme": "dark", "sidebar_compact": True, "starting_base_model": "x" * 150}),
+                 ("/api/settings/shutdown-defaults", {"shutdown_mode": "stop", "hours": 1, "mins": 1, "secs": 1})]
+        clients = [TestClient(portal.app, raise_server_exceptions=False, cookies=self.owner.cookies) for _ in saves]
+        threads = [threading.Thread(target=client.post, args=save[:1], kwargs={"json": save[1]})
+                   for client, save in zip(clients, saves)]
+        with patch.object(portal.os, "open", open_), patch.object(portal.os, "write", write), \
+                patch.object(portal.os, "replace", replace):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertIsNone(self.stranger.get("/api/settings/auth/status").json()["settings_damaged"])
+        self.assertEqual(self.owner.get("/api/settings").status_code, 200)
 
     def test_delete_the_file_then_set_a_new_password(self):
         self.set_password()
