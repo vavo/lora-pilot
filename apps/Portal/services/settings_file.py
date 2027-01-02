@@ -17,7 +17,7 @@ class Damaged(HTTPException):
 
 
 def message(path: Path) -> str:
-    return (f"ControlPilot is locked because its settings file is damaged: {path}. "
+    return (f"ControlPilot is locked because its settings file is damaged:\n{path}\n\n"
             "To repair it, delete this file in the pod's terminal, reload this page and set a new password in Settings. "
             "Your images, models and trainings are not changed.")
 
