@@ -48,7 +48,7 @@ class Element {
         applyCopilotDrawerDefaults: value => applied.push(['copilot', value]),
       },
       document: {
-        getElementById: get,
+        getElementById: get, querySelector: () => null,
         querySelectorAll: selector => selector.includes('settings-theme') ? radios
           : selector.includes('settings-mcp-')
             ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1]))
@@ -161,7 +161,7 @@ class Element {
     });
     const context = {
       window: {settingsReturnSection: null}, AbortController, URL, location: {origin: 'http://localhost', hash},
-      document: {getElementById: get, querySelectorAll: selector => selector.includes('settings-mcp-')
+      document: {getElementById: get, querySelector: () => null, querySelectorAll: selector => selector.includes('settings-mcp-')
         ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1])) : selector.includes('settings-theme') ? [] : tabs},
       fetchJson: async () => ({comfy_access: {}}),
     };
@@ -211,7 +211,7 @@ class Element {
   let calls = 0;
   const context = {
     window: {settingsReturnSection: null}, AbortController, URL, location: {origin: 'http://localhost', hash: '#settings/spending'},
-    document: {getElementById: get, querySelectorAll: selector => selector.includes('settings-mcp-')
+    document: {getElementById: get, querySelector: () => null, querySelectorAll: selector => selector.includes('settings-mcp-')
       ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(match => get(match[1])) : selector.includes('settings-theme') ? [] : tabs},
     fetchJson: async url => {
       if (url !== '/api/runpod/status') return {comfy_access: {}};

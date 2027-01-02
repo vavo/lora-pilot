@@ -1,4 +1,4 @@
-// Vendored from the pin-feedback overlay (feedback.js, commit 8220895). ControlPilot loads it only with LP_REVIEW=1.
+// Vendored from the pin-feedback overlay (feedback.js, commit 8220895). ControlPilot loads it only when review pins are on.
 // Local change: the overlay sits above full-screen views and moves into an open modal <dialog> (see hostIn).
 // pin-feedback overlay: point at an element, write a note, see every note on this page as a
 // numbered pin, and reply to it in a thread. One script tag, no build:

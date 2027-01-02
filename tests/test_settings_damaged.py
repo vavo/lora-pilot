@@ -141,10 +141,15 @@ class DamagedSettingsTests(unittest.TestCase):
     def test_the_page_still_loads_to_show_the_lock_message(self):
         self.set_password()
         self.path.write_bytes(b"")
-        for url in ("/", "/index.html"):
-            response = self.stranger.get(url)
-            self.assertEqual(response.status_code, 200, url)
-            self.assertIn('id="auth-hint"', response.text)
+        for flag in ("0", "1"):
+            with self.subTest(LP_REVIEW=flag), patch.dict(os.environ, {"LP_REVIEW": flag}):
+                for url in ("/", "/index.html"):
+                    response = self.stranger.get(url)
+                    self.assertEqual(response.status_code, 200, url)
+                    self.assertIn('id="auth-hint"', response.text)
+                    self.assertNotIn("/review/pin-feedback.js", response.text)
+                self.assertEqual(self.stranger.get("/review/pin-feedback.js").status_code, 404)
+                self.assertEqual(self.stranger.get("/api/review").status_code, 401)
 
     def test_a_stranger_message_holds_no_file_content(self):
         intact = self.set_password()

@@ -34,7 +34,7 @@ async function page(state = ready(), mutation = async () => ({token: 'lp_fixture
   });
   const requests = [], copied = [];
   const context = {AbortController, URL, console, location: {origin},
-    document: {getElementById: get, createElement: tag => new Element(tag), createTextNode: text => new Element('text'),
+    document: {getElementById: get, querySelector: () => null, createElement: tag => new Element(tag), createTextNode: text => new Element('text'),
       querySelectorAll: selector => selector.includes('settings-theme') ? [] : selector.includes('settings-mcp-') ? [...nodes.values()].filter(el => el.id.startsWith('settings-mcp-')) : tabs},
     navigator: {clipboard: {writeText: async text => copied.push(text)}},
     fetchJson: async (url, options = {}) => {

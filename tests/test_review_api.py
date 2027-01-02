@@ -1,4 +1,4 @@
-"""Dev review pins (LP_REVIEW=1): the comment API, its store, and the switch that keeps it out of user builds."""
+"""Review pins: the comment API, its store, and LP_REVIEW and the Settings switch that keep it off by default."""
 import json
 import os
 import subprocess
@@ -204,7 +204,7 @@ print(json.dumps(out))
 
 
 class ReviewSwitchTests(unittest.TestCase):
-    """The switch is read when ControlPilot starts, so each value runs in its own process."""
+    """LP_REVIEW is read from the environment, so each value runs in its own process."""
 
     def probe(self, value):
         with tempfile.TemporaryDirectory() as ws:
@@ -239,6 +239,80 @@ class ReviewSwitchTests(unittest.TestCase):
         self.assertEqual(out['/api/review'][0], 200)
         self.assertEqual(out['hashed'], [True, True])
 
+
+SETTING_PROBE = r'''
+import json, sys
+from fastapi.testclient import TestClient
+from apps.Portal import app as portal
+c = TestClient(portal.app)
+key = {"x-feedback-key": "maros"}
+overlay = lambda path: "/review/pin-feedback.js" in c.get(path).text
+out = {"start": [c.get("/api/settings").json()["review_pins"], overlay("/"), c.get("/api/review", headers=key).status_code]}
+out["bad"] = [c.post("/api/settings/review-pins", json={"enabled": v}).status_code for v in ("yes", 1, None, [], {})]
+out["on"] = c.post("/api/settings/review-pins", json={"enabled": True}).json()["review_pins"]
+out["after_on"] = [overlay("/"), overlay("/tagpilot/"), c.get("/review/pin-feedback.js").status_code]
+body = {"path": "/#settings", "screen": "", "demo": "", "selector": "h1", "snippet": "", "note": "Kept", "sha": "",
+        "rect": {"x": 1, "y": 2, "w": 3, "h": 4}, "viewport": {"w": 1440, "h": 900}}
+out["comment"] = c.post("/api/review", headers=key, json=body).status_code
+c.post("/api/settings/review-pins", json={"enabled": False})
+out["after_off"] = [overlay("/"), overlay("/tagpilot/"), c.get("/review/pin-feedback.js").status_code,
+                    c.get("/api/review", headers=key).status_code, c.post("/api/review", headers=key, json=body).status_code]
+c.post("/api/settings/review-pins", json={"enabled": True})
+out["again"] = [x["note"] for x in c.get("/api/review", headers=key).json()["comments"]]
+c.post("/api/settings/password", json={"enabled": True, "password": "test-pass-1"})
+guest = TestClient(portal.app)
+out["guest"] = [guest.get("/api/review", headers=key).status_code, guest.post("/api/review", headers=key, json=body).status_code,
+                guest.post("/api/settings/review-pins", json={"enabled": False}).status_code]
+out["owner"] = c.post("/api/settings/review-pins", json={"enabled": False}).status_code
+# Off, a workspace TagPilot without index.html is a 404, as the static mount gave before.
+portal.tagpilot_dir = portal.WORKSPACE_ROOT / "no-tagpilot"
+out["no_tagpilot"] = c.get("/tagpilot/").status_code
+print(json.dumps(out))
+'''
+
+
+class ReviewSettingTests(unittest.TestCase):
+    """The Settings switch turns the pins on and off while ControlPilot runs, with no restart."""
+
+    def run_probe(self, script, settings=None):
+        with tempfile.TemporaryDirectory() as ws:
+            env = {k: v for k, v in os.environ.items() if k != 'LP_REVIEW'}
+            path = Path(ws) / 'settings.json'
+            env.update(WORKSPACE_ROOT=ws, CONTROLPILOT_SETTINGS_PATH=str(path))
+            if settings is not None:
+                path.write_text(json.dumps(settings))
+            run = subprocess.run([sys.executable, '-c', script], cwd=REPO, env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+            return json.loads(run.stdout.strip().splitlines()[-1]), json.loads(path.read_text()) if path.exists() else None
+
+    def test_switch_on_off_and_on_again_keeps_the_comments(self):
+        # An older settings file has no review_pins field: the pins stay off.
+        out, saved = self.run_probe(SETTING_PROBE, settings={'theme': 'dark'})
+        self.assertEqual(out['start'], [False, False, 404])
+        self.assertEqual(out['bad'], [422] * 5)
+        self.assertTrue(out['on'])
+        self.assertEqual(out['after_on'], [True, True, 200])
+        self.assertEqual(out['comment'], 201)
+        self.assertEqual(out['after_off'], [False, False, 404, 404, 404])
+        self.assertEqual(out['again'], ['Kept'])
+        self.assertEqual(out['guest'], [401, 401, 401])  # the password guards the comments and the switch
+        self.assertEqual(out['owner'], 200)
+        self.assertEqual(out['no_tagpilot'], 404)
+        self.assertIs(saved['review_pins'], False)
+        self.assertEqual(saved['theme'], 'dark')
+
+    def test_a_saved_switch_survives_a_restart(self):
+        out, _ = self.run_probe(APP_PROBE, settings={'review_pins': True})
+        self.assertEqual(out['/'], [200, True])
+        self.assertEqual(out['/tagpilot/'], [200, True])
+        self.assertEqual(out['/api/review'][0], 200)
+        self.assertEqual(out['hashed'], [True, True])
+
+        # A value of the wrong type in the file counts as off.
+        for value in ('true', 1, None, [True]):
+            with self.subTest(value=value):
+                out, _ = self.run_probe(APP_PROBE, settings={'review_pins': value})
+                self.assertEqual((out['/'], out['/api/review'][0]), ([200, False], 404))
 
 if __name__ == '__main__':
     unittest.main()

@@ -22,7 +22,7 @@ async function open({settings, answer, options = {families: [{base_models: [{id:
   const sent = [], applied = [];
   const context = {
     window: {settingsReturnSection: null, applyControlPilotUiSettings: value => applied.push(value), applyCopilotDrawerDefaults: value => applied.push(value)},
-    document: {getElementById: get, querySelectorAll: selector => selector.includes('settings-theme') ? radios
+    document: {getElementById: get, querySelector: () => null, querySelectorAll: selector => selector.includes('settings-theme') ? radios
       : selector.includes('settings-mcp-') ? [...fs.readFileSync('apps/Portal/static/views/settings.html', 'utf8').matchAll(/id="(settings-mcp-[^"]+)"/g)].map(m => get(m[1])) : tabs},
     AbortController, URL, Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     location: {origin: 'http://localhost', hash},
