@@ -9,6 +9,15 @@ prepare_env() {
   export ACCELERATE_CONFIG_FILE=${ACCELERATE_CONFIG_FILE:-/workspace/home/root/.cache/huggingface/accelerate/default_config.yaml}
   export HF_HOME=${HF_HOME:-/workspace/home/root/.cache/huggingface}
   export TRANSFORMERS_CACHE=${TRANSFORMERS_CACHE:-/workspace/home/root/.cache/huggingface}
+  # Transformers 5 reads only the Hub cache, but older images saved the SDXL tokenizers in TRANSFORMERS_CACHE.
+  # Copy each one that the Hub cache does not have. The old files stay where they are.
+  local hub="${HF_HUB_CACHE:-$HF_HOME/hub}" repo
+  for repo in models--openai--clip-vit-large-patch14 models--laion--CLIP-ViT-bigG-14-laion2B-39B-b160k; do
+    if [[ -d "$TRANSFORMERS_CACHE/$repo" && ! -e "$hub/$repo" ]]; then
+      { mkdir -p "$hub" && rm -rf "$hub/.$repo.copy" && cp -a "$TRANSFORMERS_CACHE/$repo" "$hub/.$repo.copy" \
+        && mv "$hub/.$repo.copy" "$hub/$repo"; } || echo "Could not copy $repo into $hub" >&2
+    fi
+  done
   export TOKENIZERS_PARALLELISM=${TOKENIZERS_PARALLELISM:-false}
   export TERM=${TERM:-xterm-256color}
   export PYTHONWARNINGS="${PYTHONWARNINGS:-ignore::FutureWarning,ignore::DeprecationWarning}"

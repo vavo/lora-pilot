@@ -272,7 +272,7 @@ class GuidedTrainingTests(unittest.TestCase):
                     run['recovery'] = dict(mode='weights', path=str(checkpoint))
                     with patch.dict('os.environ', KOHYA_ROOT=str(kohya)), patch('subprocess.Popen') as launch:
                         self.recipe.launch(run, io.BytesIO())
-                    self.assertEqual(launch.call_args.args[0][2], str(kohya / 'sd-scripts' / TRAINING_SCRIPTS[family]))
+                    self.assertEqual(launch.call_args.args[0][-3], str(kohya / 'sd-scripts' / TRAINING_SCRIPTS[family]))
                     effective = tomllib.loads((directory / 'effective.toml').read_text())
                     self.assertEqual(effective['network_weights'], str(checkpoint))
                     self.assertTrue(effective['save_state'])
@@ -313,7 +313,7 @@ class GuidedTrainingTests(unittest.TestCase):
                     run['recovery'] = self.recipe.recovery(run)
                     with patch.dict('os.environ', KOHYA_ROOT=str(kohya.parent)), patch('subprocess.Popen') as launch:
                         self.recipe.launch(run, io.BytesIO())
-                    self.assertEqual(launch.call_args.args[0][2], str(kohya / script))
+                    self.assertEqual(launch.call_args.args[0][-3], str(kohya / script))
                     effective = tomllib.loads((directory / 'effective.toml').read_text())
                     self.assertEqual(effective['resume'], str(state))
                     self.assertTrue(effective['save_state'])
@@ -445,7 +445,10 @@ class GuidedTrainingTests(unittest.TestCase):
             self.recipe.launch(run, io.BytesIO())
         command = popen.call_args.args[0]
         self.assertEqual(command[:2], ['/opt/venvs/kohya/bin/python', '-u'])
-        self.assertIn('flux_train_network.py', command[2])
+        self.assertTrue(command[2].endswith('apps/TrainPilot/tokenizer_check.py'))
+        self.assertEqual(command[3:6], ['flux1', str(self.directory / 'effective.toml'), '--'])
+        self.assertEqual(command[6:8], ['/opt/venvs/kohya/bin/python', '-u'])
+        self.assertIn('flux_train_network.py', command[8])
         config = tomllib.loads((self.directory / 'effective.toml').read_text())
         dataset = tomllib.loads((self.directory / 'dataset.toml').read_text())
         self.assertEqual(config['output_dir'], run['output_dir'])
